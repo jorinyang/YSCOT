@@ -56,6 +56,7 @@ body{background:#0E0E10;color:#F4F4F5;font-family:Inter,'PingFang SC','Microsoft
 .stat-card{border:1px solid rgba(203,247,78,.2);border-radius:16px;padding:14px 16px;background:rgba(203,247,78,.045)}
 .stat-card b{display:block;font-size:clamp(22px,2.8vw,42px);color:#CBF74E;line-height:1.1;font-variant-numeric:tabular-nums}
 .stat-card span{display:block;color:#A1A1AA;font-size:clamp(11px,1vw,14px);margin-top:4px}
+.ws-tab-clock{font-size:clamp(72px,13vw,190px);font-weight:900;line-height:.95;letter-spacing:-.05em;color:#CBF74E;font-variant-numeric:tabular-nums;margin:3vh 0 2vh}
 .data-list{display:flex;flex-direction:column;gap:1.2vh;max-width:1200px}
 /* 答题情况：头部统计固定、名单独立滚动、小组均分固定在底部 */
 .dataView.quiz-mode{overflow:hidden}
@@ -146,18 +147,25 @@ function esc(s){return String(s==null?'':s).replace(/[&<>]/g,function(c){return 
 function pad(n){return n<10?'0'+n:''+n}
 function tickClock(){
   var el=document.getElementById('wsClock'), st=document.getElementById('wsStatus');
-  if(!wsEnd && !wsRunning){ el.textContent='--:--'; return; }
-  if(!wsRunning){ el.textContent='--:--'; if(st)st.textContent='等待开始计时'; return; }
-  var left=Math.max(0,wsEnd-Date.now());
-  var sec=Math.ceil(left/1000), m=Math.floor(sec/60), ss=sec%60;
-  el.textContent=pad(m)+':'+pad(ss);
-  if(left<=0 && st) st.textContent='时间到';
-  else if(st) st.textContent='倒计时进行中';
+  var tel=document.getElementById('wsTabClock'), tst=document.getElementById('wsTabStatus');
+  var clock='--:--', status='等待开始计时';
+  if(wsRunning){
+    var left=Math.max(0,wsEnd-Date.now());
+    var sec=Math.ceil(left/1000), m=Math.floor(sec/60), ss=sec%60;
+    clock=pad(m)+':'+pad(ss);
+    status=left<=0?'时间到':'倒计时进行中';
+  }else if(wsEnd){
+    status='已暂停';
+  }
+  if(el)el.textContent=clock;
+  if(st)st.textContent=status;
+  if(tel)tel.textContent=clock;
+  if(tst)tst.textContent=status;
 }
 setInterval(tickClock,250);
 
 function tabButtons(active){
-  var tabs=[['base','基础信息'],['poll','投票结果'],['groups','分组情况 / 分数'],['homework','作业提交 / 分数'],['quiz','答题情况 / 分数']];
+  var tabs=[['base','基础信息'],['poll','投票结果'],['groups','分组情况 / 分数'],['homework','作业提交 / 分数'],['quiz','答题情况 / 分数'],['workshop','工作坊倒计时']];
   return tabs.map(function(t){return '<button type="button" class="data-tab'+(t[0]===active?' on':'')+'" data-tab="'+t[0]+'">'+t[1]+'</button>'}).join('');
 }
 function pollPanel(d){
@@ -204,19 +212,28 @@ function quizPanel(d){
   return '<div class="quiz-head"><div class="data-kicker">YSCOT · 答题情况</div><div class="data-h1">在线答题</div><div class="data-sub">答题分数与排名</div>'+cards+'</div>'+
     '<div class="quiz-list data-list">'+(rows||'<div class="data-note">还没有提交</div>')+'</div>'+groupBlock;
 }
+function workshopPanel(d){
+  var tm=d.timer||{};
+  var stateText=tm.running?'倒计时进行中':(tm.endAt?'已暂停':'等待开始计时');
+  return '<div class="data-kicker">YSCOT · 工作坊</div><div class="data-h1">工作坊倒计时</div><div class="data-sub">六关工作坊 · 计时由讲师后台 / 遥控器控制</div>'+
+    '<div class="stat-grid"><div class="stat-card"><b id="wsTabStatus">'+stateText+'</b><span>计时状态</span></div><div class="stat-card"><b>6</b><span>关卡数</span></div><div class="stat-card"><b>90</b><span>默认分钟</span></div><div class="stat-card"><b>'+(tm.running?'进行中':(tm.endAt?'已暂停':'未开始'))+'</b><span>大屏状态</span></div></div>'+
+    '<div class="ws-tab-clock" id="wsTabClock">--:--</div>'+
+    '<p class="data-note">倒计时开始后，这里会同步显示剩余时间；学员手机端会收到每一关的行动卡。</p>';
+}
 var _dataSig='',_dataTab='';
 function dataSig(d,tab){
-  return JSON.stringify({tab:tab,title:d.title,meta:d.meta,students:d.students,individualTop:d.individualTop,groups:d.groups,poll:d.poll,buzz:d.buzz,quiz:d.quiz,homework:d.homework,hwOpen:d.hwOpen,reviewEnabled:d.reviewEnabled,groupsEnabled:d.groupsEnabled,hwCount:d.hwCount});
+  return JSON.stringify({tab:tab,title:d.title,meta:d.meta,students:d.students,individualTop:d.individualTop,groups:d.groups,poll:d.poll,buzz:d.buzz,quiz:d.quiz,homework:d.homework,hwOpen:d.hwOpen,reviewEnabled:d.reviewEnabled,groupsEnabled:d.groupsEnabled,hwCount:d.hwCount,timer:d.timer?{running:!!d.timer.running,endAt:d.timer.endAt||0}:null});
 }
 function showData(d){
   var dv=document.getElementById('dataView'),f=document.getElementById('viewFrame'),e=document.getElementById('empty');
-  var tab=(d.screenDataTab||'base'); if(['base','poll','groups','homework','quiz'].indexOf(tab)<0)tab='base';
+  var tab=(d.screenDataTab||'base'); if(['base','poll','groups','homework','quiz','workshop'].indexOf(tab)<0)tab='base';
   var sig=dataSig(d,tab), changed=sig!==_dataSig, tabChanged=tab!==_dataTab;
+  if(d.timer){ wsEnd=Number(d.timer.endAt)||0; wsRunning=!!d.timer.running; }
   dv.classList.add('show'); dv.classList.toggle('quiz-mode',tab==='quiz'); f.style.display='none'; e.classList.remove('show');
   if(!changed) return;
   _dataSig=sig; _dataTab=tab;
   if(tabChanged) document.getElementById('dataTabs').innerHTML=tabButtons(tab);
-  var body=tab==='base'?basePanel(d):tab==='poll'?pollPanel(d):tab==='groups'?groupsPanel(d):tab==='homework'?homeworkPanel(d):quizPanel(d);
+  var body=tab==='base'?basePanel(d):tab==='poll'?pollPanel(d):tab==='groups'?groupsPanel(d):tab==='homework'?homeworkPanel(d):tab==='workshop'?workshopPanel(d):quizPanel(d);
   document.getElementById('dataBody').innerHTML='<div class="data-panel'+(tab==='quiz'?' quiz-panel':'')+(tabChanged?'':' no-anim')+'">'+body+'</div>';
 }
 function hideData(){document.getElementById('dataView').classList.remove('show')}
