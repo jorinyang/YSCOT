@@ -78,6 +78,11 @@ body{background:#0E0E10;color:#F4F4F5;font-family:Inter,'PingFang SC','Microsoft
 .data-row .name{flex:1;font-size:clamp(13px,1.4vw,20px);color:#F4F4F5}
 .data-row .tag{font-size:clamp(11px,1vw,14px);color:#A1A1AA}
 .data-note{font-size:clamp(12px,1.2vw,16px);color:#A1A1AA;margin-top:2vh;line-height:1.7}
+.base-panel .data-list{gap:1.6vh;max-width:1200px}
+.base-panel .data-row{padding:1.2vh 0;gap:18px}
+.base-panel .data-row .name{font-size:clamp(15px,1.8vw,25px);line-height:1.35}
+.base-panel .data-row .tag{font-size:clamp(13px,1.5vw,20px);line-height:1.35}
+.base-panel .data-row .tag b{font-size:1.05em}
 </style></head><body>
 <div class="top">
   <div class="brand">YSCOT · 授课大屏</div>
@@ -176,7 +181,7 @@ function pollPanel(d){
 }
 function basePanel(d){
   var m=d.meta||{},q=d.quiz||{};
-  return '<div class="data-kicker">YSCOT · 课堂数据</div><div class="data-h1">'+esc(d.title||m.title||('课堂 '+d.room))+'</div><div class="data-sub">'+esc([m.date,m.city||m.province,m.project].filter(Boolean).join(' · ')||('房间 '+d.room))+'</div>'+
+  return '<div class="base-panel"><div class="data-kicker">YSCOT · 课堂数据</div><div class="data-h1">'+esc(d.title||m.title||('课堂 '+d.room))+'</div><div class="data-sub">'+esc([m.date,m.city||m.province,m.project].filter(Boolean).join(' · ')||('房间 '+d.room))+'</div>'+
     '<div class="stat-grid"><div class="stat-card"><b>'+d.students+'</b><span>在场学员</span></div><div class="stat-card"><b>'+(d.groupsEnabled?'分组':'个人')+'</b><span>计分模式</span></div><div class="stat-card"><b>'+(d.homework?d.homework.count:0)+'</b><span>作业提交</span></div><div class="stat-card"><b>'+(q.answered||0)+'</b><span>答题人数</span></div></div>'+
     '<div class="data-list">'+
       '<div class="data-row"><span class="name">场次码</span><span class="tag"><b>'+esc(d.room)+'</b></span></div>'+
@@ -185,7 +190,7 @@ function basePanel(d){
       '<div class="data-row"><span class="name">客户 / 项目</span><span class="tag">'+esc(m.project||m.title||'—')+'</span></div>'+
       '<div class="data-row"><span class="name">作业提交</span><span class="tag">'+(d.hwOpen?'已开启':'未开启')+' · '+(d.reviewEnabled?'评审开启':'评审关闭')+'</span></div>'+
       '<div class="data-row"><span class="name">投票 / 抢答 / 答题</span><span class="tag">'+(d.poll&&d.poll.active?'投票进行中':'投票未进行')+' · '+(d.buzz&&d.buzz.winner?('抢答 '+esc(d.buzz.winner)):'抢答未开始')+' · '+(q.active?'答题进行中':'答题未发布')+'</span></div>'+
-    '</div>';
+    '</div></div>';
 }
 function groupsPanel(d){
   if(d.groupsEnabled!==true){
