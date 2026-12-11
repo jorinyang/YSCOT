@@ -241,9 +241,12 @@ function showData(d){
   document.getElementById('dataBody').innerHTML='<div class="data-panel'+(tab==='quiz'?' quiz-panel':'')+(tabChanged?'':' no-anim')+'">'+body+'</div>';
 }
 function hideData(){document.getElementById('dataView').classList.remove('show')}
-document.getElementById('dataTabs').addEventListener('click',function(e){var b=e.target.closest('[data-tab]');if(!b)return;var t=b.getAttribute('data-tab');fetch('/api/screen/tab?room='+room,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tab:t})}).then(function(){refresh()}).catch(function(){})});
+var _screenSeq=0;
+document.getElementById('dataTabs').addEventListener('click',function(e){var b=e.target.closest('[data-tab]');if(!b)return;var t=b.getAttribute('data-tab');_screenSeq++;fetch('/api/screen/tab?room='+room,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tab:t})}).then(function(){refresh()}).catch(function(){})});
 function refresh(){
+  var seq=++_screenSeq;
   fetch('/api/screen?room='+room,{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
+    if(seq!==_screenSeq)return;
     var view=d.screenView||'data';
     if(view==='data'||view==='poll'||view==='report'||view==='stats'){ hideWorkshop(); hidePoll(); showData(d); return; }
     if(view==='workshop'){ hideData(); hidePoll(); showWorkshop(d); return; }
