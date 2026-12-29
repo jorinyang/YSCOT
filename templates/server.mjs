@@ -325,6 +325,52 @@ async function modelChat(messages,maxTokens,json,cfg=modelCfg()){
     return {ok:true,content,ms:Date.now()-t0,model:cfg.model};
   }catch(e){return {ok:false,error:e.name==='TimeoutError'?'模型请求超时，请减少素材或重试':'模型服务暂不可用，请检查连接和返回格式'};}
 }
+function preparePoll(question,options){
+  const q=Rules.text(question);
+  const opts=(Array.isArray(options)?options:[]).map(Rules.text).filter(Boolean);
+  requireValid(q&&opts.length>=2,'投票需要题干和至少两个选项');
+  requireValid(new Set(opts).size===opts.length,'投票选项不能重复');
+  return {question:q,options:opts};
+}
+function beginPoll(question,options){
+  const poll=preparePoll(question,options);
+  archivePoll('replaced');
+  state.poll={active:true,...poll,votes:{},startedAt:new Date().toLocaleString('zh-CN')};
+  state.updatedAt=new Date().toISOString();save();
+}
+function changeGroupScore(group,delta){
+  requireValid(groupsOn(),'分组抽签已关闭，按个人计分');
+  requireValid(Object.hasOwn(state.groups,group),'分组不存在');
+  const value=Number(delta);
+  requireValid(Rules.text(delta)&&Number.isFinite(value),'请输入有效分数');
+  const perf=Number(state.groups[group].perf||0)+value;
+  requireValid(Number.isFinite(perf),'分数超出范围');
+  state.groups[group].perf=perf;state.updatedAt=new Date().toISOString();save();
+  return perf;
+}
+function remoteExam(){
+  const q=state.quiz||{},answered=Object.keys(q.answers||{}).length;
+  const pending=Object.values(q.answers||{}).filter(a=>a.pending).length;
+  const active=!!q.paper?.active;
+  const paper=q.paper?{id:q.paper.id||q.paper.at||'',active}:null;
+  const result={paper,answered,pending};
+  if(!active&&!pending){
+    try{
+      const cfg=Assessment.publishPlan(ctxState(),q.config||Rules.examPresets[0],true);
+      const plan=Rules.paperPlan(cfg);
+      result.next={count:plan.count,points:plan.points,mode:cfg.mode,
+        revision:Assessment.version([Assessment.bankVersion(ctxState()),q.config,paper?.id])};
+    }catch{result.issue='请先检查题库与组卷数量'}
+  }
+  return result;
+}
+function closeExam(){
+  if(state.quiz?.paper){
+    state.quiz.paper.active=false;
+    state.quiz.paper.closedAt=state.quiz.paper.closedAt||new Date().toISOString();
+    save();
+  }
+}
 function startExam(body,clamp=false){
   const cfg=Assessment.publishPlan(ctxState(),body,clamp);
   const questions=quizBuildPaper(cfg);
@@ -572,7 +618,7 @@ function controllerView(){
     groups:v.groups.map(g=>({...g,count:counts[g.id]||0})),
     poll:{active:v.poll.active,question:v.poll.question,count:v.poll.count},
     roll:v.roll,buzz:v.buzz,timer:{...v.timer,duration:state.timer?.duration||0},
-    quiz:{paper:state.quiz?.paper?{active:v.quiz.active}:null,answered:v.quiz.answered},
+    quiz:remoteExam(),
     votePresets:v.presets,cards:(state.cards||[]).map(c=>({id:c.id,type:c.type,theme:c.theme,content:c.content}))
   };
 }
@@ -582,7 +628,7 @@ function adminView(fileStatus=false){
   const qans=Object.values(qz.answers||{});
   const graded=qans.filter(a=>!a.pending);
   const quizInfo={bank:Rules.counts(qz.bank),revision:Assessment.bankVersion(ctxState()),config:qz.config||{},
-    paper:qz.paper?{id:qz.paper.id,active:!!qz.paper.active,at:qz.paper.at,mode:qz.paper.mode,
+    paper:qz.paper?{id:qz.paper.id,active:!!qz.paper.active,at:qz.paper.at,closedAt:qz.paper.closedAt,mode:qz.paper.mode,
       count:qz.paper.questions.length,points:Rules.sum(qz.paper.questions.map(q=>q.score))}:null,
     answered:qans.length,graded:graded.length,pending:qans.length-graded.length,
     avg:graded.length?Math.round(Rules.sum(graded.map(a=>a.score))/graded.length*10)/10:null,groups:quizGroupStats()};
@@ -628,7 +674,7 @@ function mcpToolDefs(){
     {name:'report.export',description:'导出课堂报告',inputSchema:{type:'object',properties:{room:{type:'string'}},required:['room']}},
     {name:'homework.download',description:'批量下载学员作业文件。返回带签名的 zip 下载地址，可直接 HTTP GET；支持按任务(task)或学员(student=姓名|尾号)筛选。',inputSchema:{type:'object',properties:{room:{type:'string'},task:{type:'string'},student:{type:'string'}},required:['room']}},
     {name:'homework.list',description:'列出当前场次的实际作业（题目、评价维度、验收标准、数量）。',inputSchema:{type:'object',properties:{room:{type:'string'}},required:['room']}},
-    {name:'homework.add',description:'新增一道作业；title 必填，requirements 是评价维度数组，deliverable/acceptance 可选。数量随实际作业增加。',inputSchema:{type:'object',properties:{room:{type:'string'},title:{type:'string'},requirements:{type:'array',items:{type:'string'}},deliverable:{type:'string'},acceptance:{type:'string'},scenario:{type:'string'}},required:['room','title']}},
+    {name:'homework.add',description:'新增一道作业。title 必填，requirements 是要求数组。首次新增将替换内置示例，旧提交保留。先用 homework.list 检查。',inputSchema:{type:'object',properties:{room:{type:'string'},title:{type:'string'},requirements:{type:'array',items:{type:'string'}},deliverable:{type:'string'},acceptance:{type:'string'},scenario:{type:'string'}},required:['room','title']}},
     {name:'homework.update',description:'编辑实际作业；用 id 指定，title/requirements/deliverable/acceptance/scenario 按需更新。',inputSchema:{type:'object',properties:{room:{type:'string'},id:{type:'string'},title:{type:'string'},requirements:{type:'array',items:{type:'string'}},deliverable:{type:'string'},acceptance:{type:'string'},scenario:{type:'string'}},required:['room','id']}},
     {name:'homework.delete',description:'删除实际作业；用 id 指定。删除后数量自动减少，其他作业 id 不变。',inputSchema:{type:'object',properties:{room:{type:'string'},id:{type:'string'}},required:['room','id']}},
     {name:'screen.url',description:'取大屏地址',inputSchema:{type:'object',properties:{room:{type:'string'}},required:['room']}},
@@ -697,7 +743,7 @@ curl -s https://yscot.clawshell.online/mcp \
   <tr><td><code>votebank.put</code></td><td>遥控器投票题库</td><td><code>room, mode, presets[{question,options}]</code></td></tr>
   <tr><td><code>material.put</code></td><td>课程素材</td><td><code>room, name, data_base64</code> 或 <code>url</code></td></tr>
   <tr><td><code>card.put</code></td><td>行动卡 / 场景卡</td><td><code>room, theme, type, content, attrs</code></td></tr>
-  <tr><td><code>rubric.put</code></td><td>作业评分标准</td><td><code>room, task(T1-T6), items[{t,pts,desc}]</code></td></tr>
+  <tr><td><code>rubric.put</code></td><td>作业评分标准</td><td><code>room, task(见 homework.list), items[{t,pts,desc}]</code></td></tr>
   <tr><td><code>quiz.publish</code></td><td>按已有答题题库发布</td><td><code>room, mode(random/seq), counts, scores</code></td></tr>
 
   <tr><td><code>remote.state</code></td><td>读取遥控器状态</td><td><code>room</code>；返回投票、答题、计时、分组、卡片</td></tr>
@@ -731,10 +777,11 @@ function mcpTaskReq(v){
   if(Array.isArray(v)) return v.map(function(x){return String(x).trim()}).filter(Boolean).slice(0,20);
   return String(v==null?'':v).split(/\r?\n|[,，;；]/).map(function(x){return x.trim()}).filter(Boolean).slice(0,20);
 }
-function mcpTaskView(t){ return {id:String(t.id||''),title:String(t.title||''),requirements:(t.requirements||[]).map(String),deliverable:String(t.deliverable||''),acceptance:String(t.acceptance||''),scenario:String(t.scenario||'')}; }
+function mcpTaskView(t){ return {pts:t.pts,rubric:t.rubric,id:String(t.id||''),title:String(t.title||''),requirements:(t.requirements||[]).map(String),deliverable:String(t.deliverable||''),acceptance:String(t.acceptance||''),scenario:String(t.scenario||'')}; }
 function mcpTaskIndex(tasks,id){ const key=String(id||'').trim(); return (tasks||[]).findIndex(function(t){return String(t.id)===key}); }
-function mcpTaskNextId(){return Assessment.nextTaskId(ctxState());}
-function mcpTaskSyncCount(){ state.config=state.config||{}; state.config.hwCount=Math.max(1,Math.min(6,(state.tasks||[]).length||1)); }
+function mcpTasks(){
+  return Rules.taskList(ctxState()).map(mcpTaskView);
+}
 async function mcpHandle(msg, mcpTeacher, mcpBase){
   const id=(msg&&msg.id!==undefined)?msg.id:null;
   const method=msg&&msg.method;
@@ -744,9 +791,13 @@ async function mcpHandle(msg, mcpTeacher, mcpBase){
   if(method==='tools/list') return reply({tools:mcpToolDefs()});
   if(method==='tools/call'){
     const name=msg.params&&msg.params.name; const a=(msg.params&&msg.params.arguments)||{};
-    const room=validRoom(a.room)?a.room:DEFAULT_ROOM;
+    const room=String(a.room||'').trim().toUpperCase();
+    const scoped=!['room.create','room.list'].includes(name);
+    if(scoped&&!(room===DEFAULT_ROOM||validRoom(room)&&fs.existsSync(roomStateFile(room)))){
+      return reply({isError:true,content:[{type:'text',text:'请提供有效的场次码，先用 room.list 查看'}]});
+    }
     setRoom(room);
-    if(name!=='room.create'&&name!=='room.list'&&!canMcpRoom(mcpTeacher,room)) return reply({isError:true,content:[{type:'text',text:'无权操作该房间：该场次不属于当前令牌的讲师'}]});
+    if(scoped&&!canMcpRoom(mcpTeacher,room)) return reply({isError:true,content:[{type:'text',text:'无权操作该房间：该场次不属于当前令牌的讲师'}]});
     try{
       if(name==='room.create'){ const code=createRoom(a.title,a.city,a.date,mcpTeacher&&mcpTeacher.id,a.province,a.project); return reply({content:[{type:'text',text:JSON.stringify({code,urls:{ops:'/ops?room='+code,screen:'/screen?room='+code}})}]}); }
       if(name==='room.list') return reply({content:[{type:'text',text:JSON.stringify(listRooms(mcpTeacher))}]});
@@ -755,19 +806,15 @@ async function mcpHandle(msg, mcpTeacher, mcpBase){
         const bad=function(msg){return reply({isError:true,content:[{type:'text',text:msg}]})};
         const act=String(a.action||'');
         state.config=state.config||{};
-        if(act.indexOf('material.')===0){ state.config.materialOpen=act==='material.open'?true:act==='material.close'?false:!state.config.materialOpen; save(); }
-        else if(act.indexOf('hw.')===0){ state.config.hwOpen=act==='hw.open'?true:act==='hw.close'?false:!state.config.hwOpen; save(); }
+        if(['material.open','material.close','material.toggle'].includes(act)){ state.config.materialOpen=act==='material.open'?true:act==='material.close'?false:!state.config.materialOpen; save(); }
+        else if(['hw.open','hw.close','hw.toggle'].includes(act)){ state.config.hwOpen=act==='hw.open'?true:act==='hw.close'?false:!state.config.hwOpen; save(); }
         else if(act==='screen.set'){
           let v=String(a.view||'data'); if(v==='report'||v==='stats')v='data'; if(v==='poll')v='data';
           if(['course','data','workshop'].indexOf(v)<0)return bad('view 只支持 course / data / workshop');
           if(v==='data'){ let t=String(a.tab||state.config.screenDataTab||'base'); if(a.view==='poll')t='poll'; if(['base','poll','groups','homework','quiz'].indexOf(t)<0)return bad('tab 只支持 base / poll / groups / homework / quiz'); state.config.screenDataTab=t; }
           state.config.screenView=v; save();
         }
-        else if(act==='group.score'){
-          if(!groupsOn())return bad('分组抽签已关闭，按个人计分');
-          const g=String(a.group||''); if(!state.groups[g])return bad('分组不存在：'+g); const d=Number(a.delta); if(!isFinite(d))return bad('delta 需要是数字');
-          state.groups[g].perf=(state.groups[g].perf||0)+d; save();
-        }
+        else if(act==='group.score')changeGroupScore(a.group,a.delta);
         else if(act==='roll.start'||act==='roll.stop'){
           state.roll=state.roll||{active:false,key:'',name:'',round:0,at:0};
           if(act==='roll.stop'){state.roll.active=false;save();}
@@ -779,7 +826,7 @@ async function mcpHandle(msg, mcpTeacher, mcpBase){
             let q=String(a.question||'').trim(), opts=(a.options||[]).map(String).filter(Boolean);
             if(a.presetId){const p=(state.votePresets||[]).filter(function(x){return x.id===a.presetId})[0];if(!p)return bad('投票预置不存在：'+a.presetId);q=p.question;opts=(p.options||[]).slice();}
             if(!q||opts.length<2)return bad('poll.start 需要 presetId，或 question + 至少两个 options');
-            state.poll={active:true,question:q,options:opts,votes:{},startedAt:new Date().toLocaleString('zh-CN')};save();
+            beginPoll(q,opts);
           }
         }
         else if(act.indexOf('buzz.')===0){
@@ -793,7 +840,7 @@ async function mcpHandle(msg, mcpTeacher, mcpBase){
         }
         else if(act==='quiz.start'||act==='quiz.close'){
           state.quiz=state.quiz||{bank:{choice:[],judge:[],blank:[],short:[]},answers:{}};
-          if(act==='quiz.close'){if(state.quiz.paper)state.quiz.paper.active=false;save();}
+          if(act==='quiz.close')closeExam();
           else{
             const prev=state.quiz.config||{};
             const cfg={mode:a.mode==='seq'?'seq':(a.mode==='random'?'random':(prev.mode==='seq'?'seq':'random')),counts:a.counts||prev.counts||{choice:5,judge:3,blank:2,short:1},scores:a.scores||prev.scores||{choice:2,judge:2,blank:3,short:10}};
@@ -817,7 +864,7 @@ async function mcpHandle(msg, mcpTeacher, mcpBase){
         return reply({content:[{type:'text',text:JSON.stringify({ok:true,action:act,room:room,state:remoteView()})}]});
       }
       if(name==='room.state') return reply({content:[{type:'text',text:JSON.stringify(screenView())}]});
-      if(name==='poll.start'){ archivePoll('replaced'); state.poll={active:true,question:String(a.question||''),options:(a.options||[]).map(String),votes:{},startedAt:new Date().toLocaleString('zh-CN')}; save(); return reply({content:[{type:'text',text:JSON.stringify({ok:true})}]}); }
+      if(name==='poll.start'){ beginPoll(a.question,a.options); return reply({content:[{type:'text',text:JSON.stringify({ok:true})}]}); }
       if(name==='poll.stop'){ state.poll.active=false; save(); return reply({content:[{type:'text',text:JSON.stringify({ok:true})}]}); }
       if(name==='buzz.start'){ state.buzz.enabled=true; state.buzz.running=true; state.buzz.winner='';state.buzz.winnerKey=''; state.buzz.round=(state.buzz.round||0)+1; save(); return reply({content:[{type:'text',text:JSON.stringify({ok:true,round:state.buzz.round})}]}); }
       if(name==='quiz.publish'){
@@ -827,7 +874,10 @@ async function mcpHandle(msg, mcpTeacher, mcpBase){
           return reply({content:[{type:'text',text:JSON.stringify(result)}]});
         }catch(e){return reply({isError:true,content:[{type:'text',text:e.message}]});}
       }
-      if(name==='score.adjust'){ if(state.groups[a.group]){ state.groups[a.group].perf=(state.groups[a.group].perf||0)+Number(a.delta||0); save(); } return reply({content:[{type:'text',text:JSON.stringify({ok:true,perf:state.groups[a.group]&&state.groups[a.group].perf})}]}); }
+      if(name==='score.adjust'){
+        const perf=changeGroupScore(a.group,a.delta);
+        return reply({content:[{type:'text',text:JSON.stringify({ok:true,perf})}]});
+      }
       if(name==='material.put'){
         const nm=String(a.name||'').trim(); if(!nm) return reply({isError:true,content:[{type:'text',text:'name 必填'}]});
         if(a.data_base64){
@@ -857,54 +907,44 @@ async function mcpHandle(msg, mcpTeacher, mcpBase){
         save(); return reply({content:[{type:'text',text:JSON.stringify({ok:true,id:id})}]});
       }
       if(name==='votebank.put'){
-        state.votePresets=state.votePresets||[];
-        const list=Array.isArray(a.presets)?a.presets:[{question:a.question,options:a.options}];
-        if(a.mode==='replace') state.votePresets=[];
-        const ids=[];
-        for(const it of list){ const q=String((it&&it.question)||'').trim(); const opts=((it&&it.options)||[]).map(String).filter(function(x){return x.trim()}); if(!q||opts.length<2) continue; const id='v-'+Date.now().toString(36)+'-'+ids.length; state.votePresets.push({id:id,question:q,options:opts}); ids.push(id); }
-        if(!ids.length) return reply({isError:true,content:[{type:'text',text:'没有有效题目（question + 至少两个 options）'}]});
+        const list=Array.isArray(a.presets)?a.presets:[a];
+        requireValid(list.length,'请先提供投票题目');
+        const items=list.map(x=>({id:'v-'+crypto.randomUUID(),...preparePoll(x?.question,x?.options)}));
+        const ids=items.map(x=>x.id);
+        state.votePresets=a.mode==='replace'?items:[...(state.votePresets||[]),...items];
         save(); return reply({content:[{type:'text',text:JSON.stringify({ok:true,ids:ids,count:state.votePresets.length})}]});
       }
       if(name==='rubric.put'){
         const task=String(a.task||'').trim(); const items=Array.isArray(a.items)?a.items:[]; if(!task||!items.length) return reply({isError:true,content:[{type:'text',text:'task 与 items 必填'}]});
+        requireValid(taskAllowed(task),'未找到这份作业，请先用 homework.list 核对编号');
         const issue=Rules.taskIssue({title:task,requirements:[],rubric:items});
         if(issue)return reply({isError:true,content:[{type:'text',text:issue}]});
-        state.rubrics=state.rubrics||{}; state.rubrics[task]=items.map(function(x){return {t:String(x.t||''),pts:Number(x.pts)||0,desc:String(x.desc||'')}}); save();
+        const tasks=Rules.taskList(ctxState()).map(t=>t.id===task?{...t,rubric:items}:t);
+        saveTaskPlan({tasks});
         return reply({content:[{type:'text',text:JSON.stringify({ok:true,task:task,count:items.length})}]});
       }
       if(name==='report.export'){ return reply({content:[{type:'text',text:JSON.stringify({room:ctxRoom(),students:Object.keys(state.students).length,groups:screenView().groups,quiz:screenView().quiz,poll:screenView().poll})}]}); }
       if(name==='screen.url'){ return reply({content:[{type:'text',text:JSON.stringify({url:'/screen?room='+room})}]}); }
       if(name==='homework.list'){
-        state.tasks=state.tasks||[];
-        return reply({content:[{type:'text',text:JSON.stringify({ok:true,count:state.tasks.length,tasks:state.tasks.map(mcpTaskView)})}]});
+        const tasks=mcpTasks();
+        return reply({content:[{type:'text',text:JSON.stringify({ok:true,count:tasks.length,usingDefaults:!state.tasks?.length,tasks})}]});
       }
-      if(name==='homework.add'){
-        const title=String(a.title||'').trim(); if(!title) return reply({isError:true,content:[{type:'text',text:'title 必填'}]});
-        state.tasks=state.tasks||[]; if(state.tasks.length>=6) return reply({isError:true,content:[{type:'text',text:'最多 6 个作业'}]});
-        const task={id:mcpTaskNextId(state.tasks),title:title.slice(0,80),requirements:mcpTaskReq(a.requirements),deliverable:String(a.deliverable||'').slice(0,500),acceptance:String(a.acceptance||'').slice(0,500),scenario:String(a.scenario||'').slice(0,500)};
-        state.tasks.push(task); mcpTaskSyncCount(); state.updatedAt=new Date().toISOString(); save();
-        return reply({content:[{type:'text',text:JSON.stringify({ok:true,count:state.tasks.length,task:mcpTaskView(task)})}]});
-      }
-      if(name==='homework.update'){
-        const tasks=state.tasks||[]; const idx=mcpTaskIndex(tasks,a.id);
-        if(idx<0) return reply({isError:true,content:[{type:'text',text:'找不到作业：'+String(a.id||'')}]});
-        const t=tasks[idx];
-        if(a.title!==undefined){ const v=String(a.title||'').trim(); if(!v) return reply({isError:true,content:[{type:'text',text:'title 不能为空'}]}); t.title=v.slice(0,80); }
-        if(a.requirements!==undefined) t.requirements=mcpTaskReq(a.requirements);
-        if(a.deliverable!==undefined) t.deliverable=String(a.deliverable||'').slice(0,500);
-        if(a.acceptance!==undefined) t.acceptance=String(a.acceptance||'').slice(0,500);
-        if(a.scenario!==undefined) t.scenario=String(a.scenario||'').slice(0,500);
-        state.updatedAt=new Date().toISOString(); save();
-        return reply({content:[{type:'text',text:JSON.stringify({ok:true,count:tasks.length,task:mcpTaskView(t)})}]});
-      }
-      if(name==='homework.delete'){
-        const tasks=state.tasks||[]; const idx=mcpTaskIndex(tasks,a.id);
-        if(idx<0) return reply({isError:true,content:[{type:'text',text:'找不到作业：'+String(a.id||'')}]});
-        if(tasks.length<=1) return reply({isError:true,content:[{type:'text',text:'至少保留一道作业'}]});
-        const retiring=tasks[idx];
-        if(Object.keys(state.submissions).some(k=>k.endsWith('||'+retiring.id)))state.retiredTasks={...state.retiredTasks,[retiring.id]:Assessment.taskFor(ctxState(),retiring.id)};
-        tasks.splice(idx,1); mcpTaskSyncCount(); state.updatedAt=new Date().toISOString(); save();
-        return reply({content:[{type:'text',text:JSON.stringify({ok:true,count:tasks.length,tasks:tasks.map(mcpTaskView)})}]});
+      if(name==='homework.add'||name==='homework.update'||name==='homework.delete'){
+        const adding=name==='homework.add',removing=name==='homework.delete';
+        // The first explicit program supersedes the built-in sample set, preserving linked work.
+        const tasks=adding&&!state.tasks?.length?[]:mcpTasks();
+        const idx=adding?tasks.length:mcpTaskIndex(tasks,a.id);
+        requireValid(idx>=0,'找不到作业，请先核对 homework.list 中的编号');
+        if(removing)tasks.splice(idx,1);
+        else{
+          const task=tasks[idx]||{requirements:[]};
+          for(const k of ['title','deliverable','acceptance','scenario'])if(a[k]!==undefined)task[k]=Rules.text(a[k]);
+          if(a.requirements!==undefined)task.requirements=mcpTaskReq(a.requirements);
+          if(a.rubric!==undefined)task.rubric=a.rubric;
+          tasks[idx]=task;
+        }
+        const list=saveTaskPlan({tasks}).map(mcpTaskView);
+        return reply({content:[{type:'text',text:JSON.stringify({ok:true,count:list.length,...(removing?{tasks:list}:{task:list[idx]})})}]});
       }
       if(name==='homework.download'){
         const task=String(a.task||'').trim(), student=String(a.student||'').trim();
@@ -1946,12 +1986,14 @@ const server=http.createServer(async (req,res)=>{
         }
         if(p==='/api/admin/quiz'){
           if(b.action==='publish')return send(res,200,startExam(b));
-          if(b.action==='startPreset')return send(res,200,startExam(state.quiz?.config||Rules.examPresets[0],true));
+          if(b.action==='startPreset'){
+            if(b.revision!=null)checkVersion(b.revision,remoteExam().next?.revision,true);
+            return send(res,200,startExam(state.quiz?.config||Rules.examPresets[0],true));
+          }
           const quiz=state.quiz;
           if(b.paperId!==undefined)requireValid(b.paperId===(quiz.paper?.id||quiz.paper?.at||''),'考试已更新，请刷新后重试',409);
           if(b.action==='close'){
-            if(quiz.paper){quiz.paper.active=false;quiz.paper.closedAt=new Date().toISOString();}
-            save();return send(res,200,{ok:true});
+            closeExam();return send(res,200,{ok:true});
           }
           if(['clear','resetbank'].includes(b.action)){
             checkVersion(b.revision,Assessment.bankVersion(ctxState()));
@@ -2187,12 +2229,11 @@ const server=http.createServer(async (req,res)=>{
         }
         if(p==='/api/admin/poll'){
           if(b.action==='stop'){ state.poll.active=false; save(); return send(res,200,{ok:true}); }
-          archivePoll('replaced');
-          state.poll={active:true,question:b.question||'',options:(b.options||[]).filter(x=>String(x).trim()),votes:{},startedAt:new Date().toLocaleString('zh-CN')};
-          state.updatedAt=new Date().toISOString(); save(); return send(res,200,{ok:true});
+          beginPoll(b.question,b.options);
+          return send(res,200,{ok:true});
         }
         if(p==='/api/admin/group'){ if(!groupsOn()) return send(res,400,{ok:false,error:'分组抽签已关闭'}); const k=keyOf(b.name,b.tail); const s=state.students[k]; if(!s) return send(res,404,{ok:false,error:'student not found'}); s.group=b.group||''; state.updatedAt=new Date().toISOString(); save(); return send(res,200,{ok:true}); }
-        if(p==='/api/admin/perf'){ if(!groupsOn()) return send(res,400,{ok:false,error:'分组抽签已关闭'}); if(!state.groups[b.group]) return send(res,400,{ok:false,error:'bad group'}); state.groups[b.group].perf=(state.groups[b.group].perf||0)+Number(b.delta||0); state.updatedAt=new Date().toISOString(); save(); return send(res,200,{ok:true,perf:state.groups[b.group].perf}); }
+        if(p==='/api/admin/perf')return send(res,200,{ok:true,perf:changeGroupScore(b.group,b.delta)});
         if(p==='/api/admin/model'){
           checkVersion(b.revision,publicModel().revision);
           const cfg=editedModel(b);

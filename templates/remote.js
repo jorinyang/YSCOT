@@ -132,9 +132,14 @@
     $('buzzStart').textContent=bz.round?'下一轮抢答':'开始抢答';
     $('buzzStart').disabled=!bz.enabled||bz.running;
     YS.change($('buzzWinner'),bz.winner?'抢答成功 · '+bz.winner:'');
-    status('quizStat',quiz.paper?(quiz.paper.active?'进行中':'已结束')+'，'+quiz.answered+' 人已答':'未发布',quiz.paper?.active);
+    const next=quiz.next;
+    status('quizStat',quiz.paper?.active?'进行中 · 已交 '+quiz.answered+' 份':quiz.pending?'待阅卷 '+quiz.pending+' 份':
+      next?next.count+' 道 · '+next.points+' 分':quiz.issue||'未发布',quiz.paper?.active);
+    $('quizManage').href='/ops'+query+'#quiz/'+(quiz.paper?.active||quiz.pending?'review':'plan');
+    $('quizManage').innerHTML=(quiz.paper?.active||quiz.pending?'检查答卷与待评项':'查看题库与组卷设置')+YS.icon('upRight');
     $('quizClose').disabled=!quiz.paper?.active;
-    $('quizStart').textContent=quiz.paper?.active?'重新发题':'按题库发题';
+    $('quizStart').disabled=!next;
+    $('quizStart').textContent=quiz.paper?.active?'考试进行中':quiz.pending?'请先阅卷':'按题库发卷';
     const min=$('wsMin');
     if(!dirtyTime&&document.activeElement!==min)min.value=cfg.wsMinutes||90;
     timer();
@@ -170,7 +175,7 @@
       if(path==='perf'&&Number.isFinite(result.perf))YS.change(button.closest('.grow').querySelector('.points'),result.perf);
       if(feedback)YS.notice(feedback);
       await refresh(true);
-    }catch(e){YS.notice(e.message,true);if(path==='slide')await refresh(true)}
+    }catch(e){YS.notice(e.message,true);if(path==='slide'||path==='quiz')await refresh(true)}
     finally{writing=false;button.removeAttribute('aria-busy');if(path==='slide')$('courseFile').disabled=!state.courseFiles?.length}
   }
   function confirmIf(button,condition,message,action){
@@ -205,7 +210,6 @@
       rollStart:['roll',{action:'start'}],rollStop:['roll',{action:'stop'}],
       pollStop:['poll',{action:'stop'},'已结束投票'],buzzStart:['buzz',{action:'start'}],
       buzzToggle:['buzz',{action:state.buzz?.enabled?'disable':'enable'}],
-      quizClose:['quiz',{action:'close'},'已结束答题'],
       cardPush:['cards',{action:'push',id:$('cardSel').value},'已推送卡片'],
       cardWithdraw:['cards',{action:'withdraw'},'已撤回卡片']
     };
@@ -221,7 +225,17 @@
       if(!item)return;
       return confirmIf(b,state.poll?.active,'当前投票将结束，并开始新一轮投票。',()=>send(b,'poll',{action:'start',question:item.question,options:item.options},'已发起投票'));
     }
-    if(b.id==='quizStart')return confirmIf(b,state.quiz?.paper?.active,'本轮答题将结束，并按当前配置重新出题。',()=>send(b,'quiz',{action:'startPreset'},'已发布答题'));
+    if(b.id==='quizClose'){
+      const quiz=state.quiz;
+      return confirmIf(b,true,'已交 '+quiz.answered+' 份。收卷后，未交学员无法继续提交本轮试卷。',()=>send(b,'quiz',{action:'close',paperId:quiz.paper.id},'已收卷'));
+    }
+    if(b.id==='quizStart'){
+      const plan=state.quiz?.next;
+      if(!plan)return;
+      const detail=room+' · '+(plan.mode==='seq'?'统一试卷':'每人随机抽题')+' · '+plan.count+' 道 · 满分 '+plan.points+' 分。';
+      GTSC.confirm({title:'确认向本场学员发卷？',message:detail+(state.quiz.paper?'上一轮将移入历史。':''),submitText:'确认发卷',
+        onConfirm:()=>send(b,'quiz',{action:'startPreset',revision:plan.revision},'已发卷')});
+    }
   });
   refresh();setInterval(refresh,2500);setInterval(timer,500);
   document.addEventListener('visibilitychange',()=>refresh());
