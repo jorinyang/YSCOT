@@ -143,7 +143,7 @@ table{border-collapse:collapse;width:100%}table th{color:var(--ink2)!important}t
   button,.btn,.btn.sm,.tab,.tabbtn,.tabs button{min-height:44px}
 }
 @media(prefers-reduced-motion:reduce){
-  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;transition-delay:0s!important;animation-delay:0s!important;scroll-behavior:auto!important}
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important;animation-delay:0s!important;scroll-behavior:auto!important}
   ::view-transition-old(root),::view-transition-new(root){animation:none!important}
 }
 @media print{html,body{background:#fff!important;color:#101318!important}.btn,.ys-head,.top,#ysNotice{display:none!important}}

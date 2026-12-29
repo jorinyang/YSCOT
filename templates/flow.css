@@ -32,7 +32,7 @@ kbd{display:grid;place-items:center;background:var(--card2);border:1px solid var
 .lane b{width:var(--role);background:#0f151dce;display:flex;align-items:center;justify-content:center;gap:9px;height:100%;border-right:1px solid var(--line);border-radius:inherit;color:var(--tone);font-size:14px}
 .lane.current b{background:color-mix(in srgb,var(--tone) 11%,#0e131b)}
 .lane.current b::before{content:"";width:4px;height:30px;background:var(--tone);position:absolute;left:0;border-radius:0 4px 4px 0;box-shadow:0 0 18px var(--tone)}
-#routes{position:absolute;inset:0;max-width:none;width:100%;height:100%;z-index:1;pointer-events:none;overflow:visible}
+#routes{position:absolute;inset:0;max-width:none;width:100%;height:100%;z-index:1;pointer-events:none;overflow:hidden}
 #routes path{fill:none;stroke-width:2;stroke-linecap:round}
 #routes .wire{stroke:#51617a;stroke-dasharray:4 6}
 #routes .used{stroke:var(--wire)}

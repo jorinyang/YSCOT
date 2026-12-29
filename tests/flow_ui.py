@@ -87,7 +87,9 @@ def check_flow(browser):
         assert teacher.request.post('/auth/local', data={'password': 'demo'}).ok
         for path in ('/home','/room?code=K7P2'):
             page.goto(path)
-            expect(page.locator('a[href^="/flow"]')).to_be_visible()
+            expect(page.locator('a[href^="/flow"]:visible')).to_have_count(1)
+            if path=='/home':
+                expect(page.locator('#modelFlow')).to_have_attribute('href','/flow#model/1')
             for w in (320, 360, 390, 860, 1200):
                 page.set_viewport_size({'width':w,'height':MOBILE['height']})
                 fits(page)
