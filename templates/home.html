@@ -1,117 +1,139 @@
-<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>弈策课程运营系统</title>
-<style>
-:root{--bg:#081813;--line:rgba(244,239,226,.13);--text:#F4EFE2;--muted:#9DB3A6;--amber:#D98A2B;--amber-l:#E9B45C;--jade:#2F8F73}
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;min-height:100vh}
-a{color:var(--amber-l);text-decoration:none}
-.top{display:flex;justify-content:space-between;align-items:center;padding:14px 24px;border-bottom:1px solid var(--line);gap:12px;flex-wrap:wrap}
-.brand{font-size:13px;letter-spacing:.12em;color:#7E978A}
-.user{display:flex;align-items:center;gap:10px;cursor:pointer}
-.avatar{width:34px;height:34px;border-radius:50%;background:rgba(217,138,43,.25);border:1px solid rgba(233,180,92,.5);display:flex;align-items:center;justify-content:center;color:#F6E4C6;font-weight:700}
-.wrap{max-width:1080px;margin:0 auto;padding:26px 24px}
-h1{font-size:22px;margin-bottom:14px}
-.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
-.tab{padding:9px 18px;border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.03);color:#CFDCD2;font-size:14px;cursor:pointer}
-.tab.on{background:rgba(217,138,43,.16);border-color:rgba(233,180,92,.55);color:#F6E4C6}
-.card{background:linear-gradient(180deg,#0C2A21,#081813);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:14px}
-.k{font-size:12px;letter-spacing:.12em;color:var(--muted);margin-bottom:10px}
-table{width:100%;border-collapse:collapse;font-size:14px}
-th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left}
-th{color:var(--muted);font-size:12px}
-.btn{border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--text);border-radius:9px;padding:7px 12px;font-size:13px;cursor:pointer}
-.btn.primary{background:rgba(217,138,43,.18);border-color:rgba(233,180,92,.55);color:#F6E4C6}
-.btn.danger{border-color:rgba(200,80,60,.5);color:#F0A08E}
-input,select{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:9px;color:var(--text);padding:8px 10px;font-size:14px}
-.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
-.muted{color:var(--muted)} .small{font-size:12px}
-.hidden{display:none!important}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
-.big{font-size:15px;line-height:2}
-.warn{margin-top:12px;padding:10px 12px;border:1px solid rgba(255,122,61,.4);border-radius:10px;background:rgba(255,122,61,.08);color:#FFB08A;font-size:12.5px;line-height:1.7}
-.warn a{color:#FFB08A;text-decoration:underline}
-
-.modal{position:fixed;inset:0;background:rgba(0,0,0,.68);display:flex;align-items:center;justify-content:center;padding:20px;z-index:50}
-.modal-card{width:100%;max-width:460px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:22px}
-.modal-card h3{font-size:18px;margin-bottom:16px}
-.modal-card label{display:block;font-size:12px;color:var(--ink2);margin-bottom:5px}
-.modal-card input,.modal-card select{width:100%;margin-bottom:12px}
-.modal-card .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-</style><link rel="stylesheet" href="/ui.css" />
-<link rel="stylesheet" href="/dialog.css" />
-</head><body>
-<div class="top"><div class="brand">弈策课程运营系统 · YSCOT</div><div class="user" onclick="location.href='/home'"><div class="avatar" id="ava">?</div><div><div id="uname" style="font-size:14px">加载中</div><div class="small muted" id="urole"></div></div><a href="/auth/logout" onclick="event.stopPropagation()">退出</a></div></div>
-<div class="wrap">
-  <h1>工作台</h1>
-  <div class="tabs">
-    <button class="tab on" data-t="rooms">课程场次</button>
-    <button class="tab" data-t="model">模型与MCP</button>
-    <button class="tab" data-t="me">个人信息</button>
-    <button class="tab hidden" data-t="teachers" id="tabTeachers">讲师管理</button>
+<!doctype html>
+<html lang="zh-CN"><head>
+<style>@view-transition{navigation:auto}</style>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>工作台 · 弈策课程运营系统</title>
+<link rel="stylesheet" href="/ui.css"><link rel="stylesheet" href="/dialog.css">
+<link rel="stylesheet" href="/workspace.css">
+<script src="/ui.js"></script>
+</head><body data-page="home">
+<header class="ys-head">
+  <a class="ys-brand" href="/home"><span class="ys-logo">弈</span>弈策课程运营系统</a>
+  <nav class="worknav" aria-label="工作台">
+    <button class="on" data-t="rooms"><i data-icon="grid"></i>课程场次</button>
+    <button data-t="model"><i data-icon="sliders"></i>模型与 MCP</button>
+    <button data-t="me"><i data-icon="user"></i>个人信息</button>
+    <button class="hidden" data-t="teachers" id="tabTeachers"><i data-icon="users"></i>讲师管理</button>
+  </nav>
+  <div class="account">
+    <a class="profile" href="#me" aria-label="个人信息"><span class="avatar" id="ava">弈</span><span><b id="uname">加载中</b><small id="urole"></small></span></a>
+    <a class="ys-link" href="/auth/logout" aria-label="退出登录" title="退出登录"><i data-icon="power"></i></a>
+  </div>
+</header>
+<main class="ys-wrap">
+  <div class="work-title"><h1 id="workTitle">课程场次</h1>
+    <div id="courseActions"><a class="btn ghost" href="/flow" title="协作流程图" aria-label="协作流程图" target="_blank" rel="noopener"><i data-icon="flow"></i><span>协作流程</span></a>
+      <a class="btn ghost" href="/packages" title="课程包" aria-label="课程包"><i data-icon="folder"></i><span>课程包</span></a>
+      <button class="btn primary" id="newRoom"><i data-icon="plus"></i>新建场次</button>
+    </div>
+  </div>
+  <div id="pane-rooms">
+    <section id="featured" class="spotlight" hidden></section>
+    <div class="filter-strip">
+      <div class="date-filter" aria-label="按时间筛选" role="group">
+        <button data-range="all" aria-pressed="true">全部</button>
+        <button data-range="today" aria-pressed="false">今天</button>
+        <button data-range="future" aria-pressed="false">即将开始</button>
+        <button data-range="past" aria-pressed="false">往期</button>
+      </div>
+      <div class="search-wrap">
+        <label class="search-field"><i data-icon="search"></i><input type="search" id="fKeyword" placeholder="场次名、场次码或地点" aria-label="搜索场次名、项目、场次码或地点"></label>
+        <label class="day-field"><input id="fDate" type="date" aria-label="按日期筛选"><span aria-hidden="true">选择日期</span></label>
+        <button class="btn ghost" id="fReset" aria-label="重置筛选" title="重置筛选"><i data-icon="refresh"></i></button>
+      </div>
+    </div>
+    <section class="roster">
+      <div id="roomTbl" aria-label="课程场次列表" aria-busy="true"><div class="ys-empty">正在读取场次…</div></div>
+      <div class="rollup" role="status" id="fCount"></div>
+    </section>
   </div>
 
-  <div id="pane-me">
-    <div class="card"><div class="k">个人信息</div><div class="big" id="meInfo"></div><div class="warn hidden" id="dingWarn"></div></div>
-      </div>
-
+  <div id="pane-me" class="hidden">
+    <section class="card account-info">
+      <div id="meInfo"></div>
+      <div class="warn hidden" id="dingWarn"></div>
+      <a class="btn ghost" href="/auth/logout"><i data-icon="power"></i>退出登录</a>
+    </section>
+  </div>
   <div id="pane-model" class="hidden">
-    <div class="card"><div class="k">模型与MCP</div>
-      <p class="small muted" style="margin:4px 0 10px">模型用于课程生成、作业评分和主观题评分；MCP 令牌用于 AI Agent / 语音控制。</p>
-      <div class="row"><span class="muted small">Base URL</span><input id="mBase" style="width:260px" /></div>
-      <div class="row"><span class="muted small">Model</span><input id="mModel" style="width:220px" /></div>
-      <div class="row"><span class="muted small">API Key</span><input id="mKey" type="password" style="width:320px" placeholder="留空不修改" /></div>
-      <div class="row"><button class="btn" id="mTest">测试连通性</button><button class="btn primary" id="mSave">保存</button><span class="small muted" id="mMsg"></span></div>
-    </div>
-    <div class="card" style="margin-top:14px">
-      <div class="k">MCP 接入令牌</div>
-      <p class="small muted" style="margin:6px 0 10px">给 AI Agent / MCP 客户端使用。每个讲师一套，只对当前讲师自己的场次生效；重置后旧令牌立即失效。</p>
-      <div class="row" style="gap:8px;flex-wrap:wrap">
-        <input id="mcpToken" readonly autocomplete="off" style="flex:1;min-width:280px;font-family:Consolas,monospace;font-size:12px" />
-        <button class="btn" id="mcpCopy">复制</button>
-        <button class="btn" id="mcpReset">重置</button>
-      </div>
-      <div class="small muted" id="mcpMsg" style="margin-top:6px"></div>
-      <div class="small" style="margin-top:6px"><a href="/mcp" target="_blank" rel="noopener">MCP 接入说明</a></div>
-    </div>
-  </div>
-
-  <div id="pane-rooms" class="hidden">
-    <div class="card"><div class="k">筛选场次</div>
+    <section class="card">
+      <h2><i data-icon="sliders"></i>模型服务</h2>
+      <p class="small">按场次配置，供课程生成、作业设计、出题与助评使用。<a style="text-decoration:underline;text-underline-offset:3px" id="modelFlow" href="/flow#model/1" target="_blank" rel="noopener">查看协作流程</a></p>
+      <div class="row"><label for="mRoom">应用场次</label><select id="mRoom" disabled></select></div>
+      <div class="row"><label for="mBase">服务地址</label><input id="mBase" type="url" inputmode="url" spellcheck="false" autocomplete="off"></div>
+      <div class="row"><label for="mModel">模型名称</label><input id="mModel" spellcheck="false" autocomplete="off"></div>
+      <div class="row"><label for="mKey">API Key</label><input id="mKey" type="password" autocomplete="new-password" placeholder="留空保留现有配置"></div>
+      <div class="row"><button class="btn" id="mTest">测试连通性</button><button class="btn primary" id="mSave">保存设置</button><button class="btn" id="mRetry" hidden>重新读取</button></div>
+      <div class="small" role="status" id="mMsg"></div>
+    </section>
+    <section class="card">
+      <h2><i data-icon="bolt"></i>MCP 接入</h2>
+      <p class="small">用当前讲师的个人令牌连接 AI 助手或语音控制客户端。请妥善保管，不要发到群聊中。</p>
       <div class="row">
-        <input id="fKeyword" placeholder="场次名称 / 客户项目 / 地点" style="width:280px" />
-        <input id="fDate" type="date" style="width:160px" />
-        <button class="btn" id="fReset">重置</button>
-        <span class="small muted" id="fCount"></span>
-        <span style="flex:1"></span>
-        <button class="btn primary" id="newRoom">+ 新建场次</button>
+        <button class="btn" id="mcpCopy"><i data-icon="copy"></i>复制个人令牌</button>
+        <a class="ys-link" href="/mcp" target="_blank" rel="noopener">接入说明<i data-icon="upRight"></i></a>
       </div>
-    </div>
-    <div class="card"><div class="k">场次列表</div><div style="overflow:auto"><table id="roomTbl"></table></div></div>
+      <p class="small" role="status" id="mcpMsg"></p>
+      <details><summary>重置令牌</summary>
+        <p class="small">重置后，使用旧令牌的客户端会立即失去连接。</p>
+        <button class="btn danger" id="mcpReset">重置我的令牌</button>
+      </details>
+    </section>
   </div>
-
-  <div id="pane-teachers" class="hidden">
-    <div class="card"><div class="k">添加讲师</div>
-      <div class="row"><input id="tName" placeholder="姓名" style="width:150px" /><select id="tRole"><option value="teacher">讲师</option><option value="admin">超管</option><option value="assistant">助教</option><option value="viewer">观察</option></select><input id="tDept" placeholder="部门" style="width:150px" /><input id="tUnion" placeholder="钉钉 unionId" style="width:240px" /><button class="btn primary" id="tAdd">添加</button><span class="small muted" id="tMsg"></span></div>
-    </div>
-    <div class="card"><div class="k">讲师列表</div><div style="overflow:auto"><table id="tTbl"></table></div></div>
-  </div>
-</div>
-
+  <div id="pane-teachers" class="hidden"></div>
+</main>
+<script src="/wave.js"></script>
 <script src="/dialog.js"></script>
+<script src="/teachers.js"></script>
+<script src="/model-room.js"></script>
 <script>
-var ME=null, ROOMS=[], TEACHERS=[];
-function $(id){return document.getElementById(id)}
-function esc(s){return String(s==null?'':s).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}
+var ME=null, ROOMS=[];
+var $=id=>document.getElementById(id), esc=YS.escape;
+var currentPane='', range='all', roomFailed=false;
+var titles={rooms:'课程场次',model:'模型与 MCP',me:'个人信息',teachers:'讲师管理'};
+function canManage(){return ME&&['admin','teacher'].includes(ME.role)}
 function show(t){
-  ['me','model','rooms','teachers'].forEach(function(x){$('pane-'+x).classList.toggle('hidden',x!==t)});
-  document.querySelectorAll('.tab').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-t')===t)});
-  location.hash=t;
+  if(!ME)return;
+  if(!Object.hasOwn(titles,t)||(t==='teachers'&&ME.role!=='admin'))t='rooms';
+  var keys=Object.keys(titles),from=keys.indexOf(currentPane);
+  keys.forEach(k=>$('pane-'+k).classList.toggle('hidden',k!==t));
+  document.querySelectorAll('[data-t]').forEach(b=>{
+    b.classList.toggle('on',b.dataset.t===t);
+    b.setAttribute('aria-pressed',String(b.dataset.t===t));
+  });
+  $('workTitle').textContent=titles[t];
+  $('courseActions').hidden=t!=='rooms';
+  if(t!==currentPane)YS.reveal($('pane-'+t),currentPane?Math.sign(keys.indexOf(t)-from):0);
+  currentPane=t;
+  YS.slideMark(document.querySelector('.worknav'),document.querySelector('.worknav .on'));
+  if(t==='model'&&!$('pane-model').dataset.loaded&&canManage()){
+    $('pane-model').dataset.loaded='true';modelRoom.load();
+  }
+  if(t==='teachers'&&ME.role==='admin')loadTeachers();
 }
-document.querySelectorAll('.tab').forEach(function(b){b.onclick=function(){show(b.getAttribute('data-t'))}});
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{location.hash=b.dataset.t});
+addEventListener('hashchange',()=>show(location.hash.slice(1)));
+addEventListener('resize',()=>YS.slideMark(document.querySelector('.worknav'),document.querySelector('.worknav .on')));
+
 function loadMe(){
   return fetch('/api/me',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
     if(!d.ok||!d.teacher){location.href='/';return}
-    ME=d.teacher; if(ME.avatar){$('ava').innerHTML='<img src="'+ME.avatar+'" style="width:100%;height:100%;border-radius:50%;object-fit:cover" />'}else{$('ava').textContent=(ME.name||'?').slice(0,1)}; $('uname').textContent=ME.name||'讲师'; $('urole').textContent=ME.role==='admin'?'超级管理员':(ME.role||'讲师');
-    $('meInfo').innerHTML='姓名：'+esc(ME.name)+'<br>角色：'+esc(ME.role==='admin'?'超级管理员':ME.role)+'<br>部门：'+esc(ME.dept||'—')+(ME.title?' · '+esc(ME.title):'')+'<br>钉钉 userid：'+esc(ME.dingUserId||'—')+'<br>钉钉 unionId：'+esc(ME.dingUnionId||'—')+'<br>头像：'+(ME.avatar?'<img src="'+esc(ME.avatar)+'" style="width:40px;height:40px;border-radius:50%;vertical-align:middle" />':'—');
+    ME=d.teacher;
+    if(!canManage()){
+      $('newRoom').hidden=true;
+      $('courseActions').querySelector('[href="/packages"]').hidden=true;
+      titles.model='MCP 接入';
+      document.querySelector('[data-t="model"]').textContent=titles.model;
+      $('pane-model').firstElementChild.hidden=true;
+    }
+    const avatar=ME.avatar?'<img src="'+esc(ME.avatar)+'" alt="">':esc((ME.name||'讲师').slice(0,1));
+    const role=({admin:'超级管理员',teacher:'讲师',assistant:'助教',viewer:'观察员'})[ME.role]||'讲师';
+    $('ava').innerHTML=avatar;$('uname').textContent=ME.name||'讲师';$('urole').textContent=role;
+    $('meInfo').innerHTML=`<div class="speaker">
+      <span class="avatar" aria-hidden="true">${avatar}</span><div>
+        <h2>${esc(ME.name||'讲师')}</h2><p class="small">${esc(role)} · ${esc(ME.dept||'未填写部门')}${ME.title?' · '+esc(ME.title):''}</p>
+      </div></div>`+(ME.id!=='local'?`<details><summary>钉钉账号信息</summary>
+      <dl><dt>用户 ID</dt><dd>${esc(ME.dingUserId||'—')}</dd><dt>unionId</dt><dd>${esc(ME.dingUnionId||'—')}</dd></dl></details>`:'');
     if(ME.id!=='local'){
       fetch('/api/dingtalk/diag?fresh=1',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
         if(d&&d.ok)return;
@@ -123,13 +145,27 @@ function loadMe(){
     if(ME.role==='admin')$('tabTeachers').classList.remove('hidden');
   });
 }
-function loadModel(){
-  return fetch('/api/admin/state',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
-    var m=d.model||{}; $('mBase').value=m.baseUrl||''; $('mModel').value=m.model||''; $('mMsg').textContent=m.hasKey?'已配置':'未配置（生成会失败）';
-  }).catch(function(){});
+function modelBusy(busy){
+  for(const id of ['mTest','mSave','mBase','mModel','mKey'])$(id).disabled=busy;
 }
+let modelChanged=false;
+const modelRoom=YSModelRoom({select:$('mRoom'),status:$('mMsg'),retry:$('mRetry'),dirty:()=>modelChanged,
+  clear(){
+    modelChanged=false;modelBusy(true);
+    for(const id of ['mBase','mModel','mKey'])$(id).value='';
+    $('modelFlow').href='/flow#model/1';
+  },
+  ready(m,code){
+    $('mBase').value=m.baseUrl||'';$('mModel').value=m.model||'';
+    $('modelFlow').href='/flow?room='+encodeURIComponent(code)+'#model/1';
+    modelBusy(false);
+  }});
+for(const id of ['mBase','mModel','mKey'])$(id).oninput=()=>{
+  modelChanged=true;$('mMsg').textContent=modelRoom.current()+' · 修改尚未保存';
+};
 var CITY_DATA=[];
-function loadCityData(){ return fetch('/assets/china-cities.json',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){ CITY_DATA=d||[]; }).catch(function(){ CITY_DATA=[]; }); }
+let cityPending=null;
+function loadCityData(){ if(cityPending)return cityPending;return cityPending=fetch('/assets/china-cities.json',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){ CITY_DATA=d||[]; }).catch(function(){ CITY_DATA=[]; }).finally(()=>{cityPending=null}); }
 function fillProvinces(id, selected){
   var el=document.getElementById(id); if(!el)return;
   el.innerHTML='<option value="">省份</option>'+CITY_DATA.map(function(p){return '<option value="'+p.name+'">'+p.name+'</option>'}).join('');
@@ -143,35 +179,112 @@ function fillCities(id, province, selected){
   if(selected) el.value=selected;
 }
 function filteredRooms(){
-  var kw=($('fKeyword').value||'').trim().toLowerCase();
-  var date=$('fDate').value||'';
-  return ROOMS.filter(function(x){
-    if(date && (x.date||'')!==date) return false;
-    if(!kw) return true;
-    var text=((x.title||'')+' '+(x.project||'')+' '+(x.city||'')+' '+(x.province||'')).toLowerCase();
-    return text.indexOf(kw)>=0;
+  var kw=$('fKeyword').value.trim().toLowerCase(),date=$('fDate').value,today=todayISO();
+  $('fDate').classList.toggle('has-date',!!date);
+  return ROOMS.filter(x=>{
+    if(date&&x.date!==date)return false;
+    if(range==='today'&&x.date!==today)return false;
+    if(range==='future'&&!(x.date>today))return false;
+    if(range==='past'&&!(x.date&&x.date<today))return false;
+    return !kw||[x.code,x.title,x.project,x.city,x.province].join(' ').toLowerCase().includes(kw);
   });
 }
+function when(x){
+  if(x.readError)return ['记录待核',''];
+  if(x.hasMetadata===false&&x.code!=='ROOM0')return ['信息待核',''];
+  if(x.active&&x.date===todayISO()) return ['互动中','live'];
+  if(x.active&&x.date&&x.date<todayISO())return ['往期 · 未关闭',''];
+  if(!x.date) return [x.code==='ROOM0'?'默认场次':'未排期',''];
+  if(x.date===todayISO())return ['今天','today'];
+  return x.date>todayISO()?['即将开始','future']:['往期',''];
+}
+function locationText(x){return [...new Set([x.province,x.city].filter(Boolean))].join(' ')||'待定'}
+function roomTitle(x){return x.title||x.project||'未命名场次'}
+function renderFocus(){
+  const x=ROOMS.find(r=>r.date>=todayISO()&&r.hasMetadata!==false&&!r.readError);
+  const panel=$('featured');
+  panel.hidden=!x;
+  if(!x){panel.replaceChildren();return}
+  const code=encodeURIComponent(x.code);
+  const label=x.active&&x.date===todayISO()?'互动进行中':x.date===todayISO()?'今日课程':'下一场课';
+  panel.innerHTML=`<div class="spot-body"><div class="spot-meta"><span class="ys-badge">${label}</span><b>${esc(x.code)}</b></div>
+    <h2>${esc(roomTitle(x))}</h2>
+    <div class="spot-facts"><span>${YS.icon('calendar')}${esc(x.date||'日期待定')}</span><span>${YS.icon('map')}${esc(locationText(x))}</span><span>${YS.icon('users')}${Number(x.students||0)} 名学员</span></div>
+    <div class="spot-actions"><a class="btn primary" href="/room?code=${code}">进入场次 ${YS.icon('arrow')}</a><a class="ys-link" href="/${x.role==='viewer'?'report':'ops'}?room=${code}">${x.role==='viewer'?'课堂报告':'课堂后台'} ${YS.icon('upRight')}</a>
+    <a class="ys-link" href="/screen?room=${code}" target="_blank" rel="noopener">授课大屏 ${YS.icon('upRight')}</a></div></div>`;
+  const art=document.createElement('canvas'); art.setAttribute('aria-hidden','true');panel.appendChild(art);
+  YSWave(art,x.active&&x.date===todayISO());
+}
 function renderRooms(){
-  var list=filteredRooms();
-  $('fCount').textContent='共 '+list.length+' 个场次';
-  var rows='<tr><th>场次码</th><th>名称</th><th>日期</th><th>地点</th><th>人数</th><th>操作</th></tr>';
-  if(!list.length){ rows+='<tr><td colspan="6" class="muted small">没有符合条件的场次</td></tr>'; }
-  rows+=list.map(function(x){
-    return '<tr><td><b>'+x.code+'</b></td><td>'+esc(x.title)+'</td><td>'+esc(x.date||'—')+'</td><td>'+esc((x.province?x.province+' ':'')+(x.city||'—'))+'</td><td>'+x.students+'</td><td class="small">'
-      +'<a href="/room?code='+x.code+'">进入</a> · <a href="/room-setup?code='+x.code+'">课程内容</a> · <button class="btn" data-edit="'+x.code+'" style="padding:2px 8px;font-size:12px">编辑</button> '+(x.code==='ROOM0'?'<span class="small muted">默认</span> <button class="btn" data-clear="'+x.code+'" style="padding:2px 8px;font-size:12px">清空</button>':'<button class="btn danger" data-del="'+x.code+'" style="padding:2px 8px;font-size:12px">删除</button>')+'</td></tr>';
+  const list=filteredRooms(), el=$('roomTbl');
+  $('featured').hidden=!!($('fKeyword').value.trim()||$('fDate').value||range!=='all'||!$('featured').firstChild);
+  el.setAttribute('aria-busy','false');
+  $('fCount').textContent=roomFailed?'读取失败':'显示 '+list.length+' / '+ROOMS.length+' 个场次';
+  if(roomFailed){el.innerHTML='<div class="ys-empty"><b>没有连上课堂服务</b><button class="btn" id="retryRooms">重新读取</button></div>';$('retryRooms').onclick=loadRooms;return}
+  if(!list.length){
+    el.innerHTML=ROOMS.length?'<div class="ys-empty"><b>没有匹配的场次</b><button class="btn ghost" id="clearFilters">清除筛选</button></div>':'<div class="ys-empty"><b>还没有场次</b>点击“新建场次”安排第一堂课。</div>';
+    if($('clearFilters'))$('clearFilters').onclick=resetFilters;
+    return;
+  }
+  el.innerHTML='<div class="room-line room-heading" aria-hidden="true"><span>课程名称</span><span>日期</span><span>地点</span><span>学员</span><span>状态</span><span>操作</span></div>'+list.map(x=>{
+    const code=esc(x.code), url=encodeURIComponent(x.code),desc=esc(roomTitle(x));
+    const [label,kind]=when(x);
+    return `<article class="room-line">
+      <div class="room-name"><a href="/room?code=${url}">${desc}</a><code>${code}</code></div>
+      <time>${esc(x.date||'待定')}</time><span class="place">${esc(locationText(x))}</span>
+      <span class="students">${Number(x.students||0)} 人</span><span class="phase ${kind}">${label}</span>
+      <div class="row-actions"><a href="/room?code=${url}">进入</a>${x.role==='manager'?`<a href="/room-setup?code=${url}">课程内容</a>`:`<a href="/screen?room=${url}">授课大屏</a>`}
+      <details><summary aria-label="${code} 更多操作">${YS.icon('more')}</summary>
+        <div class="action-menu">${x.role==='manager'&&code!=='ROOM0'&&x.hasMetadata!==false&&!x.readError?`<button data-edit="${code}">${YS.icon('edit')}编辑场次</button>`:''}
+        <a href="/report?room=${url}" target="_blank" rel="noopener">${YS.icon('chart')}课堂报告</a>
+        ${code==='ROOM0'?`<a href="/grader?room=ROOM0#room-reset">${YS.icon('refresh')}重置设置</a>`:x.role!=='manager'||x.hasMetadata===false||x.readError?'':`<button class="remove" data-del="${code}">${YS.icon('trash')}删除场次</button>`}</div>
+      </details></div></article>`;
   }).join('');
-  $('roomTbl').innerHTML=rows;
-  document.querySelectorAll('[data-edit]').forEach(function(b){b.onclick=function(){editRoom(b.getAttribute('data-edit'))}});
-  document.querySelectorAll('[data-del]').forEach(function(b){b.onclick=function(){delRoom(b.getAttribute('data-del'))}});
-  document.querySelectorAll('[data-clear]').forEach(function(b){b.onclick=function(){clearRoom(b.getAttribute('data-clear'))}});
 }
-function loadRooms(){
-  return fetch('/api/rooms',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){ ROOMS=d.rooms||[]; renderRooms(); });
+function closeMenus(except){
+  document.querySelectorAll('.row-actions details[open]').forEach(el=>{if(el!==except)el.open=false});
 }
+document.addEventListener('click',event=>closeMenus(event.target.closest('details')));
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){
+    const open=document.querySelector('.row-actions details[open]');
+    if(open){open.querySelector('summary').focus();closeMenus()}
+    if(document.activeElement===$('fKeyword'))resetFilters();
+  }
+  if(event.key==='/'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&currentPane==='rooms'&&!event.target.closest('input,textarea,select,dialog,[contenteditable]')){
+    event.preventDefault();$('fKeyword').focus();
+  }
+});
+$('roomTbl').onclick=event=>{
+  const b=event.target.closest('[data-edit],[data-del]');
+  if(!b)return;
+  b.closest('details').querySelector('summary').focus();closeMenus();
+  if(b.dataset.edit)editRoom(b.dataset.edit);
+  else if(b.dataset.del)delRoom(b.dataset.del);
+};
+async function loadRooms(){
+  const today=todayISO();
+  try{
+    const d=await YS.json('/api/rooms');
+    const rank=x=>x.date===today?(x.active?0:1):x.date>today?2:x.date?3:4;
+    ROOMS=(d.rooms||[]).sort((a,b)=>rank(a)-rank(b)||(rank(a)===2?1:-1)*String(a.date||'').localeCompare(b.date||''));
+    roomFailed=false;renderFocus();
+  }catch{roomFailed=true;$('featured').replaceChildren()}
+  renderRooms();
+}
+function setRange(r){
+  range=r;
+  document.querySelectorAll('[data-range]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.range===r)));
+  renderRooms();
+}
+function resetFilters(){$('fKeyword').value='';$('fDate').value='';setRange('all')}
 $('fKeyword').oninput=renderRooms;
-$('fDate').onchange=renderRooms;
-$('fReset').onclick=function(){ $('fKeyword').value=''; $('fDate').value=''; renderRooms(); };
+$('fDate').oninput=()=>setRange('all');
+$('fReset').onclick=resetFilters;
+document.querySelectorAll('[data-range]').forEach(b=>b.onclick=()=>{
+  $('fDate').value='';setRange(b.dataset.range);YS.reveal($('roomTbl'));
+});
+
 function todayISO(){ var d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); }
 function provinceOptions(){ return CITY_DATA.map(function(p){return {value:p.name,label:p.name}}); }
 function cityOptions(prov){ var pv=CITY_DATA.filter(function(p){return p.name===prov})[0]; return pv?pv.cities.map(function(c){return {value:c,label:c}}):[]; }
@@ -188,11 +301,11 @@ function bindCitySelect(root){
   p.addEventListener('change',fill); fill();
 }
 function openCreateRoom(){
-  if(!CITY_DATA.length){ loadCityData().then(openCreateRoom); return; }
+  if(!CITY_DATA.length){ loadCityData().then(()=>CITY_DATA.length?openCreateRoom():YS.notice('城市列表加载失败，请重试',true)); return; }
   GTSC.dialog({
     title:'新建课程场次', width:640,
     fields:[
-      {name:'project',label:'客户/项目名称',required:true,full:true,placeholder:'例如：三花集团 AI 培训'},
+      {name:'project',label:'客户或项目名称',required:true,full:true,placeholder:'例如：三花集团 AI 培训'},
       {name:'date',label:'日期',type:'date',value:todayISO()},
       {name:'province',label:'省份',type:'select',options:provinceOptions(),value:'浙江省'},
       {name:'city',label:'城市',type:'select',options:cityOptions('浙江省'),value:'杭州市'}
@@ -200,21 +313,19 @@ function openCreateRoom(){
     submitText:'创建场次',
     onReady:bindCitySelect,
     onSubmit:function(v,close){
-      fetch('/api/rooms/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project:v.project,date:v.date,province:v.province,city:v.city})})
-        .then(function(r){return r.json()}).then(function(d){ if(d.ok)location.href='/room?code='+d.code; else GTSC.alert(d.error||'创建失败'); });
-      return false;
+      return YS.json('/api/rooms/create',{project:v.project,date:v.date,province:v.province,city:v.city}).then(d=>{location.href='/room?code='+encodeURIComponent(d.code)});
     }
   });
 }
 $('newRoom').onclick=openCreateRoom;
 function editRoom(code){
-  if(!CITY_DATA.length){ loadCityData().then(function(){editRoom(code)}); return; }
+  if(!CITY_DATA.length){ loadCityData().then(()=>CITY_DATA.length?editRoom(code):YS.notice('城市列表加载失败，请重试',true));return; }
   var r=ROOMS.filter(function(x){return x.code===code})[0]||{};
   var prov=r.province||'浙江省', city=r.city||'杭州市';
   GTSC.dialog({
     title:'编辑课程场次', width:640,
     fields:[
-      {name:'project',label:'客户/项目名称',required:true,full:true,value:r.project||r.city||'',placeholder:'例如：三花集团 AI 培训'},
+      {name:'project',label:'客户或项目名称',required:true,full:true,value:r.project||r.city||'',placeholder:'例如：三花集团 AI 培训'},
       {name:'date',label:'日期',type:'date',value:r.date||todayISO()},
       {name:'province',label:'省份',type:'select',options:provinceOptions(),value:prov},
       {name:'city',label:'城市',type:'select',options:cityOptions(prov),value:city}
@@ -222,68 +333,56 @@ function editRoom(code){
     submitText:'保存',
     onReady:bindCitySelect,
     onSubmit:function(v,close){
-      fetch('/api/rooms/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code,title:'',project:v.project,date:v.date,province:v.province,city:v.city})})
-        .then(function(r){return r.json()}).then(function(d){ if(d.ok){ close(); loadRooms(); } else GTSC.alert(d.error||'保存失败'); });
-      return false;
+      return YS.json('/api/rooms/update',{code:code,project:v.project,date:v.date,province:v.province,city:v.city}).then(d=>{close();loadRooms();YS.notice('场次已更新')});
     }
   });
 }
 function delRoom(code){
   GTSC.confirm({title:'删除场次',message:'删除场次 '+code+'？该场次的学员、投票、作业、报告都会一并删除，不可恢复。',submitText:'删除',danger:true,onConfirm:function(){
-    fetch('/api/rooms/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code})}).then(function(r){return r.json()}).then(function(d){ if(d.ok)loadRooms(); else GTSC.alert(d.error||'删除失败'); });
+    return YS.json('/api/rooms/delete',{code}).then(()=>loadRooms());
   }});
 }
-function clearRoom(code){
-  GTSC.confirm({title:'清空默认场次',message:'清空 '+code+' 的学员、投票、作业、分组与课堂数据？场次本身和已上传文件保留。',submitText:'清空',danger:true,onConfirm:function(){
-    fetch('/api/rooms/clear',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code})}).then(function(r){return r.json()}).then(function(d){ if(d.ok)loadRooms(); else GTSC.alert(d.error||'清空失败'); });
-  }});
+const loadTeachers=teacherDirectory($('pane-teachers'));
+async function modelAction(action){
+  if(!$('mBase').reportValidity())return;
+  const test=action==='test';
+  const b=$(test?'mTest':'mSave');
+  if(b.disabled)return;
+  b.setAttribute('aria-busy','true');modelBusy(true);$('mRoom').disabled=true;
+  $('mMsg').textContent=test?'正在连接…':'正在保存…';
+  try{
+    const d=await YS.json(modelRoom.route('/api/admin/model'),{action,revision:modelRoom.revision(),baseUrl:$('mBase').value.trim(),model:$('mModel').value.trim(),apiKey:$('mKey').value});
+    if(!test){
+      $('mKey').value='';modelChanged=false;
+      $('mBase').value=d.model.baseUrl;$('mModel').value=d.model.model;
+      modelRoom.setRevision(d.model.revision);
+    }
+    $('mMsg').textContent=modelRoom.current()+' · '+(test?'连接正常 · '+d.model+' · '+d.ms+' 毫秒'+(modelChanged?' · 尚未保存':''):'已保存模型设置');
+  }catch(error){$('mMsg').textContent=error.message;if(error.status===409)$('mRetry').hidden=false}
+  finally{b.removeAttribute('aria-busy');modelBusy(false);$('mRoom').disabled=false}
 }
-function editTeacher(id){
-  var t=TEACHERS.filter(function(x){return x.id===id})[0]||{};
-  GTSC.dialog({title:'编辑讲师',width:640,fields:[
-    {name:'name',label:'姓名',required:true,value:t.name||''},
-    {name:'role',label:'角色',type:'select',value:t.role||'teacher',options:[{value:'admin',label:'超级管理员'},{value:'teacher',label:'讲师'},{value:'assistant',label:'助教'},{value:'viewer',label:'观察'}]},
-    {name:'dept',label:'部门',value:t.dept||'',full:true}
-  ],submitText:'保存',onSubmit:function(v,close){
-    fetch('/api/teachers/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,name:v.name,role:v.role,dept:v.dept})}).then(function(r){return r.json()}).then(function(d){ if(d.ok){ close(); loadTeachers(); } else GTSC.alert(d.error||'保存失败'); });
-    return false;
-  }});
-}
-function delTeacher(id){
-  GTSC.confirm({title:'删除讲师',message:'删除该讲师账号？删除后该账号无法再登录。',submitText:'删除',danger:true,onConfirm:function(){
-    fetch('/api/teachers/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})}).then(function(r){return r.json()}).then(function(d){ if(d.ok)loadTeachers(); else GTSC.alert(d.error||'删除失败'); });
-  }});
-}
-function loadTeachers(){
-  return fetch('/api/teachers',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
-    TEACHERS=d.teachers||[];
-    $('tTbl').innerHTML='<tr><th>姓名</th><th>角色</th><th>部门</th><th>钉钉 unionId</th><th>操作</th></tr>'+TEACHERS.map(function(t){
-      return '<tr><td>'+esc(t.name)+'</td><td>'+esc(t.role)+'</td><td>'+esc(t.dept||'—')+'</td><td class="small muted">'+esc(t.dingUnionId||'—')+'</td><td class="small"><button class="btn" data-tedit="'+t.id+'" style="padding:2px 8px;font-size:12px">编辑</button> <button class="btn danger" data-tdel="'+t.id+'" style="padding:2px 8px;font-size:12px">删除</button></td></tr>';
-    }).join('');
-    document.querySelectorAll('[data-tedit]').forEach(function(b){b.onclick=function(){editTeacher(b.getAttribute('data-tedit'))}});
-    document.querySelectorAll('[data-tdel]').forEach(function(b){b.onclick=function(){delTeacher(b.getAttribute('data-tdel'))}});
-  }).catch(function(){});
-}
-$('tAdd').onclick=function(){ fetch('/api/teachers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('tName').value,role:$('tRole').value,dept:$('tDept').value,dingUnionId:$('tUnion').value})}).then(function(r){return r.json()}).then(function(d){ if(d.ok){loadTeachers();$('tMsg').textContent='已添加'} else $('tMsg').textContent=d.error||'失败'; }); };
-$('mTest').onclick=function(){ $('mMsg').textContent='测试中…'; fetch('/api/admin/model',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'test',baseUrl:$('mBase').value,model:$('mModel').value,apiKey:$('mKey').value})}).then(function(r){return r.json()}).then(function(d){ $('mMsg').textContent=d.ok?('连通正常 · '+d.model+' · '+d.ms+'ms'):('失败：'+(d.error||'')); }); };
-$('mSave').onclick=function(){ fetch('/api/admin/model',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'save',baseUrl:$('mBase').value,model:$('mModel').value,apiKey:$('mKey').value})}).then(function(r){return r.json()}).then(function(d){ $('mKey').value=''; $('mMsg').textContent=d.ok?'已保存':'保存失败'; loadModel(); }); };
-function loadMcpToken(){
-  fetch('/api/me/mcp-token',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
-    if(!d.ok){$('mcpMsg').textContent=d.error||'读取失败';return}
-    $('mcpToken').value=d.token||''; $('mcpMsg').textContent='仅当前登录账号可见 · '+(d.updatedAt?('更新于 '+new Date(d.updatedAt).toLocaleString('zh-CN')):'');
-  }).catch(function(){ $('mcpMsg').textContent='读取失败，请刷新重试'; });
-}
-$('mcpCopy').onclick=function(){
-  var v=$('mcpToken').value; if(!v)return;
-  if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(v).then(function(){$('mcpMsg').textContent='已复制，粘贴到 MCP 客户端的 Authorization 里'},function(){$('mcpToken').select();document.execCommand('copy');$('mcpMsg').textContent='已复制'}) }
-  else { $('mcpToken').select(); document.execCommand('copy'); $('mcpMsg').textContent='已复制'; }
+$('mTest').onclick=()=>modelAction('test');
+$('mSave').onclick=()=>modelAction('save');
+$('mcpCopy').onclick=async function(){
+  this.disabled=true;
+  try{
+    const data=await YS.json('/api/me/mcp-token');
+    if(!data.token)throw Error('暂时无法获取个人令牌');
+    $('mcpMsg').textContent=await YS.copy(data.token)?'已复制，可粘贴到 MCP 客户端':'无法复制，请检查剪贴板权限后重试';
+  }catch(error){$('mcpMsg').textContent=error.message}
+  finally{this.disabled=false}
 };
-$('mcpReset').onclick=function(){
-  if(!confirm('重置后旧 token 立即失效，需要把新 token 重新填到 MCP 客户端。继续？')) return;
-  fetch('/api/me/mcp-token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'reset'})}).then(function(r){return r.json()}).then(function(d){
-    if(!d.ok){$('mcpMsg').textContent=d.error||'重置失败';return}
-    $('mcpToken').value=d.token||''; $('mcpMsg').textContent='已重置：旧 token 已失效';
-  }).catch(function(){ $('mcpMsg').textContent='重置失败，请重试'; });
-};
-loadMe().then(function(){ loadModel(); loadRooms(); loadMcpToken(); if(ME&&ME.role==='admin')loadTeachers(); var h=(location.hash||'').replace('#',''); if(['me','model','rooms','teachers'].indexOf(h)>=0)show(h); else show('rooms'); });
+$('mcpReset').onclick=()=>GTSC.confirm({
+  title:'重置个人令牌',message:'旧令牌会立即失效。重置后需重新复制个人令牌，并更新每个客户端。',submitText:'确认重置',danger:true,
+  onConfirm:async()=>{
+    await YS.json('/api/me/mcp-token',{action:'reset'});
+    $('mcpMsg').textContent='已重置，旧令牌已失效。请重新复制个人令牌。';
+    $('mcpReset').closest('details').open=false;
+  }
+});
+loadMe().then(function(){
+  if(!ME)return;
+  show(location.hash.slice(1));
+  loadRooms();
+}).catch(function(){YS.notice('账号信息未能加载，请刷新后重试',true)});
 </script></body></html>

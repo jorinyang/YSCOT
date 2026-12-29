@@ -1,185 +1,65 @@
-<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>课程内容 · YSCOT</title>
-<link rel="stylesheet" href="/ui.css" />
-<style>
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--ink);font-family:Inter,'PingFang SC','Microsoft YaHei',system-ui,sans-serif;padding:22px}
-a{color:var(--lime);text-decoration:none}
-.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px;flex-wrap:wrap}
-.brand{font-size:12px;letter-spacing:.12em;color:var(--ink3)}
-h1{font-size:22px;letter-spacing:-.02em}
-.muted{color:var(--ink2)} .small{font-size:12px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:18px;margin-bottom:14px}
-.k{font-size:12px;letter-spacing:.12em;color:var(--ink2);margin-bottom:10px}
-input[type=text],input[type=date],select{background:var(--bg2);border:1px solid var(--line);border-radius:11px;color:var(--ink);padding:9px 11px;font-size:14px}
-.btn{border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:10px;padding:8px 14px;font-size:13px;cursor:pointer}
-.btn.primary{background:var(--lime);color:#0E0E10;border-color:var(--lime);font-weight:700}
-.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
-.info2{display:grid;grid-template-columns:1.25fr .75fr;gap:18px}
-.scene-head{display:flex;align-items:center;gap:14px;margin-bottom:8px;flex-wrap:wrap}
-.scene-title{font-size:17px;font-weight:700;color:var(--lime);letter-spacing:.01em}
-.info2 label{display:block;font-size:11.5px;color:var(--ink2);margin:8px 0 4px}
-.info2 input,.info2 select{width:100%}
-@media(max-width:900px){.info2{grid-template-columns:1fr}}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-@media(max-width:900px){.two{grid-template-columns:1fr}}
-.filelist{margin-top:12px;display:flex;flex-direction:column;gap:8px}
-.file{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg2)}
-.file .nm{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.file .meta{font-size:11px;color:var(--ink3);margin-top:2px}
-.hint{font-size:12px;color:var(--ink3);line-height:1.7;margin-top:8px}
-#previewWrap{display:none;margin-top:12px}
-#previewWrap iframe{width:100%;height:420px;border:1px solid var(--line);border-radius:14px;background:#fff}
-.tag{font-size:10.5px;padding:2px 7px;border-radius:99px;border:1px solid var(--line);color:var(--ink3)}
-.tag.html{color:var(--lime);border-color:rgba(203,247,78,.4)}
-</style></head><body>
-<div class="top">
-  <div class="brand">YSCOT · 课程内容</div>
-  <div class="small"><a href="/home">← 工作台</a> · <a id="roomLink" href="#">课程房间</a></div>
-</div>
-<h1 id="title">课程内容</h1>
-<p class="muted small" id="sub" style="margin-top:4px">课件与前端页面</p>
-
-<div class="card">
-  <div class="scene-head"><div class="k" style="margin:0">场次信息</div><b class="scene-title" id="sceneTitle"></b></div>
-  <div class="info2">
-    <div>
-      <label>客户/项目名称</label><input id="rpj" type="text" placeholder="客户/项目名称" />
-      <label>日期</label><input id="rd" type="date" />
-    </div>
-    <div>
-      <label>省份</label><select id="rp"></select>
-      <label>城市</label><select id="rc"></select>
-    </div>
+<!doctype html>
+<html lang="zh-CN"><head>
+<style>@view-transition{navigation:auto}</style>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>课程内容 · 弈策</title>
+<link rel="stylesheet" href="/ui.css">
+<link rel="stylesheet" href="/dialog.css">
+<link rel="stylesheet" href="/room-setup.css">
+</head><body data-page="setup">
+<header class="ys-head">
+  <a class="ys-brand" href="/home"><span class="ys-logo">弈</span><strong>YSCOT</strong><span class="where">课程内容</span></a>
+  <a class="ys-link" id="roomLink" href="#"><i data-icon="back"></i>场次入口 <b id="roomCode"></b></a>
+</header>
+<main class="ys-wrap">
+  <div class="headline" data-reveal>
+    <div><h1 id="title">课程内容</h1><p class="small" id="sub">正在读取场次…</p></div>
+    <a id="courseLink" class="btn" href="#" target="_blank" rel="noopener"><i data-icon="screen"></i>查看授课效果</a>
   </div>
-  <div class="row"><button class="btn primary" id="rsave">保存</button><span class="small muted" id="rmsg"></span></div>
-  <div class="hint">标题按「日期 + 客户/项目」生成并显示在上方；省份/城市单独保存，不进入标题。</div>
-</div>
-
-<div class="two">
-  <div class="card">
-    <div class="k">课件 PPTX</div>
-    <p class="hint">上传 pptx 作为课件附件，课堂上可下载或打开。不做内容生成。</p>
-    <div class="row"><input id="pptxFile" type="file" accept=".pptx,.ppt" multiple /><span class="small muted" id="pptxMsg"></span></div>
-    <div class="filelist" id="pptxList"></div>
+  <div id="loadError" hidden role="alert"><span></span><button class="btn sm" id="retry">重新加载</button></div>
+  <form id="roomForm" class="card" data-reveal>
+    <div class="section-head"><h2>场次信息</h2><span id="sceneTitle"></span></div>
+    <fieldset id="roomInfo" disabled>
+      <label for="rpj">客户或项目名称<input id="rpj" placeholder="请输入项目名称"></label>
+      <label for="rd">授课日期<input id="rd" type="date"></label>
+      <label for="rp">省份<select id="rp"></select></label>
+      <label for="rc">城市<select id="rc"></select></label>
+    </fieldset>
+    <div class="commit"><button class="btn primary" id="rsave" disabled>保存修改</button><span class="small" id="rmsg" role="status"></span></div>
+  </form>
+  <details class="card" id="team" hidden>
+    <summary><i data-icon="users"></i> 场次协作 <small id="memberCount"></small></summary>
+    <p class="small">助教可操作课堂和参与评分，观察员可查看大屏与课堂报告。导出、模型配置、场次管理由负责人处理。</p>
+    <div id="choices"></div>
+    <div class="commit"><button class="btn primary" id="teamSave" disabled>保存分工</button>
+      <button class="btn ghost" id="teamReload">重新读取</button>
+      <span class="small" role="status" id="teamMsg"></span></div>
+  </details>
+  <div class="two">
+    <section class="card" data-reveal>
+      <div class="section-head"><h2><i data-icon="file"></i> 演示课件</h2><span id="pptxCount">PPTX / PPT</span></div>
+      <label class="pick"><i data-icon="plus"></i><strong>选择或拖入课件</strong><span>支持多选，每份最多 30 MB</span>
+        <input id="pptxFile" aria-label="上传演示课件" type="file" accept=".pptx,.ppt" multiple disabled></label>
+      <p class="small file-msg" id="pptxMsg" role="status"></p>
+      <button id="pptxRetry" class="btn sm" hidden>重试失败文件</button>
+      <div class="filelist" id="pptxList"></div>
+    </section>
+    <section class="card" data-reveal>
+      <div class="section-head"><h2><i data-icon="grid"></i> 互动页面</h2><span id="htmlCount">HTML / HTM</span></div>
+      <label class="pick"><i data-icon="plus"></i><strong>选择或拖入网页</strong><span>支持多选，每份最多 30 MB</span>
+        <input id="htmlFile" aria-label="上传互动页面" type="file" accept=".html,.htm" multiple disabled></label>
+      <p class="small file-msg" id="htmlMsg" role="status"></p>
+      <button id="htmlRetry" class="btn sm" hidden>重试失败文件</button>
+      <div class="filelist" id="htmlList"></div>
+    </section>
   </div>
-
-  <div class="card">
-    <div class="k">前端页面 HTML</div>
-    <p class="hint">上传 html 直接作为课程页面展示；预览使用沙箱，不会读取本系统登录态。</p>
-    <div class="row"><input id="htmlFile" type="file" accept=".html,.htm" multiple /><span class="small muted" id="htmlMsg"></span></div>
-    <div class="filelist" id="htmlList"></div>
-    <div id="previewWrap"><div class="k" style="margin-top:12px">页面预览</div><iframe id="previewFrame" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="no-referrer"></iframe></div>
-  </div>
-</div>
-
-<div class="card">
-  <div class="k">说明</div>
-  <div class="hint" style="margin-top:0">
-    这个页面只负责把课程内容放进房间：pptx 作为课件，html 作为前端展示页。课程大纲、题库、作业等不再在这里用模型生成。
-    学员端、遥控器、大屏会读取房间内容；所有文件按房间保存。
-  </div>
-</div>
-
-<script>
-var q=new URLSearchParams(location.search), CODE=(q.get('code')||q.get('room')||'ROOM0').toUpperCase();
-var ROOM=null;
-document.getElementById('roomLink').href='/room?code='+CODE;
-function esc(s){return String(s==null?'':s).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}
-function fmtSize(n){ return n>(1024*1024)?((n/1024/1024).toFixed(1)+' MB'):(Math.max(1,Math.round(n/1024))+' KB') }
-var CITY_DATA=[];
-function autoName(d,p){ return String(d||'')+' '+(p||'未命名客户/项目'); }
-function matchProvince(city){
-  if(!city) return '';
-  for(var i=0;i<CITY_DATA.length;i++){ if(CITY_DATA[i].cities.indexOf(city)>=0) return CITY_DATA[i].name; }
-  for(var j=0;j<CITY_DATA.length;j++){ for(var k=0;k<CITY_DATA[j].cities.length;k++){ var c=CITY_DATA[j].cities[k]; if(c.indexOf(city)===0||city.indexOf(c)===0) return CITY_DATA[j].name; } }
-  return '';
-}
-function fillProvinces(sel){
-  var rp=document.getElementById('rp');
-  rp.innerHTML='<option value="">省份</option>'+CITY_DATA.map(function(p){return '<option value="'+p.name+'">'+p.name+'</option>'}).join('');
-  if(sel) rp.value=sel;
-}
-function fillCities(prov, sel){
-  var rc=document.getElementById('rc'); var pv=CITY_DATA.filter(function(p){return p.name===prov})[0];
-  if(!pv){ rc.innerHTML='<option value="">城市</option>'; return; }
-  rc.innerHTML='<option value="">城市</option>'+pv.cities.map(function(c){return '<option value="'+c+'">'+c+'</option>'}).join('');
-  if(sel) rc.value=sel;
-}
-function loadCityData(){ return fetch('/assets/china-cities.json',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){ CITY_DATA=d||[]; }).catch(function(){ CITY_DATA=[]; }); }
-function syncTitle(){ var t=autoName(document.getElementById('rd').value, document.getElementById('rpj').value); document.getElementById('sceneTitle').textContent=t; }
-function loadRoom(){
-  return fetch('/api/rooms',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
-    ROOM=(d.rooms||[]).filter(function(x){return x.code===CODE})[0]||{};
-    document.getElementById('title').textContent='课程内容 · '+CODE;
-    document.getElementById('sub').textContent='客户/项目 · 日期 · 省份/城市';
-    document.getElementById('rpj').value=ROOM.project||'';
-    document.getElementById('rd').value=ROOM.date||'';
-    var prov=ROOM.province||matchProvince(ROOM.city)||'';
-    var city=ROOM.city||'';
-    if(!prov && !city){ prov='浙江省'; city='杭州市'; }
-    fillProvinces(prov); fillCities(prov, city);
-    if(!document.getElementById('rc').value && prov==='浙江省') document.getElementById('rc').value='杭州市';
-    document.getElementById('sceneTitle').textContent=autoName(ROOM.date, ROOM.project||'');
-    renderFiles(ROOM.files||[]);
-  }).catch(function(){});
-}
-document.getElementById('rp').onchange=function(){ fillCities(this.value,''); };
-document.getElementById('rpj').oninput=syncTitle;
-document.getElementById('rd').onchange=syncTitle;
-document.getElementById('rsave').onclick=function(){
-  var title=autoName(document.getElementById('rd').value, document.getElementById('rpj').value);
-  fetch('/api/rooms/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:CODE,title:title,project:document.getElementById('rpj').value,province:document.getElementById('rp').value,city:document.getElementById('rc').value,date:document.getElementById('rd').value})})
-    .then(function(r){return r.json()}).then(function(d){
-      if(!d.ok){document.getElementById('rmsg').textContent=d.error||'保存失败';return}
-      ROOM.title=d.meta.title; ROOM.project=d.meta.project||''; ROOM.province=d.meta.province||''; ROOM.city=d.meta.city||''; ROOM.date=d.meta.date;
-      document.getElementById('sceneTitle').textContent=ROOM.title;
-      document.getElementById('rmsg').textContent='已保存';
-      setTimeout(function(){document.getElementById('rmsg').textContent=''},1500);
-    });
-};
-function renderFiles(files){
-  var ppt=[], html=[];
-  files.forEach(function(f){ var ext=(f.name.split('.').pop()||'').toLowerCase(); if(ext==='pptx'||ext==='ppt')ppt.push(f); else if(ext==='html'||ext==='htm')html.push(f); });
-  document.getElementById('pptxList').innerHTML=ppt.length?ppt.map(function(f){
-    return '<div class="file"><div style="min-width:0"><div class="nm">'+esc(f.name)+'</div><div class="meta">'+fmtSize(f.size||0)+' · PPTX</div></div><div><a class="btn" href="'+f.url+'" target="_blank">打开</a> <button class="btn danger" data-delfile="'+encodeURIComponent(f.stored)+'" data-fname="'+encodeURIComponent(f.name)+'">删除</button></div></div>';
-  }).join(''):'<div class="hint">还没有上传 pptx</div>';
-  document.getElementById('htmlList').innerHTML=html.length?html.map(function(f){
-    return '<div class="file"><div style="min-width:0"><div class="nm">'+esc(f.name)+'</div><div class="meta">'+fmtSize(f.size||0)+' · HTML</div></div><div><button class="btn" data-preview="'+encodeURIComponent(f.url)+'">预览</button> <a class="btn" href="'+f.url+'" target="_blank">打开</a> <button class="btn danger" data-delfile="'+encodeURIComponent(f.stored)+'" data-fname="'+encodeURIComponent(f.name)+'">删除</button></div></div>';
-  }).join(''):'<div class="hint">还没有上传 html</div>';
-  document.querySelectorAll('[data-preview]').forEach(function(b){ b.onclick=function(){ var w=document.getElementById('previewWrap'); w.style.display='block'; document.getElementById('previewFrame').src=decodeURIComponent(b.getAttribute('data-preview')); w.scrollIntoView({behavior:'smooth',block:'center'}); }; });
-  document.querySelectorAll('[data-delfile]').forEach(function(b){ b.onclick=function(){
-    var stored=decodeURIComponent(b.getAttribute('data-delfile')), name=decodeURIComponent(b.getAttribute('data-fname')||stored);
-    if(!confirm('删除课程内容「'+name+'」？删除后大屏和课堂入口将无法再打开。'))return;
-    fetch('/api/room/deletefile?room='+CODE,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({stored:stored})}).then(function(r){return r.json()}).then(function(d){
-      if(!d.ok){alert(d.error||'删除失败');return}
-      var f=document.getElementById('previewFrame'); if(f&&f.src.indexOf(encodeURIComponent(stored))>=0){f.removeAttribute('src');document.getElementById('previewWrap').style.display='none';}
-      loadRoom();
-    }).catch(function(e){alert('删除失败：'+e.message)});
-  }; });
-}
-function uploadFiles(inputId,msgId,allowed){
-  var inp=document.getElementById(inputId); if(!inp)return;
-  inp.onchange=function(){
-    var files=[].slice.call(this.files||[]); if(!files.length)return;
-    var msg=document.getElementById(msgId); msg.textContent='上传中…';
-    Promise.all(files.map(function(f){
-      return new Promise(function(resolve){
-        var ext=(f.name.split('.').pop()||'').toLowerCase();
-        if(allowed.indexOf(ext)<0){ resolve({ok:false,error:'只能上传 '+allowed.join(' / ')}); return; }
-        var fr=new FileReader();
-        fr.onload=function(){ var b64=String(fr.result).split(',')[1]||'';
-          fetch('/api/room/upload?room='+CODE,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({filename:f.name,data:b64})}).then(function(r){return r.text().then(function(t){try{return JSON.parse(t)}catch(e){return {ok:false,error:'服务端异常 HTTP '+r.status+'（文件过大时先看网关限制）：'+t.replace(/\s+/g,' ').slice(0,80)}}})}).then(resolve).catch(function(e){resolve({ok:false,error:e.message})});
-        };
-        fr.readAsDataURL(f);
-      });
-    })).then(function(results){
-      var bad=results.filter(function(r){return !r.ok});
-      msg.textContent=bad.length?('失败：'+(bad[0].error||'')):'已上传 '+results.length+' 个文件';
-      inp.value=''; loadRoom();
-    });
-  };
-}
-uploadFiles('pptxFile','pptxMsg',['pptx','ppt']);
-uploadFiles('htmlFile','htmlMsg',['html','htm']);
-loadCityData().then(loadRoom);
-</script></body></html>
+  <p class="small note">课件和互动页面保存在当前场次。学员可见范围请在<a href="#" id="opsLink">课堂后台</a>的“工作坊与素材”中管理。</p>
+</main>
+<dialog id="previewWrap" aria-labelledby="previewTitle">
+  <div class="section-head"><h2 id="previewTitle">页面预览</h2><button class="btn sm ghost" id="closePreview" aria-label="关闭预览"><i data-icon="close"></i></button></div>
+  <iframe id="previewFrame" title="互动页面预览" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer"></iframe>
+</dialog>
+<script src="/ui.js"></script>
+<script src="/dialog.js"></script>
+<script src="/room-setup.js"></script>
+</body></html>

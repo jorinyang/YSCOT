@@ -1,0 +1,43 @@
+html,body{height:100%;overflow:hidden}
+body{display:flex;flex-direction:column;line-height:1.45}
+.topbar,.files,.entries,.scorebar,#pageBar,#slideNav,.gchip{display:flex;align-items:center;gap:10px}
+.topbar,.scorebar,#slideNav{padding:8px clamp(12px,1.7vw,28px);background:var(--bg2);flex:none}
+.topbar{border-bottom:1px solid var(--line)}
+.course-label{padding-right:18px;font-size:15px;font-weight:650;max-width:23vw}
+.course-label span,.files button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.course-label span{display:block}
+.course-label b{display:block;color:var(--lime);font:650 14px var(--mono);letter-spacing:.06em;margin-top:3px}
+.files,.scorebar,#pageBar{overflow:auto;scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}
+.files,#pageBar{flex:1}
+.files button{max-width:min(260px,44vw);flex:none;display:block;font-size:15px;font-weight:550;text-align:left}
+.entries{flex:none;gap:18px}
+.embedded .entries,.embedded .course-label{display:none}
+.stage{flex:1;position:relative;min-height:0;isolation:isolate;background:radial-gradient(at 50% 50%,#132333,var(--bg) 70%);overflow:hidden}
+.stage iframe{width:100%;height:100%;border:none;background:white}
+.pptx-wrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#pptxHolder{position:relative;transform-origin:center;isolation:isolate;max-width:none;flex:none}
+#pptxHolder svg,#pptxHolder img{max-width:none}
+.empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:28px;gap:14px;background:radial-gradient(at 50% 50%,#132333,var(--bg) 70%);z-index:3}
+.empty .ys-icon{width:58px;height:58px;color:var(--blue)}
+.empty b{font-size:clamp(24px,2.5vw,52px)}
+.empty p{font-size:clamp(15px,1.2vw,27px);color:var(--ink2);margin:0;max-width:48ch;line-height:1.6}
+#network{position:absolute;top:12px;right:12px;background:#421c2c;color:var(--red);z-index:4;padding:8px 16px;border-radius:10px}
+#slideNav,.scorebar{border-top:1px solid var(--line)}
+#slideNav .btn{flex:none}
+#pinfo{font:700 16px var(--mono);color:var(--lime);flex:none;min-width:76px;text-align:center}
+#pageBar .btn{min-width:44px;min-height:40px;padding:6px;font-size:15px}
+.scorebar .label{font-size:14px;color:var(--ink2);white-space:nowrap}
+.gchip{border:1px solid var(--line);background:var(--card);border-radius:12px;box-sizing:border-box;padding:4px 6px 4px 11px;flex:none;gap:6px}
+.gchip b{font:700 16px var(--mono);color:var(--lime)}
+.gchip em{font:600 16px var(--mono);min-width:30px;text-align:center}
+.gchip button{padding:5px;width:36px;min-height:36px}
+@media(max-width:940px){.topbar{flex-wrap:wrap}.files{order:3;flex-basis:100%}.course-label{max-width:44vw;flex:1}.entries{margin-left:auto;gap:10px}.gchip button{width:44px;min-height:44px}}
+@media(max-width:625px){.topbar,.scorebar,#slideNav{padding:6px 10px}.course-label{display:none}.entries{width:100%;justify-content:space-between}.files button{font-size:14px}#pinfo{min-width:54px;font-size:14px}.gchip button{min-height:44px}}
+@media(max-height:530px){.embedded .scorebar{display:none}.topbar,.scorebar,#slideNav{padding:4px 10px}}
+
+
+#pptxHolder .pptx-preview-wrapper-next,#pptxHolder .pptx-preview-wrapper-pagination{display:none!important}
+#focusCourse{position:absolute;top:12px;right:14px;display:grid;place-items:center;z-index:6;background:#101925db;color:white;opacity:.55;border:1px solid #ffffff38;border-radius:12px;width:46px;height:46px;font-size:18px}
+#focusCourse:hover,#focusCourse:focus-visible{opacity:1}
+.focus .topbar,.focus #slideNav,.focus #scorebar{display:none}
+.focus #focusCourse:not(:focus-visible):not(:hover){opacity:.22}

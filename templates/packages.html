@@ -1,102 +1,75 @@
-<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>课程包 · YSCOT</title><style>
-:root{--bg:#081813;--line:rgba(244,239,226,.13);--text:#F4EFE2;--muted:#9DB3A6;--amber:#D98A2B;--amber-l:#E9B45C;--jade:#2F8F73}
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;padding:22px}
-a{color:var(--amber-l);text-decoration:none}
-.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:12px;flex-wrap:wrap}
-.brand{font-size:12px;letter-spacing:.12em;color:#7E978A}
-h1{font-size:22px;margin:4px 0 14px}
-.card{background:linear-gradient(180deg,#0C2A21,#081813);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
-.k{font-size:12px;letter-spacing:.12em;color:var(--muted);margin-bottom:10px}
-table{width:100%;border-collapse:collapse;font-size:14px}
-th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
-th{color:var(--muted);font-size:12px}
-.btn{border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--text);border-radius:9px;padding:8px 14px;font-size:13px;cursor:pointer;display:inline-block}
-.btn.primary{background:rgba(217,138,43,.18);border-color:rgba(233,180,92,.55);color:#F6E4C6}
-.btn.danger{border-color:rgba(200,80,60,.5);color:#F0A08E}
-input,select,textarea{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:9px;color:var(--text);padding:8px 10px;font-size:14px;font-family:inherit}
-textarea{width:100%}
-.muted{color:var(--muted)} .small{font-size:12px}
-.pill{border:1px solid rgba(233,180,92,.35);color:var(--amber-l);border-radius:999px;padding:1px 8px;font-size:11px}
-</style><link rel="stylesheet" href="/ui.css" />
-<link rel="stylesheet" href="/dialog.css" />
-</head><body>
-<div class="top"><div class="brand">YSCOT · 课程包</div><div><a href="/shell">播放框架</a> · <a href="/home">房间</a> · <a href="/teachers">讲师</a></div></div>
-<h1>课程包管理</h1>
-<div class="card"><div class="k">上传 HTML 课程包</div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-    <input id="title" placeholder="课程名" style="width:220px" />
-    <input id="file" type="file" accept=".html,.htm" />
-    <button class="btn primary" id="upload">上传</button>
-    <span class="muted small" id="msg"></span>
+<!doctype html>
+<html lang="zh-CN"><head>
+<style>@view-transition{navigation:auto}</style>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>课程包 · 弈策</title>
+<link rel="stylesheet" href="/ui.css">
+<link rel="stylesheet" href="/dialog.css">
+<link rel="stylesheet" href="/packages.css">
+</head><body data-page="packages">
+<header class="ys-head">
+  <a class="ys-brand" href="/home"><span class="ys-logo">弈</span><strong>YSCOT</strong><span class="where">课程包</span></a>
+  <nav class="ys-links">
+    <a class="ys-link" href="/home"><i data-icon="back"></i>工作台</a>
+    <a class="ys-link" href="/shell"><i data-icon="screen"></i>播放课程</a>
+    <a class="ys-link" href="/flow#package/1" target="_blank" rel="noopener"><i data-icon="flow"></i>复用流程</a>
+  </nav>
+</header>
+<main class="ys-wrap">
+  <div class="pkg-title" data-reveal>
+    <div><h1>课程包</h1><p class="small">集中管理课程页面、题库、素材和作业。</p></div>
+    <button class="btn primary" id="newPackage" aria-expanded="false"><i data-icon="plus"></i>新建课程包</button>
   </div>
-</div>
-<div class="card"><div class="k">AI 生成课程包</div>
-  <textarea id="content" rows="6" placeholder="粘贴课程素材：主题、要点、时间安排、案例……"></textarea>
-  <div style="margin-top:8px"><button class="btn primary" id="ai">生成</button> <span class="muted small" id="aimsg"></span></div>
-</div>
-<div class="card"><div class="k">AI 生成整套课程（宣传页 / 课程页 / 题库 / 素材 / 作业题）</div><p class="muted small" style="margin-bottom:8px">使用「模型管理」里保存的模型；生成时间约 30–90 秒。</p><input id="genTitle" placeholder="课程名称" style="width:min(420px,100%);margin-bottom:8px" /><textarea id="genOutline" rows="5" placeholder="粘贴课程大纲（模块、时间、目标、案例）"></textarea><textarea id="genCourseware" rows="5" placeholder="粘贴课件内容/要点（可选）" style="margin-top:8px"></textarea>
-  <div style="margin-top:8px"><input id="genFile" type="file" accept=".docx,.pptx,.pdf,.md,.txt,.html,.htm" /> <span class="muted small" id="genFileMsg">支持 docx/pptx/pdf/md/txt/html</span></div><div style="margin-top:8px"><button class="btn primary" id="genBtn">生成整套课程</button> <span class="muted small" id="genMsg"></span></div><div id="genResult" class="small" style="margin-top:10px"></div></div>
-
-<div class="card"><div class="k">已有课程包</div><div style="overflow:auto"><table id="tbl"></table></div></div>
+  <section id="builder" class="card" hidden>
+    <nav class="pkg-tabs" aria-label="创建方式">
+      <button data-kind="uploadForm" aria-pressed="true">上传 HTML</button>
+      <button data-kind="singleForm">AI 生成课程页</button>
+      <button data-kind="seriesForm">AI 生成整套课程</button>
+    </nav>
+    <div id="modelSource" hidden>
+      <div class="row">
+        <label>使用哪个场次的模型<select id="pkgScope" disabled></select></label>
+        <span class="small" role="status" id="pkgModel"></span>
+        <a id="pkgSettings" class="ys-link" href="/home#model" target="_blank" rel="noopener">模型设置<i data-icon="upRight"></i></a>
+        <button id="pkgRetry" class="btn sm ghost">重新读取</button>
+      </div>
+      <p class="small">只发送下方输入的课程素材，请先移除个人信息。生成结果保存到课程包，应用到场次前需另行确认。</p>
+    </div>
+    <form id="uploadForm">
+      <div class="row">
+        <label>课程名称<input id="title" placeholder="留空时使用文件名"></label>
+        <label>HTML 文件 · 最大 20 MB<input id="file" type="file" accept=".html,.htm" required></label>
+        <button class="btn primary" id="upload"><i data-icon="file"></i>上传课程包</button>
+      </div>
+      <p class="small" id="msg" role="status"></p>
+    </form>
+    <form id="singleForm" hidden>
+      <label>课程素材<textarea id="content" rows="6" maxlength="6000" placeholder="填写主题、要点、时间安排与案例，最多 6000 字" required></textarea></label>
+      <div class="row"><button class="btn primary" id="ai">生成课程页</button><span class="small" id="aimsg" role="status"></span></div>
+    </form>
+    <form id="seriesForm" hidden>
+      <p class="small">生成宣传页、课程页、题库、素材和作业。大纲和课件各限 8000 字，生成整套课程最多请求模型 4 次。</p>
+      <div class="row">
+        <label>课程名称<input id="genTitle" placeholder="课程名称"></label>
+        <label>提取文件内容 · 最大 15 MB<input id="genFile" type="file" accept=".docx,.pptx,.pdf,.md,.txt,.html,.htm"></label>
+      </div>
+      <p id="genFileMsg" class="small" role="status">支持 DOCX、PPTX、PDF、Markdown、TXT 和 HTML</p>
+      <div class="row">
+        <label>课程大纲<textarea id="genOutline" rows="6" placeholder="模块、时间、目标与案例"></textarea></label>
+        <label>课件内容<textarea id="genCourseware" rows="6" placeholder="粘贴内容，或从文件提取"></textarea></label>
+      </div>
+      <div class="row"><button class="btn primary" id="genBtn">生成整套课程</button><span class="small" id="genMsg" role="status"></span></div>
+      <div id="genResult" class="small"></div>
+    </form>
+  </section>
+  <section class="card" data-reveal>
+    <div class="pkg-title"><h2>已有课程包 <span class="small" id="pkgN"></span></h2>
+      <input type="search" id="pkgSearch" aria-label="搜索课程包" placeholder="搜索课程名或编号"></div>
+    <div id="tbl" aria-live="polite"></div>
+  </section>
+</main>
+<script src="/ui.js"></script>
 <script src="/dialog.js"></script>
-<script>
-function load(){fetch('/api/packages').then(function(r){return r.json()}).then(function(d){
-  var rows=(d.packages||[]).map(function(p){
-    return '<tr><td><b>'+p.title+'</b></td><td class="small muted">'+p.id+'</td><td><a href="/pkg/'+p.id+'/index.html" target="_blank">预览</a> · <a href="/shell?pkg='+p.id+'" target="_blank">框架打开</a> · <a href="/package-edit?pkg='+p.id+'">编辑</a></td><td><button class="btn sm danger" data-del="'+p.id+'">删除</button></td></tr>';
-  }).join('');
-  document.getElementById('tbl').innerHTML='<tr><th>课程名</th><th>ID</th><th>打开</th><th></th></tr>'+rows;
-  document.querySelectorAll('[data-del]').forEach(function(b){b.onclick=function(){ var id=b.getAttribute('data-del'); GTSC.confirm({title:'删除课程包',message:'删除该课程包？删除后不可恢复。',submitText:'删除',danger:true,onConfirm:function(){ fetch('/api/packages/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})}).then(load); }}); }});
-})}
-document.getElementById('upload').onclick=function(){
-  var f=document.getElementById('file').files[0]; if(!f){document.getElementById('msg').textContent='先选文件';return}
-  f.text().then(function(txt){
-    fetch('/api/packages?title='+encodeURIComponent(document.getElementById('title').value||f.name),{method:'POST',headers:{'Content-Type':'text/html'},body:txt}).then(function(r){return r.json()}).then(function(d){ document.getElementById('msg').textContent=d.ok?'已上传':(d.error||'失败'); load(); });
-  });
-};
-document.getElementById('genFile').onchange=function(){
-  var f=this.files&&this.files[0]; if(!f)return;
-  var msg=document.getElementById('genFileMsg'); msg.textContent='解析中…';
-  var fr=new FileReader();
-  fr.onload=function(){
-    var b64=String(fr.result).split(',')[1]||'';
-    fetch('/api/extract',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({filename:f.name,data:b64})}).then(function(r){return r.json()}).then(function(d){
-      if(!d.ok){msg.textContent='解析失败：'+(d.error||'');return}
-      var ta=document.getElementById('genCourseware');
-      ta.value=(ta.value?ta.value+'\n\n':'')+d.text;
-      msg.textContent='已解析 '+f.name+'，'+d.chars+' 字';
-    }).catch(function(e){msg.textContent='解析失败：'+e.message});
-  };
-  fr.readAsDataURL(f);
-};
-document.getElementById('genBtn').onclick=function(){
-  var title=document.getElementById('genTitle').value.trim()||'课程';
-  var outline=document.getElementById('genOutline').value.trim();
-  var courseware=document.getElementById('genCourseware').value.trim();
-  if(!outline&&!courseware){document.getElementById('genMsg').textContent='先给大纲或课件';return}
-  document.getElementById('genMsg').textContent='生成中，约 30–90 秒…';
-  fetch('/api/generate/course',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:title,outline:outline,courseware:courseware})}).then(function(r){return r.json()}).then(function(d){
-    if(!d.ok){document.getElementById('genMsg').textContent='失败：'+(d.error||'');return}
-    document.getElementById('genMsg').textContent='已生成（模型 '+d.model+'）';
-    var c=d.counts||{}, q=c.quiz||{};
-    var h='<div>课程页：<a href="'+d.urls.course+'" target="_blank">预览</a> · 宣传页：<a href="'+d.urls.promo+'" target="_blank">预览</a></div>'
-      +'<div>题库：选择 '+(q.choice||0)+' / 判断 '+(q.judge||0)+' / 填空 '+(q.blank||0)+' / 简答 '+(q.short||0)+' · 素材 '+(c.materials||0)+' 份 · 作业 '+(c.homework||0)+' 道</div>'
-      +'<div>题库文件：<a href="'+d.urls.quiz+'" target="_blank">quiz.json</a> · 作业：<a href="'+d.urls.homework+'" target="_blank">homework.json</a></div>'
-      +'<div style="margin-top:6px"><button class="btn" id="applyQuiz">把题库应用到当前房间</button> <span class="muted small" id="applyMsg"></span></div>';
-    if(d.errors&&d.errors.length)h+='<div class="muted">部分失败：'+d.errors.join('；')+'</div>';
-    document.getElementById('genResult').innerHTML=h;
-    document.getElementById('applyQuiz').onclick=function(){
-      fetch('/api/generate/apply-quiz',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pkg:d.id})}).then(function(r){return r.json()}).then(function(x){
-        document.getElementById('applyMsg').textContent=x.ok?('已应用：选 '+x.counts.choice+' / 判 '+x.counts.judge+' / 填 '+x.counts.blank+' / 简 '+x.counts.short):('失败：'+(x.error||''));
-      });
-    };
-    load();
-  }).catch(function(e){document.getElementById('genMsg').textContent='失败：'+e.message});
-};
-document.getElementById('ai').onclick=function(){
-  var c=document.getElementById('content').value.trim(); if(!c){document.getElementById('aimsg').textContent='先填素材';return}
-  document.getElementById('aimsg').textContent='生成中…（约 10–30 秒）';
-  fetch('/api/packages/ai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:c})}).then(function(r){return r.json()}).then(function(d){ document.getElementById('aimsg').textContent=d.ok?('已生成：'+(d.title||d.id)):(d.error||'失败'); load(); });
-};
-load();
-</script></body></html>
+<script src="/model-room.js"></script>
+<script src="/packages.js"></script>
+</body></html>

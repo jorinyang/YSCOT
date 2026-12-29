@@ -1,0 +1,245 @@
+window.YSExam=(()=>{
+  'use strict';
+  const {R,$,e,icon,api,clone,storage,dialog,confirm,update,msg,run,segments}=YSStudio;
+  const shell=$('examStudio'), labels={bank:'准备题库',plan:'组卷发布',review:'答卷复核'},steps=Object.keys(labels);
+  let state,bank,bankPanel,reviewPanel,step='bank',plan,dirty=false,entered=false,loading,assigned=false;
+  let lastConfig='',lastPaper='',lastActive=false;
+  const storageKey='exam-plan-v1';
+  function mount(){
+    shell.innerHTML=`<section class="exam-head">
+      <div><div class="st-tag">考试 · ${e(YSStudio.room())}</div><h2 id="examTitle">题库与组卷</h2>
+        <p class="st-hint" id="examStatus"></p></div>
+      <div class="st-kpis"><div><b id="bankTotal">—</b>题库总量</div><div><b id="examAnswered">—</b>已交卷</div>
+        <div><b id="examPending">—</b>待阅卷</div><div><b id="examAverage">—</b>已评均分</div></div>
+      <button id="quizClose" class="btn primary" hidden>结束收卷 ${icon('check')}</button>
+      <div class="exam-head-track" aria-hidden="true"><i></i></div>
+      </section>
+      <nav class="exam-nav" aria-label="考试步骤">${steps.map((s,i)=>`<button data-step="${s}"><small>0${i+1}</small>${labels[s]}<b></b></button>`).join('')}</nav>
+      <div class="st-feedback" id="examStatusMsg" role="status" hidden></div>
+      <section class="st-stack" id="exam-bank" aria-label="准备题库" hidden></section>
+      <section class="st-stack" id="exam-plan" aria-label="组卷发布" hidden>
+        <div class="exam-grid">
+          <div class="st-block">
+            <div class="st-title"><h3>组卷设置</h3><button class="btn sm ghost" id="adjustStock">按库存调整</button></div>
+            <div class="st-button-row" id="paperPresets">${R.examPresets.map((p,i)=>`<button data-preset="${i}">${e(p.name)}</button>`).join('')}</div>
+            <div class="exam-plan-fields">
+              <div class="exam-plan-line heading" aria-hidden="true"><span>题型</span><span>库存</span><span>题量</span><span>每题分值</span><span>小计</span></div>
+              ${R.types.map(t=>`<div class="exam-plan-line" data-type="${t}">
+                <b>${R.names[t]}</b><span id="qa-${t}"></span>
+                <input type="number" id="qc-${t}" data-t="${t}" data-key="counts" min="0" max="200" step="1" inputmode="numeric" aria-label="${R.names[t]}数量">
+                <input type="number" id="qs-${t}" data-t="${t}" data-key="scores" min="0" max="1000" step=".1" inputmode="decimal" aria-label="${R.names[t]}每题分值">
+                <b id="qp-${t}"></b></div>`).join('')}
+            </div>
+            <label>出卷方式<select id="quizMode"><option value="random">随机组卷 · 每人独立抽题</option><option value="seq">统一试卷 · 依题库顺序出卷</option></select></label>
+            <div class="st-actions"><button id="savePaperTpl" class="btn sm ghost">${icon('download')} 保存组卷模板</button>
+              <button id="loadPaperTpl" class="btn sm ghost">${icon('folder')} 载入模板</button><input type="file" accept=".json" id="paperTpl" hidden aria-label="载入组卷模板"></div>
+          </div>
+          <aside class="st-block exam-summary"><div class="st-row"><h3>试卷预览</h3><button class="btn sm ghost" id="previewPaper">查看样卷</button></div>
+            <div class="exam-numberline"><b id="planCount">0</b> 道题　<b id="planPoints">0</b> 分</div>
+            <div id="paperBalance"></div>
+            <div class="st-hint" id="scorePolicy"></div>
+            <div id="planIssue" role="status" class="st-feedback" hidden></div>
+            <button class="btn primary" id="quizPublish">确认发卷 ${icon('arrow')}</button>
+            <p class="st-hint">发卷后，学员可在课堂页直接作答。上次试卷和成绩会转入历史记录。</p>
+          </aside>
+        </div>
+      </section>
+      <section class="st-stack" id="exam-review" aria-label="答卷复核" hidden></section>
+      <details class="exam-actions"><summary>本次考试与题库管理</summary>
+        <p class="st-hint">收卷并完成复核后，才能归档本次答卷或清空题库。建议先导出题库和成绩。</p>
+        <div class="st-actions"><button class="btn sm ghost" id="quizClear">归档本次考试</button>
+          <button class="btn sm danger" id="quizResetBank">清空题库并归档考试</button></div>
+      </details>`;
+    bankPanel=YSBank.mount($('exam-bank'),{getState:()=>state,getBank:()=>bank,reload:refresh,toPlan:()=>select('plan'),setPlan});
+    reviewPanel=YSExamReview.mount($('exam-review'),()=>state,refresh);
+    for(const b of shell.querySelectorAll('[data-step]'))b.onclick=()=>select(b.dataset.step);
+    $('paperPresets').onclick=ev=>{
+      const btn=ev.target.closest('[data-preset]');
+      if(btn)setPlan(+btn.dataset.preset);
+    };
+    $('exam-plan').oninput=ev=>{
+      const ds=ev.target.dataset;
+      if(ds.t){plan[ds.key][ds.t]=ev.target.value;}
+      else if(ev.target.id==='quizMode')plan.mode=ev.target.value;
+      else return;
+      remember();drawPlan();
+    };
+    $('adjustStock').onclick=()=>{
+      plan.counts=R.byType(t=>Math.min(state.quiz.bank[t],Math.max(0,Math.floor(Number(plan.counts[t])||0))));
+      remember();fill();
+    };
+    $('savePaperTpl').onclick=()=>{
+      const x=R.paperPlan(plan);
+      if(x.errors.length){YS.notice(x.errors[0],true);return;}
+      YSStudio.exportJson('弈策-组卷-'+x.count+'题-'+x.points+'分',{format:'yscot-paper-v1',config:x.config});
+    };
+    $('loadPaperTpl').onclick=()=>$('paperTpl').click();
+    $('paperTpl').onchange=async ev=>{
+      const f=ev.target.files[0];ev.target.value='';
+      if(!f)return;
+      try{
+        if(f.size>50000)throw Error();
+        const record=JSON.parse(await f.text());
+        if(record.format!=='yscot-paper-v1')throw Error();
+        const checked=R.paperPlan(record.config);
+        if(checked.errors.length)throw Error();
+        plan=checked.config;remember();fill();YS.notice('组卷模板已载入，请核对本场题量');
+      }catch{YS.notice('请选择有效的组卷模板 JSON 文件',true);}
+    };
+    $('previewPaper').onclick=preview;
+    $('quizPublish').onclick=publish;
+    $('quizClose').onclick=close;
+    $('quizClear').onclick=()=>retire(false);
+    $('quizResetBank').onclick=()=>retire(true);
+  }
+  function remember(){dirty=true;storage(storageKey,plan);}
+  function setPlan(i){
+    const p=R.examPresets[i];
+    plan={mode:plan?.mode||'random',counts:clone(p.counts),scores:clone(p.scores)};
+    remember();fill();
+  }
+  function fill(){
+    $('quizMode').value=plan.mode;
+    for(const t of R.types){
+      $('qc-'+t).value=plan.counts[t]??0;
+      $('qs-'+t).value=plan.scores[t]??0;
+    }
+    drawPlan();
+  }
+  function drawPlan(){
+    const q=state.quiz,available=q.bank;
+    const {errors,count,points,config}=R.paperPlan(plan,available);
+    const loaded=bank?.revision===q.revision;
+    const held=bankPanel.hasDraft();
+    for(const t of R.types){
+      $('qa-'+t).textContent=available[t]||0;
+      $('qc-'+t).setAttribute('aria-invalid',String(config.counts[t]>available[t] || config.counts[t]<0 || !Number.isInteger(config.counts[t])));
+      const subtotal=config.scores[t]*config.counts[t];
+      YS.change($('qp-'+t),Number.isFinite(subtotal)?R.sum([subtotal]):'—');
+    }
+    for(const el of $('paperPresets').querySelectorAll('button')){
+      const p=R.examPresets[el.dataset.preset];
+      el.setAttribute('aria-pressed',String(R.types.every(t=>p.counts[t]===config.counts[t]&&p.scores[t]===config.scores[t])));
+    }
+    YS.change($('planCount'),count||0);YS.change($('planPoints'),points||0);
+    const values=R.types.map(t=>config.counts[t]*config.scores[t]);
+    update($('paperBalance'),segments(values,points)+`<div class="exam-legend">${R.types.map((t,i)=>`<span>${R.names[t]}　${R.sum([values[i]])} 分</span>`).join('')}</div>`);
+    const message=q.paper?.active?'本场考试进行中，请先收卷。':q.pending?'还有 '+q.pending+' 份答卷待复核，请先确认成绩。':
+      held?'有未入库的草稿，请先返回题库确认或放弃。':!loaded?'正在核对题库版本…':errors.join('，');
+    $('scorePolicy').textContent='选择、判断、填空按标准答案判分。'+(config.counts.short?'已作答的简答题由讲师复核，可选用模型建议。':'讲师可在阅卷时纠正单题评分。');
+    msg($('planIssue'),message,'warn');
+    $('quizPublish').disabled=!!message;
+    $('previewPaper').disabled=!!errors.length||!loaded;
+  }
+  function preview(){
+    const config=R.paperPlan(plan).config;
+    const qs=R.types.flatMap(t=>bank.bank[t].slice(0,config.counts[t]).map(q=>({...q,type:t,score:config.scores[t]})));
+    const random=config.mode==='random';
+    const dlg=dialog({title:random?'随机样卷':'统一试卷预览',kicker:qs.length+' 道 · '+R.sum(qs.map(q=>q.score))+' 分',wide:true,
+      html:`<p class="st-hint">${random?'按题库顺序展示同等题量的样卷，每位学员将独立随机抽取。':'按以下顺序发给全部学员。'}预览不会发布或归档考试。</p>
+        ${qs.map((q,i)=>`<article class="exam-item"><b>${i+1} · ${R.names[q.type]} · ${q.score} 分</b>${YSBank.describe(q)}</article>`).join('')}`,
+      foot:'<button class="btn" data-show-key>显示答案</button><button class="btn primary" data-dismiss>返回组卷</button>'});
+    dlg.body.classList.add('hide-key');
+    dlg.q('[data-show-key]').onclick=ev=>ev.target.textContent=dlg.body.classList.toggle('hide-key')?'显示答案':'隐藏答案';
+  }
+  async function publish(){
+    const snapshot=R.paperPlan(plan,state.quiz.bank), revision=bank?.revision;
+    if(snapshot.errors.length||!revision)return;
+    const name=YSExamReview.modeName(plan.mode);
+    if(!(await confirm('向 '+YSStudio.room()+' 发卷？',name+' · '+snapshot.count+' 道 · 满分 '+snapshot.points+' 分。\n发卷后学员可立即作答。'+(state.quiz.paper?'本次会将上一份试卷和成绩转入历史。':''),'确认发卷')))return;
+    const result=await run($('quizPublish'),()=>api('quiz',{action:'publish',...snapshot.config,revision}),$('planIssue'),'发卷中');
+    if(result){
+      dirty=false;storage(storageKey,null);
+      YS.notice('已发布 '+result.count+' 道题 · 满分 '+result.points+' 分');
+      await refresh();select('review');
+    }
+  }
+  async function close(){
+    const paperId=state.quiz.paper?.id||state.quiz.paper?.at;
+    if(!await confirm('结束本次考试？','已提交 '+state.quiz.answered+' 份答卷。收卷后未提交的学员将无法交卷，已交的答卷仍可继续复核。','确认收卷',true))return;
+    const result=await run($('quizClose'),()=>api('quiz',{action:'close',paperId}),$('examStatusMsg'),'收卷中');
+    if(result){await refresh();select('review');YS.notice('已收卷，答卷与成绩已保留');}
+  }
+  async function retire(reset){
+    const q=state.quiz,action=reset?'resetbank':'clear';
+    const title=reset?'清空本场题库？':'归档本次考试？';
+    const message=reset?'将移除本场题库中的全部试题。建议先导出 JSON。已有考试会转入历史记录。':'成绩和答卷移入历史记录，当前排名会清空。题库仍可继续使用。';
+    if(!await confirm(title,message,reset?'确认清空':'移入历史',true))return;
+    const result=await run($(reset?'quizResetBank':'quizClear'),()=>api('quiz',{action,revision:q.revision,paperId:q.paper?.id||q.paper?.at||''}),$('examStatusMsg'));
+    if(result){await refresh();select('bank');YS.notice(reset?'题库已清空':'考试已归档');}
+  }
+  function header(){
+    const q=state.quiz,active=!!q.paper?.active;
+    YS.change($('examTitle'),active?'考试进行中':q.pending?'收卷待复核':q.paper?'本次考试已结束':'准备考试');
+    $('examStatus').textContent=q.paper?YSExamReview.modeName(q.paper.mode||q.config.mode)+' · '+q.paper.count+' 道 · 满分 '+q.paper.points+' 分':'先准备题库，再设置题量与分值';
+    YS.change($('bankTotal'),R.sum(Object.values(q.bank)));
+    YS.change($('examAnswered'),q.answered);YS.change($('examPending'),q.pending);
+    YS.change($('examAverage'),q.avg??'—');
+    $('quizClose').hidden=!active;
+    $('quizClear').disabled=active||!q.paper||!!q.pending;
+    $('quizResetBank').disabled=active||!!q.pending||!R.sum(Object.values(q.bank))||bankPanel.hasDraft();
+    const progress=state.students.length?Math.min(1,q.answered/state.students.length):0;
+    shell.querySelector('.exam-head-track i').style.transform='scaleX('+progress+')';
+    const mark=shell.querySelector('[data-step=review] b');
+    mark.textContent=q.pending||'';mark.hidden=!q.pending;
+    $('examStudio').dataset.live=String(active);
+  }
+  function select(next,anchor=true){
+    const previous=step;
+    step=steps.includes(next)?next:'bank';
+    shell.querySelectorAll('[data-step]').forEach(b=>{
+      const selected=b.dataset.step===step;
+      b.setAttribute('aria-pressed',String(selected));
+      $('exam-'+b.dataset.step).hidden=!selected;
+    });
+    if(step==='plan'&&plan)drawPlan();
+    if(step==='review')reviewPanel.sync();
+    if(step==='bank'&&bank)bankPanel.sync();
+    if(previous!==step)YS.reveal($('exam-'+step),Math.sign(steps.indexOf(step)-steps.indexOf(previous)));
+    history.replaceState(null,'','#quiz/'+step);
+    if(anchor){
+      if(!shell.closest('.hidden') && shell.getBoundingClientRect().top<-80)shell.scrollIntoView({block:'start',behavior:YS.reduce.matches?'auto':'smooth'});
+    }
+  }
+  async function load(){
+    if(loading)return loading;
+    loading=api('quizbank').then(result=>{
+      bank=result;bankPanel.sync();
+      if(plan)drawPlan();
+      msg($('examStatusMsg'));
+    }).catch(err=>msg($('examStatusMsg'),'题库读取失败，将自动重试。'+err.message,'error')).finally(()=>{loading=null;});
+    return loading;
+  }
+  function refresh(){
+    return window.refresh().then(()=>loading);
+  }
+  function enter(target){
+    entered=true;assigned=steps.includes(target)?target:'';
+    if(state)sync(state);
+  }
+  function sync(d){
+    state=d;
+    if(!entered||$('pane-quiz').classList.contains('hidden'))return;
+    if(!bankPanel)mount();
+    const q=state.quiz, config=JSON.stringify(q.config);
+    const first=!plan;
+    if(!plan||(!dirty&&lastConfig!==config)){
+      const saved=storage(storageKey);
+      if(saved&&saved.counts&&saved.scores){plan=saved;dirty=true;}
+      else{
+        const fallback=R.examPresets[0];
+        plan=clone({mode:q.config.mode||'random',counts:q.config.counts||fallback.counts,scores:q.config.scores||fallback.scores});
+      }
+      lastConfig=config;fill();
+    }
+    if(first||assigned){select(assigned||((q.paper?.active||q.pending)&&!bankPanel.hasDraft()?'review':'bank'),false);assigned=false;}
+    header();
+    const active=!!q.paper?.active, key=q.paper?.id||q.paper?.at||'';
+    if(!bank||bank.revision!==q.revision)load();
+    else if(active!==lastActive||key!==lastPaper||first)bankPanel.sync();
+    if(step==='review')reviewPanel.sync();
+    if(step==='plan')drawPlan();
+    lastPaper=key;lastActive=active;
+  }
+  return {sync,enter};
+})();

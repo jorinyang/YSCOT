@@ -1,0 +1,50 @@
+body{line-height:1.55;background-image:radial-gradient(700px 460px at 16% 0,#152435,transparent)}
+h1,h2,h3,p{margin:0}
+#roomCode{color:var(--lime);font:700 15px var(--mono)}
+.ys-wrap{max-width:1170px}
+.headline,.section-head,.commit,.file,.buttons,#loadError{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.headline{margin-bottom:28px}
+#sub{margin-top:10px;font-size:16px}
+#loadError{background:#391c27;color:var(--red);border-radius:16px;padding:12px 18px;margin-bottom:20px}
+.card{padding:clamp(18px,2vw,30px);overflow-wrap:anywhere}
+.section-head{margin-bottom:19px}
+.section-head span,.file span,.pick span{font-size:14px;color:var(--ink2)}
+.section-head h2 .ys-icon{color:var(--blue);margin-right:4px}
+.two section+section .section-head .ys-icon{color:var(--violet)}
+#roomInfo{padding:0;margin:0;border:none;display:grid;grid-template-columns:1.4fr 1.15fr 1fr 1fr;gap:18px}
+#roomInfo label{font-size:14px;color:var(--ink2)}
+#roomInfo input,#roomInfo select{margin-top:8px;display:block;width:100%;height:48px;font-size:16px}
+.commit{justify-content:flex-start;margin-top:22px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:20px 0}
+.pick{display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;min-height:158px;border:1.5px dashed var(--border-strong);border-radius:16px;background:var(--bg2);gap:6px;overflow:hidden;cursor:pointer;transition:background-color .2s,border-color .2s}
+.pick i{height:40px;width:40px;background:var(--card2);border-radius:12px;color:var(--lime);margin-bottom:6px;transition:transform .25s var(--ease-out)}
+.pick:focus-within{outline:3px solid var(--cyan);outline-offset:3px}
+.pick:hover,.pick.over,.pick.busy{background:var(--active-bg);border-color:var(--lime)}
+.pick:hover i,.pick.over i{transform:translateY(-4px) rotate(90deg)}
+.pick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.file-msg:not(:empty){margin:12px 0;color:var(--green)}
+.file-msg.fail:not(:empty){color:var(--red)}
+.file{margin-top:16px;border-top:1px solid var(--line);padding-top:16px}
+.file>div:first-child{flex:1 1 148px}
+.file h3{font-size:16px;line-height:1.45;margin-bottom:5px}
+.buttons{gap:8px}
+.delete{background:transparent;border:none;color:var(--ink2);width:44px;height:44px;font-size:16px;border-radius:11px}
+.delete:hover{color:var(--red);background:#ff627e12}
+.note{margin:20px 0}
+#previewWrap{background:var(--card);color:var(--ink);border-radius:18px;padding:18px;border:1px solid var(--line);width:96vw;max-width:1480px;height:90dvh;overflow:hidden}
+#previewWrap::backdrop{background:#010712cc;backdrop-filter:blur(8px)}
+#previewWrap .section-head{flex-wrap:nowrap;overflow:hidden}
+#previewWrap .section-head h2{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:18px}
+#closePreview{flex:none}
+#previewFrame{width:100%;height:calc(100% - 64px);border:none;border-radius:10px;background:#fff}
+@media(max-width:970px){#roomInfo{grid-template-columns:1fr 1fr}.two{grid-template-columns:1fr}}
+@media(max-width:620px){.ys-head .ys-brand .where{display:none}.card{overflow:visible}.headline{margin-bottom:18px}#roomInfo{gap:12px}#roomInfo label:nth-child(-n+2){grid-column:1/-1}#sceneTitle{font-size:13px}.section-head{gap:6px}.section-head h2{font-size:17px}.pick span{font-size:13px}}
+#team{margin-top:14px;padding-block:14px}
+#team summary{cursor:pointer;font-size:17px;line-height:44px;font-weight:650}
+#team summary i{color:var(--lime);margin-inline:6px}
+#team small{font-size:14px;color:var(--ink2);font-weight:400}
+#choices{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+#choices label{display:flex;align-items:center;gap:10px;padding:11px;background:var(--bg2);border:1px solid var(--line);border-radius:11px;cursor:pointer}
+#choices label:has(:checked){background:var(--active-bg);border-color:var(--active-line)}
+#choices input{width:20px;height:20px;min-height:20px;accent-color:var(--lime)}
+#choices small{display:block;margin-top:4px}

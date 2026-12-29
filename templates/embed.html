@@ -1,32 +1,84 @@
-<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>课堂组件</title>
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>课堂组件 · 弈策</title>
+<link rel="stylesheet" href="/ui.css">
 <style>
-:root{--bg:#081813;--panel:#0E2A21;--line:rgba(244,239,226,.13);--text:#F4EFE2;--muted:#9DB3A6;--amber:#D98A2B;--jade:#2F8F73;--jade-l:#63B79A}
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;padding:14px}
-.k{font-size:11px;letter-spacing:.14em;color:var(--muted);margin-bottom:8px}
-.q{font-size:15px;margin-bottom:10px}
-.opt{margin-top:10px}
-.row{display:flex;justify-content:space-between;font-size:13px;color:#DDE6DE}
-.bar{height:12px;border-radius:6px;background:rgba(255,255,255,.07);overflow:hidden;margin-top:4px}
-.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--jade),var(--jade-l));width:0;transition:width .4s}
-.big{font-size:32px;font-weight:800;color:#F6E4C6;text-align:center;padding:16px 0}
-.muted{color:var(--muted);font-size:12px}
-</style><link rel="stylesheet" href="/ui.css" />
-</head><body>
-<div class="k" id="title">课堂组件</div>
-<div id="body"></div>
+body{padding:clamp(14px,4vw,22px);line-height:1.5;overflow-wrap:anywhere}
+header,.row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+header{margin:0 0 14px}
+h1{margin:0;font-size:clamp(17px,4.8vw,23px);line-height:1.45}
+.option{margin-top:13px}
+.row{font-size:15px;color:var(--ink2)}
+.row b{flex:none;color:var(--ink);font-family:var(--mono)}
+.row strong{flex:none;color:var(--lime)}
+.bar{height:9px;margin-top:6px}
+.bar i{display:block;height:100%;border-radius:6px;transform-origin:left;transition:transform .45s var(--ease-out)}
+.big{font-size:clamp(24px,11vw,68px);font-weight:800;color:var(--lime);padding:18px 0 8px}
+.center{text-align:center}
+.rank .row{padding:9px 0;border-bottom:1px solid var(--line)}
+.rank span{flex:1}
+#offline{margin-top:10px;color:var(--orange)}
+</style>
+</head><body data-page="widget">
+<header><span class="ys-badge" id="title"></span><span class="small" id="room"></span></header>
+<main id="body" role="status">正在连接课堂…</main>
+<div class="small" id="offline" hidden>连接中断，正在重试</div>
+<script src="/ui.js"></script>
 <script>
-var q=new URLSearchParams(location.search), room=(q.get('room')||'').toUpperCase(), widget=q.get('widget')||'poll';
-document.getElementById('title').textContent=(widget==='poll'?'实时投票':widget==='buzz'?'抢答':widget==='quiz'?'答题进度':'小组积分')+(room?(' · '+room):'');
-function esc(s){return String(s==null?'':s).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}
-function render(d){
-  var el=document.getElementById('body');
-  if(widget==='poll'){var p=d.poll||{},r=p.results||{},tot=Math.max(1,Object.values(r).reduce(function(a,b){return a+b},0));
-    el.innerHTML='<div class="q">'+(esc(p.question)||'未发起投票')+'</div>'+(p.options||[]).map(function(o,i){var n=r[i]||0;return '<div class="opt"><div class="row"><span>'+esc(o)+'</span><span>'+n+' 票</span></div><div class="bar"><i style="width:'+(n/tot*100)+'%"></i></div></div>'}).join('');}
-  else if(widget==='buzz'){var b=d.buzz||{};el.innerHTML='<div class="big">'+(b.winner?esc(b.winner):(b.running?'抢答中…':(b.enabled?'等待开始':'未开启')))+'</div><div class="muted" style="text-align:center">第 '+(b.round||0)+' 轮</div>';}
-  else if(widget==='quiz'){var z=d.quiz;el.innerHTML=z?('<div class="big">'+z.answered+' / '+d.students+'</div><div class="muted" style="text-align:center">'+z.count+' 题 · 均分 '+(z.avg||0)+'</div>'):'<div class="muted">未发布答题</div>';}
-  else {el.innerHTML=(d.groups||[]).slice().sort(function(a,b){return b.perf-a.perf}).map(function(g){return '<div class="row"><span>'+g.id+' · '+esc(g.name)+'</span><b>'+(g.perf||0)+'</b></div>'}).join('')||'<div class="muted">暂无分组</div>';}
-}
-function load(){fetch('/api/screen'+(room?('?room='+room):'')).then(function(r){return r.json()}).then(render).catch(function(){})}
-load(); setInterval(load,2500);
-</script></body></html>
+(()=>{
+  const params=new URLSearchParams(location.search),room=(params.get('room')||'').toUpperCase();
+  const widget=params.get('widget')||'poll',esc=YS.escape,$=id=>document.getElementById(id);
+  const el=$('body');
+  let signature='',loading=false;
+  $('title').textContent=widget==='poll'?'现场投票':widget==='buzz'?'抢答':widget==='quiz'?'答题进度':'小组积分';
+  $('room').textContent=room;
+  function render(d){
+    const p=d.poll||{},b=d.buzz||{},z=d.quiz;
+    const item=widget==='poll'?p:widget==='buzz'?b:widget==='quiz'?[z?.answered,z?.count,z?.avg,d.students]:d.groups;
+    const next=JSON.stringify(item);
+    if(signature===next)return;
+    signature=next;
+    if(widget==='poll'){
+      const key=JSON.stringify([p.question,p.options]);
+      const fresh=key!==el.dataset.key;
+      const total=Number(p.count)||0;
+      if(fresh){
+        el.dataset.key=key;
+        el.innerHTML='<h1>'+esc(p.question||'等待发起投票')+'</h1>'+(p.options||[]).map(o=>
+          '<div class="option"><div class="row"><span>'+esc(o)+'</span><b></b></div><div class="bar"><i></i></div></div>').join('');
+        YS.cascade(el.children);
+      }
+      el.querySelectorAll('.option').forEach((row,i)=>{
+        const n=Number(p.results?.[i])||0,bar=row.querySelector('i');
+        YS.change(row.querySelector('b'),n+' 票');
+        bar.style.transform='scaleX('+(total?n/total:0)+')';
+        if(fresh)YS.animate(bar,[{transform:'scaleX(0)'},{transform:bar.style.transform}],420);
+      });
+      return;
+    }
+    if(widget==='buzz'){
+      el.innerHTML='<div class="center"><div class="big">'+esc(b.winner||(b.running?'抢答中…':b.enabled?'等待开始':'未开启'))+'</div><div class="small">第 '+(b.round||0)+' 轮</div></div>';
+    }else if(widget==='quiz'){
+      el.innerHTML=z?'<div class="center"><div class="big">'+z.answered+' / '+d.students+'</div><div class="small">'+z.count+' 题 · 均分 '+(z.avg||0)+'</div></div>':'尚未发布答题';
+    }else{
+      el.className='rank';
+      el.innerHTML=(d.groups||[]).slice().sort((a,b)=>b.perf-a.perf).map(g=>
+        '<div class="row"><strong>'+esc(g.id)+'</strong><span>'+esc(g.name)+'</span><b>'+(Number(g.perf)||0)+'</b></div>').join('')||'暂无分组';
+    }
+    YS.cascade(el.children);
+  }
+  async function load(){
+    if(loading||document.hidden)return;
+    loading=true;
+    try{
+      const data=await YS.json('/api/screen'+(room?'?room='+encodeURIComponent(room):''));
+      render(data);$('offline').hidden=true;$('title').classList.remove('is-error');
+    }catch{$('offline').hidden=false;$('title').classList.add('is-error')}
+    finally{loading=false}
+  }
+  load();setInterval(load,2500);
+  document.addEventListener('visibilitychange',load);
+})();
+</script>
+</body></html>

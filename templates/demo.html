@@ -1,17 +1,49 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>YSCOT · 93 秒完整演示</title><style>
-:root{--bg:#0e0e10;--card:#17171b;--line:#2b2b32;--text:#f4efe2;--muted:#9db3a6;--lime:#cbf74e}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.7 -apple-system,"Microsoft YaHei",sans-serif}
-main{max-width:1120px;margin:0 auto;padding:34px 22px 60px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
-.brand{font-weight:800;letter-spacing:.04em;color:var(--lime)}.links a{color:var(--text);opacity:.78;text-decoration:none;margin-left:14px;font-size:13px}.links a:hover{color:var(--lime);opacity:1}
-h1{font-size:30px;line-height:1.25;margin:12px 0 6px}p{color:#d8d2c5;margin:0 0 16px}.muted{color:var(--muted);font-size:13px}
-.player{border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#000;box-shadow:0 26px 70px rgba(0,0,0,.5)}video{display:block;width:100%;height:auto;aspect-ratio:16/9;background:#000}
-.badge{display:inline-block;border:1px solid rgba(203,247,78,.35);background:rgba(203,247,78,.08);color:var(--lime);border-radius:99px;padding:4px 10px;font-size:12px;margin-bottom:10px}
-.note{display:flex;gap:10px;align-items:flex-start;margin-top:14px;color:var(--muted);font-size:12.5px}.note b{color:var(--text);font-weight:600}
-</style></head><body><main>
-<div class="top"><div class="brand">YSCOT · 课堂运营系统</div><div class="links"><a href="https://yscot.clawshell.online">打开系统</a><a href="https://github.com/jorinyang/YSCOT">GitHub</a></div></div>
-<h1>一节课，从开场跑到复盘</h1><p>场次、课程内容、课堂后台、遥控器、大屏、学员端和 MCP 接入，按真实操作顺序跑一遍。</p>
-<div class="badge">93 秒完整版 · 1280 × 720</div>
-<div class="player"><video src="/assets/demo.mp4" poster="/assets/demo-poster.jpg" controls autoplay muted loop playsinline preload="metadata"></video></div>
-<div class="note"><b>为什么不是 README 里直接播放？</b><span>GitHub README 会过滤 HTML 的 video 标签，MP4 不能真正内嵌；这里用播放页承载完整视频，README 里放 GIF 预览并链接到本页。</span></div>
-<p class="muted" style="margin-top:18px">演示数据为本地演示场次，不含客户真实数据。</p>
-</main></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>弈策 · 课堂操作演示</title>
+  <link rel="stylesheet" href="/ui.css">
+  <script defer src="/ui.js"></script>
+  <style>
+    body{margin:0;background:radial-gradient(60% 40% at 85% -12%,#253d39,transparent),var(--bg);min-height:100vh}
+    main{width:min(1100px,92%);margin:auto;padding:24px 0 72px}
+    nav,header,.links{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+    nav,header{justify-content:space-between}
+    nav{border-bottom:1px solid var(--line);padding-bottom:18px}
+    header{margin:40px 0 24px;align-items:flex-end}
+    h1{font-size:clamp(26px,4vw,40px);margin:0 0 8px}
+    p{margin:0;color:var(--ink2);line-height:1.8}
+    video{display:block;width:100%;height:auto;background:var(--card);border-radius:16px;border:1px solid var(--line);aspect-ratio:16/9}
+    details{margin-top:26px;border-top:1px solid var(--line);padding-top:20px}
+    summary{font-size:18px;cursor:pointer;margin-bottom:16px;color:var(--ink2)}
+    section{margin:22px 0;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+    @media(max-width:600px){header{margin-top:26px}nav{gap:8px}.links{gap:8px}.btn{font-size:14px}}
+  </style>
+</head>
+<body>
+<main>
+  <nav><a class="ys-brand" href="/"><span class="ys-logo">弈</span><strong>YSCOT</strong></a>
+    <a class="btn" href="/home">进入工作台 <i data-icon="arrow"></i></a>
+  </nav>
+  <header data-reveal>
+    <div><h1>跟着一堂课看弈策</h1><p>从讲师布置任务，到学员收到反馈。打开流程图可以逐步演练。</p></div>
+    <a class="btn primary" href="/flow"><i data-icon="grid"></i>协作流程图</a>
+  </header>
+  <video src="/assets/assessment.mp4" aria-label="作业、考试与复核演示，静音带文字说明" controls playsinline preload="metadata" muted poster="/assets/assessment-poster.jpg"></video>
+  <section>
+    <p>演示使用模拟课堂与示例模型响应。</p>
+    <div class="links">
+      <a class="btn" href="/flow#homework/1">布置与评分</a>
+      <a class="btn" href="/flow#exam/1">出题与阅卷</a>
+      <a class="btn" href="/flow#model/1">模型协作</a>
+    </div>
+  </section>
+  <details><summary>旧版课堂录像 · 93 秒</summary>
+    <p>保留早期版本的现场演示。当前的入口、评分与发布步骤请以协作流程图为准。</p>
+    <video src="/assets/demo.mp4" controls playsinline muted poster="/assets/demo-poster.jpg" preload="none" aria-label="旧版课堂操作记录"></video>
+  </details>
+</main>
+</body>
+</html>

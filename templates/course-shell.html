@@ -1,39 +1,70 @@
-<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>课程包 · YSCOT</title>
-<style>
-:root{--bg:#0A1F1A;--line:rgba(244,239,226,.13);--text:#F4EFE2;--muted:#9DB3A6;--amber:#D98A2B;--amber-l:#E9B45C}
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;height:100vh;display:flex;flex-direction:column}
-.top{display:flex;justify-content:space-between;align-items:center;padding:10px 18px;border-bottom:1px solid var(--line);gap:12px;flex-wrap:wrap}
-.brand{font-size:12px;letter-spacing:.12em;color:#7E978A}
-.links{display:flex;gap:12px;font-size:13px;align-items:center;flex-wrap:wrap}
-a{color:var(--amber-l);text-decoration:none}
-.pill{border:1px solid rgba(233,180,92,.35);color:var(--amber-l);border-radius:999px;padding:2px 10px;font-size:12px}
-select,button{background:rgba(255,255,255,.05);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:6px 10px;font-size:13px}
-iframe{flex:1;width:100%;border:0;background:#0A1F1A}
-.empty{flex:1;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:14px}
-</style><link rel="stylesheet" href="/ui.css" />
-</head><body>
-<div class="top">
-  <div class="brand">YSCOT · 课程包框架</div>
-  <div class="links">
-    <span class="pill" id="room">ROOM0</span>
-    <select id="pkgSel"></select>
-    <a href="/ops">课堂后台</a><a href="/screen" target="_blank">大屏</a><a href="/join" target="_blank">学员页</a><a href="/remote" target="_blank">遥控器</a>
-    <button id="fs">全屏</button>
-  </div>
+<!doctype html>
+<html lang="zh-CN"><head>
+<style>@view-transition{navigation:auto}</style>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>播放课程 · 弈策</title>
+<link rel="stylesheet" href="/ui.css">
+<link rel="stylesheet" href="/packages.css">
+</head><body data-page="shell">
+<header class="ys-head">
+  <a class="ys-brand" href="/packages" aria-label="返回课程包"><span class="ys-logo">弈</span><strong>YSCOT</strong></a>
+  <select id="pkgSel" disabled aria-label="选择课程包"><option>加载中…</option></select>
+  <span class="pill" id="room" hidden></span>
+  <nav class="ys-links">
+    <a class="ys-link" href="/ops">课堂后台</a>
+    <a class="ys-link" href="/screen" target="_blank" rel="noopener">大屏</a>
+    <a class="ys-link" href="/join" target="_blank" rel="noopener">学员页</a>
+    <a class="ys-link" href="/remote" target="_blank" rel="noopener">遥控器</a>
+    <button class="btn sm" id="fs" disabled><i data-icon="expand"></i>全屏</button>
+  </nav>
+</header>
+<iframe id="frame" title="课程包" hidden></iframe>
+<div class="ys-empty" id="empty" role="status">
+  <b id="state">正在获取课程包…</b><a href="/packages" class="btn" hidden>管理课程包</a>
 </div>
-<iframe id="frame" title="课程包"></iframe>
-<div class="empty" id="empty" style="display:none">还没有课程包。到课堂后台或调用 /api/packages 上传一个。</div>
+<script src="/ui.js"></script>
 <script>
-var q=new URLSearchParams(location.search), ROOM=(q.get('room')||'').toUpperCase();
-document.getElementById('room').textContent=ROOM||'ROOM0';
-document.getElementById('fs').onclick=function(){ var f=document.getElementById('frame'); (f.requestFullscreen||f.webkitRequestFullscreen||function(){}) && f.requestFullscreen(); };
-function load(id){ var f=document.getElementById('frame'); f.style.display='block'; document.getElementById('empty').style.display='none'; f.src='/pkg/'+id+'/index.html'; }
-fetch('/api/packages').then(function(r){return r.json()}).then(function(d){
-  var list=d.packages||[]; var sel=document.getElementById('pkgSel');
-  if(!list.length){ document.getElementById('frame').style.display='none'; document.getElementById('empty').style.display='flex'; return; }
-  sel.innerHTML=list.map(function(p){return '<option value="'+p.id+'">'+(p.title||p.id)+'</option>'}).join('');
-  var pick=q.get('pkg')||list[0].id; sel.value=pick; load(pick);
-  sel.onchange=function(){ load(sel.value) };
-}).catch(function(){ document.getElementById('empty').style.display='flex'; });
-</script></body></html>
+(()=>{
+  const $=id=>document.getElementById(id),params=new URLSearchParams(location.search);
+  const room=(params.get('room')||'').toUpperCase(),sel=$('pkgSel'),frame=$('frame');
+  const suffix=room?'?room='+encodeURIComponent(room):'';
+  if(room){
+    $('room').hidden=false;$('room').textContent=room;
+    document.querySelectorAll('.ys-links a').forEach(a=>a.search=suffix);
+  }
+  $('fs').onclick=async()=>{
+    const open=frame.requestFullscreen||frame.webkitRequestFullscreen;
+    try{await open.call(frame)}catch{YS.notice('当前设备无法进入全屏，可在浏览器中全屏查看',true)}
+  };
+  function load(){
+    params.set('pkg',sel.value);
+    history.replaceState(null,'','?'+params);
+    document.title=sel.selectedOptions[0].text+' · 弈策';
+    $('empty').hidden=true;frame.hidden=false;
+    frame.src='/pkg/'+encodeURIComponent(sel.value)+'/index.html'+suffix;
+  }
+  frame.onload=()=>{YS.reveal(frame);$('fs').disabled=!(frame.requestFullscreen||frame.webkitRequestFullscreen)};
+  sel.onchange=load;
+  function empty(text){
+    $('state').textContent=text;
+    $('empty').querySelector('a').hidden=false;
+    sel.options[0].text='暂无可用课程包';
+  }
+  YS.json('/api/packages').then(d=>{
+    if(!d.packages.length){empty('还没有课程包，请先上传或创建。');return}
+    sel.replaceChildren();
+    d.packages.forEach(p=>sel.add(new Option(p.title||p.id,p.id)));
+    sel.disabled=false;
+    const id=params.get('pkg');
+    if(id&&!d.packages.some(p=>p.id===id)){
+      $('state').textContent='此课程包已不存在，请选择其他课程。';
+      $('empty').querySelector('a').hidden=false;
+      sel.selectedIndex=-1;
+      return;
+    }
+    if(id)sel.value=id;
+    load();
+  }).catch(error=>empty(error.message));
+})();
+</script>
+</body></html>

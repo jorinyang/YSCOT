@@ -1,42 +1,56 @@
-<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>课堂报告 · YSCOT</title>
-<style>
-:root{--bg:#081813;--line:rgba(244,239,226,.13);--text:#F4EFE2;--muted:#9DB3A6;--amber:#D98A2B;--amber-l:#E9B45C}
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;padding:22px}
-a{color:var(--amber-l);text-decoration:none}
-h1{font-size:22px;margin:4px 0 14px} .muted{color:var(--muted)} .small{font-size:12px}
-.card{background:linear-gradient(180deg,#0C2A21,#081813);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
-.k{font-size:12px;letter-spacing:.12em;color:var(--muted);margin-bottom:10px}
-table{width:100%;border-collapse:collapse;font-size:14px}
-th,td{padding:7px;border-bottom:1px solid var(--line);text-align:left}
-th{color:var(--muted);font-size:12px}
-.btn{border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--text);border-radius:9px;padding:7px 12px;font-size:13px;cursor:pointer}
-body.embed{padding:14px}
-body.embed .top{display:none}
-body.embed h1{font-size:20px;margin-top:0}
-body.embed .card{border-radius:14px}
-</style><link rel="stylesheet" href="/ui.css" />
-</head><body>
-<div class="top" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px"><div class="small muted">YSCOT · 课堂报告</div><div><a href="/ops">操作台</a> · <a href="/rooms">房间</a> · <a href="/screen">大屏</a></div></div>
-<h1 id="title">课堂报告</h1>
-<div class="card"><div class="k">课堂概览</div><div id="sum" class="small"></div></div>
-<div class="card"><div class="k">学员与作业</div><div style="overflow:auto"><table id="stu"></table></div></div>
-<div class="card"><div class="k">小组</div><div style="overflow:auto"><table id="grp"></table></div></div>
-<div class="card"><div class="k" style="display:flex;justify-content:space-between;align-items:center"><span>答题</span><a id="quizcsv" href="#" style="font-size:12px">下载答题结果 CSV（含分数）</a></div><div style="overflow:auto"><table id="quiz"></table></div></div>
-<script>
-var q=new URLSearchParams(location.search), ROOM=(q.get('room')||'').toUpperCase(), EMBED=q.get('embed')==='1';
-if(EMBED) document.body.classList.add('embed');
-var _qc=document.getElementById('quizcsv'); if(_qc)_qc.href='/api/quiz-export.csv'+(ROOM?('?room='+ROOM):'');
-function esc(s){return String(s==null?'':s).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}
-fetch('/api/report'+(ROOM?('?room='+ROOM+'&embed=1'):'?embed=1')).then(function(r){return r.json()}).then(function(d){
-  document.getElementById('title').textContent='课堂报告 · '+d.room;
-  document.getElementById('sum').innerHTML='学员 '+d.students.length+' 人 · 作业提交 '+d.submissions.count+' 份 · 答题 '+((d.quiz.answers||[]).length)+' 人参与 · <a href="/api/report.csv'+(ROOM?('?room='+ROOM):'')+'">下载 CSV</a>';
-  var byKey={}; var scoreByKey={}; var gradeByKey={}; (d.submissions.list||[]).forEach(function(x){byKey[x.name+'|'+x.tail]=(byKey[x.name+'|'+x.tail]||0)+1; if(x.total>0){scoreByKey[x.name+'|'+x.tail]=x.total; if(x.grade)gradeByKey[x.name+'|'+x.tail]=x.grade;}});
-  document.getElementById('stu').innerHTML='<tr><th>姓名</th><th>尾号</th><th>小组</th><th>投票</th><th>抢答</th><th>作业数</th><th>考试得分</th></tr>'+(d.students||[]).map(function(s){return '<tr><td>'+esc(s.name)+'</td><td>'+esc(s.tail)+'</td><td>'+esc(s.group||'—')+'</td><td>'+(s.votes||0)+'</td><td>'+(s.buzzes||0)+'</td><td>'+(byKey[s.name+'|'+s.tail]||0)+'</td><td>'+((scoreByKey[s.name+'|'+s.tail]!=null)?(scoreByKey[s.name+'|'+s.tail]+(gradeByKey[s.name+'|'+s.tail]?' ('+gradeByKey[s.name+'|'+s.tail]+')':'')):'—')+'</td></tr>'}).join('');
-  var gq={}; (((d.quiz.paper||{}).groups)||[]).forEach(function(x){gq[x.id]=x});
-  var gRows=(d.groups||[]).filter(function(g){return (g.count||0)>0}).map(function(g){var z=gq[g.id]||{};return '<tr><td>'+g.id+'</td><td>'+esc(g.name)+'</td><td>'+g.count+'</td><td>'+(g.perf||0)+'</td><td>'+(z.answered!=null?z.answered:'—')+'</td><td>'+(z.avg!=null?z.avg:'—')+'</td><td>'+(z.avgAll!=null?z.avgAll:'—')+'</td></tr>'}).join('');
-  if(gq[''])gRows+='<tr><td>—</td><td>未分组</td><td>'+gq[''].members+'</td><td>—</td><td>'+gq[''].answered+'</td><td>'+gq[''].avg+'</td><td>'+gq[''].avgAll+'</td></tr>';
-  document.getElementById('grp').innerHTML='<tr><th>组</th><th>名称</th><th>人数</th><th>表现分</th><th>答题人数</th><th>已答均分</th><th>组内均分</th></tr>'+gRows;
-  var qa=(d.quiz.answers||[]); document.getElementById('quiz').innerHTML='<tr><th>学员</th><th>得分</th><th>满分</th></tr>'+(qa.length?qa.map(function(a){return '<tr><td>'+esc(a.key)+'</td><td>'+(a.score||0)+'</td><td>'+(a.total||0)+'</td></tr>'}).join(''):'<tr><td colspan="3" class="muted">暂无答题</td></tr>');
-}).catch(function(){document.getElementById('sum').textContent='加载失败'});
-</script></body></html>
+<!doctype html>
+<html lang="zh-CN"><head>
+<style>@view-transition{navigation:auto}</style>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>课堂报告 · 弈策</title>
+<link rel="stylesheet" href="/ui.css">
+<link rel="stylesheet" href="/report.css">
+</head><body data-page="report">
+<header class="ys-head">
+  <a class="ys-brand" href="/home"><span class="ys-logo">弈</span><strong>YSCOT</strong><span class="where">课堂报告</span></a>
+  <nav class="ys-links">
+    <a class="ys-link" id="roomLink" href="#">场次入口</a>
+    <a class="ys-link" id="opsLink" href="#">课堂后台</a>
+    <a class="ys-link" id="screenLink" href="#" target="_blank" rel="noopener">大屏<i data-icon="upRight"></i></a>
+  </nav>
+</header>
+<main class="ys-wrap">
+  <div class="report-head" data-reveal>
+    <div><h1 id="title">课堂报告</h1><p class="small" id="stamp" role="status">正在汇总…</p></div>
+    <div class="tools">
+      <button id="reload" class="btn ghost" aria-label="刷新报告" title="刷新报告"><i data-icon="refresh"></i></button>
+      <a id="quizcsv" class="btn" hidden><i data-icon="download"></i>答题成绩 CSV</a>
+      <a id="csv" class="btn primary" hidden><i data-icon="download"></i>参与记录 CSV</a>
+    </div>
+  </div>
+  <p id="error" role="alert" hidden></p>
+  <section id="sum" hidden aria-label="课堂概览">
+    <div class="attendance">
+      <div><span>签到学员</span><b id="attendanceCount">—</b><small>人</small></div>
+      <canvas id="wave" aria-hidden="true"></canvas>
+      <div class="mini"><span>作业提交</span><strong id="submissionCount">—</strong><span>份</span></div>
+    </div>
+    <div id="rates" class="card"><h2>课堂参与率</h2><div id="charts"></div></div>
+  </section>
+  <section id="results" class="card" hidden>
+    <div class="report-head">
+      <nav id="reportTabs" aria-label="报告分项">
+        <button data-report="stu" aria-pressed="true">学员与作业</button>
+        <button data-report="grp" aria-pressed="false">小组表现</button>
+        <button data-report="quiz" aria-pressed="false">在线答题</button>
+      </nav>
+      <label class="filter"><i data-icon="search"></i><input id="search" type="search" aria-label="搜索学员或小组" placeholder="姓名、尾号或小组"></label>
+    </div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="报告明细">
+      <table id="stu" aria-label="学员和作业"></table>
+      <table id="grp" aria-label="小组表现" hidden></table>
+      <table id="quiz" aria-label="答题成绩" hidden></table>
+      <div id="empty" class="ys-empty" hidden></div>
+    </div>
+    <footer><span id="rowCount" role="status"></span><span id="legend"></span></footer>
+  </section>
+</main>
+<script src="/ui.js"></script>
+<script src="/wave.js"></script>
+<script src="/report.js"></script>
+</body></html>
