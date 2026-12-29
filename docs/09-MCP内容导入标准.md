@@ -1,5 +1,7 @@
 # MCP 内容导入标准
 
+> 当前界面和分工请看[协作流程图](https://yscot.clawshell.online/flow)。操作步骤见[作业与考试](12-作业考试与模型协作.md)，角色、接口及兼容变更见[功能复核](13-全功能复核.md)。
+
 > 适用于 YSCOT（Yice Strategy Course Operation Tool）课堂运营系统。MCP 服务端地址：`https://yscot.clawshell.online/mcp`（本地 `http://127.0.0.1:8899/mcp`）。
 
 ## 一、接入
