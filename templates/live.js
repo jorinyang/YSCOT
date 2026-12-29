@@ -337,6 +337,17 @@ $('hwConfirm').addEventListener('click',function(){
   GTSC.confirm({title:'提交 '+tasks.length+' 份作业',message:summary+(replaces?'\n\n重交会替换该项原有正文和全部附件，原评分将归档，新作业需重新评审。':''),submitText:'确认提交',
     onConfirm:()=>{uploadFiles(queue,revision);}});
 });
+// A retry can reuse a receipt only for the same text and the same selected files.
+// Files with identical names, timestamps and sizes may contain different bytes.
+function submissionBatch(id,text,files){
+  const prior=batches.get(id);
+  if(prior && prior.text===text && prior.files.length===files.length &&
+    prior.files.every((file,i)=>file===files[i].file))return prior.batch;
+  const batch=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12);
+  files.forEach(f=>delete f.token);
+  batches.set(id,{batch,text,files:files.map(f=>f.file)});
+  return batch;
+}
 async function uploadFiles(queue,taskRevision){
   if(uploading)return;
   uploading=true;$('switchMe').disabled=true;renderHw();
@@ -346,8 +357,7 @@ async function uploadFiles(queue,taskRevision){
       const {id,prior,text,files}=item;
       const label='正在提交第 '+(i+1)+' / '+queue.length+' 份';
       $('hwAction').textContent=label;
-      if(!batches.has(id))batches.set(id,Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12));
-      const batch=batches.get(id);
+      const batch=submissionBatch(id,text,files);
       try{
         for(const [j,x] of files.entries()){
           if(x.token)continue;
@@ -362,7 +372,7 @@ async function uploadFiles(queue,taskRevision){
         pending=pending.filter(x=>x.task!==id);
         saveNote(id,'');batches.delete(id);
       }catch(error){
-        if(error.status===410)files.forEach(f=>delete f.token);
+        if(error.status===410)batches.delete(id);
         failed.push(error.message);
       }
     }

@@ -441,16 +441,22 @@ function commitWork(b){
   const k=keyOf(b.name,b.tail),key=k+'||'+b.task;
   const prev=state.submissions[key];
   const batch=String(b.batch||'');
-  if(batch && prev?.batch===batch && prev?.committed)return {ok:true,at:prev.at,count:prev.files?.length||0};
+  const tokens=Array.isArray(b.tokens)?b.tokens:[];
+  const note=Rules.text(b.text);
+  // A lost HTTP response may be retried after the temporary uploads have been consumed.
+  // Match the submitted payload even if the receipt or grade revision changed since then.
+  const receipt=Assessment.version([note,tokens,Rules.text(b.fileName),Rules.text(b.q1),Rules.text(b.q2),Rules.text(b.q3)]);
+  if(batch && prev?.batch===batch && prev?.committed){
+    requireValid(prev.receipt===receipt,'上次提交已收到，修改后请作为新批次提交。当前草稿已保留。',409);
+    return {ok:true,at:prev.at,count:prev.files?.length||0,revision:Assessment.version(prev)};
+  }
   requireValid(state.config?.hwOpen,'讲师已关闭作业提交，草稿已保留',409);
   requireValid(taskAllowed(b.task),'该作业未启用');
   requireValid(state.students[k],'请先签到',400);
   checkVersion(b.revision,prev?Assessment.version(prev):'');
   checkVersion(b.taskRevision,Assessment.taskVersion(ctxState()));
   const at=new Date().toLocaleString('zh-CN');
-  const tokens=Array.isArray(b.tokens)?b.tokens:[];
   requireValid(tokens.length<=12 && new Set(tokens).size===tokens.length,'每份作业最多提交 12 个不同附件');
-  const note=Rules.text(b.text);
   requireValid(note.length<=8000,'作业正文限 8000 字');
   requireValid(tokens.length||note||b.q1||b.q2||b.q3,'请填写作业正文或选择附件');
   const staged=tokens.map(t=>{
@@ -460,7 +466,7 @@ function commitWork(b){
     return entry;
   });
   const sub={id:crypto.randomUUID(),text:tokens.length?'':note,note:tokens.length?note:'',fileName:Rules.text(b.fileName),
-    q1:Rules.text(b.q1),q2:Rules.text(b.q2),q3:Rules.text(b.q3),at,manual:[],score:null,batch,committed:true,files:[]};
+    q1:Rules.text(b.q1),q2:Rules.text(b.q2),q3:Rules.text(b.q3),at,manual:[],score:null,batch,receipt,committed:true,files:[]};
   const dir=submissionDir(null,k);
   if(staged.length)fs.mkdirSync(dir,{recursive:true});
   const created=[];

@@ -94,6 +94,9 @@ def check(browser):
         assert submit(pending)['count']==2
         assert submit(pending)['count']==2
         assert 'second-file' in sub()['text'] and 'first-file' in sub()['text'] and sub()['note']==pending['text']
+        submit(dict(pending,text='不同的正文'),409)
+        submit(dict(pending,tokens=[t2,token]),409)
+        assert submit(pending)['revision']==own()['submissions'][0]['revision']
         verify_package('这是补充说明',3)
         print('PASS  Body-only and mixed downloads contain original text, attachment bytes and a matching manifest')
         submit(before,409)

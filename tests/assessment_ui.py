@@ -165,6 +165,74 @@ WORKBOOK = r"""async () => {
   return {list,rows:result.list.length,first:result.list[0].q};
 }"""
 
+def lost_receipt(browser):
+    """Deliver the POST to the application, then discard only its response."""
+    from urllib.parse import urlencode
+    with fixture() as url, model_fixture() as model:
+        teacher=teacher_tab(browser,url,model)
+        c,s=student_tab(browser,url)
+        s.locator('.work-writing summary').first.click()
+        note=s.locator('[data-note]').first
+        task=note.get_attribute('data-note')
+        ident='课堂示例|1555'
+        batches=[]
+        uploaded=[]
+        s.on('request',lambda r: uploaded.append(1) if '/api/upload?' in r.url else None)
+
+        def detail():
+            state=teacher.request.get('/api/admin/state?room=K7P2&view=grading').json()
+            return next(row for row in state['submissions'] if row['studentKey']==ident and row['task']==task)
+
+        def submit(lost=False):
+            def reply(route):
+                batches.append(route.request.post_data_json['batch'])
+                if lost:
+                    r=route.fetch()
+                    assert r.ok,r.status
+                    route.abort()
+                else:
+                    route.continue_()
+            s.route('**/api/homework?*',reply,times=1)
+            s.click('#hwConfirm')
+            s.click('[data-ok]')
+            if lost:
+                expect(s.locator('#hwToast')).to_contain_text('未成功')
+                expect(s.locator('#hwConfirm')).to_be_enabled()
+            else:
+                expect(s.locator('#hwConfirm')).to_be_disabled()
+                expect(s.locator('.stat.ok').first).to_be_visible()
+
+        def attach(content):
+            s.locator('[data-hw]').first.set_input_files({'name':'记录.txt','mimeType':'text/plain','buffer':content})
+
+        note.fill('首次提交')
+        attach(b'one')
+        submit(True)
+        assert detail()['note']=='首次提交'
+        first=detail()['revision']
+        submit()
+        assert detail()['revision']==first and batches[-1]==batches[-2] and len(uploaded)==1
+        note.fill('同一份材料')
+        attach(b'two')
+        submit(True)
+        note.fill('修改了补充说明')
+        submit()
+        assert detail()['note']=='修改了补充说明' and batches[-1]!=batches[-2] and len(uploaded)==3
+        note.fill('同名文件换版本')
+        attach(b'old')
+        submit(True)
+        attach(b'new')
+        submit()
+        q=urlencode({'room':'K7P2','key':ident,'task':task,'i':0})
+        assert teacher.request.get('/api/file?'+q).body()==b'new'
+        assert batches[-1]!=batches[-2] and len(uploaded)==5
+        h=teacher.request.get('/api/admin/history?room=K7P2').json()
+        assert len([x for x in h['submissions'] if x['key']==ident+'||'+task])==4
+        c.close()
+        teacher.close()
+        print('PASS  Lost receipt, unchanged retry, amended text and same-name attachment replacement preserve the right versions')
+
+
 def examination(browser):
     with fixture() as base, model_fixture() as model, TemporaryDirectory() as tmp:
         teacher=teacher_tab(browser,base,model)
@@ -307,6 +375,7 @@ if __name__ == '__main__':
     with sync_playwright() as p:
         b=getattr(p,args.browser).launch(executable_path=args.executable)
         assignment(b)
+        lost_receipt(b)
         examination(b)
         b.close()
         assert not errors,errors
