@@ -171,7 +171,7 @@ window.YSAssignments=(()=>{
     const dlg=dialog({title:ai?'根据课程设计作业':'选择作业模板',kicker:ai?'AI 助教 · 先生成，再编辑':'作业模板 · 可重复使用',wide:true,
       html:`<div class="st-button-row" id="hwPresets">${R.templates.map((t,i)=>`<button aria-pressed="${i===0}" data-tpl="${i}">${e(t.name)}</button>`).join('')}</div>
         ${ai?`<div class="st-stack" data-design>${YSStudio.sourceFields()}
-          <div class="st-row"><label>满分<input type="number" data-total min="1" max="1000" value="20"></label>
+          <div class="st-row"><label>满分<input type="number" data-total min="3" max="1000" value="20"></label>
           ${modelLink(state.model)}<button class="btn st-glow" data-generate>${icon('bolt')} 生成作业草稿</button></div>
           <p class="st-hint">仅向本课堂模型发送所填素材、设计要求与模板。请先移除个人信息。</p></div>`:
         `<div class="st-actions"><button class="btn ghost sm" data-import>${icon('folder')} 读取我的模板</button><input type="file" hidden accept=".json" aria-label="选择作业模板文件"><span class="st-hint">使用「存为模板」导出的 JSON 文件</span></div>`}
@@ -207,7 +207,7 @@ window.YSAssignments=(()=>{
       const button=dlg.q('[data-generate]');
       button.onclick=()=>run(button,async()=>{
         const body={kind:'assignment',...YSStudio.sourceData(dlg),template:selected,max:Number(dlg.q('[data-total]').value)};
-        if(!Number.isInteger(body.max)||body.max<1||body.max>1000)throw Error('请设置 1 至 1000 分的整数满分');
+        if(!Number.isInteger(body.max)||body.max<3||body.max>1000)throw Error('至少需要三项评分标准，请设置 3 至 1000 分的整数满分');
         loading=true;show(null);
         const fields=[...dlg.node.querySelectorAll('input,textarea,select,[data-tpl]')];
         fields.forEach(el=>el.disabled=true);

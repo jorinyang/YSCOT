@@ -50,6 +50,9 @@ def check(browser):
         assert post(teacher,'model',{**model.config,'action':'test'})['reply']=='OK'
         assert not get('admin/state')['model']['hasKey']
         post(teacher,'model',model.config)
+        before_calls=len(model.calls)
+        suggestion({'kind':'assignment','max':2,'source':'为团队设计一场验收演练'},400)
+        assert len(model.calls)==before_calls
         assert get('admin/state')['model']['hasKey'] and 'local-test-only' not in json.dumps(get('admin/state'))
         assert not api.get('/api/admin/state?room=Q4T8&view=settings').json()['model']['hasKey']
         task=suggestion({'kind':'assignment','source':'本次课程目标是组织演练','max':20})['draft']

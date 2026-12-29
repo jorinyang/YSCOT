@@ -11,6 +11,7 @@
   const room=!offline&&/^(?:ROOM0|[A-Z0-9]{4})$/.test(code)?code:'';
   const current=room?'/room?code='+room:'/home';
   $('brand').href=$('return').href=base+current;
+  $('film').href=base+'/demo';
   if(room)$('return').lastElementChild.textContent=room+' 场次';
   $('return').setAttribute('aria-label',room?'返回场次 '+room:'工作台');
   const pad=n=>String(n).padStart(2,'0');

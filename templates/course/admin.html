@@ -115,7 +115,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
         <div id="groupStats"></div>
         <div class="rowflex" style="margin-top:10px;align-items:center;gap:8px;flex-wrap:wrap">
           <span class="muted small">每组最多</span>
-          <select id="groupMax" style="width:64px;padding:3px 6px"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select>
+          <select id="groupMax" aria-label="每组最多人数" style="width:64px;padding:3px 6px"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select>
           <span class="muted small">人</span>
           <button class="btn sm ghost" id="addGroup">新增分组</button>
           <button class="btn ghost" id="resetGroups">清空分组（重抽）</button>
@@ -137,7 +137,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
     <div class="k">工作坊计时</div>
     <div class="rowflex" style="gap:8px;flex-wrap:wrap;align-items:center">
       <span class="muted small">时长</span>
-      <input id="wsMin" type="number" value="90" min="1" max="240" style="width:70px;padding:4px 6px" />
+      <input id="wsMin" aria-label="工作坊时长（分钟）" type="number" value="90" min="1" max="240" style="width:70px;padding:4px 6px" />
       <span class="muted small">分钟</span>
       <button class="btn sm primary" id="wsStart">开始计时</button>
       <button class="btn sm ghost" id="wsPause">暂停</button>
@@ -150,7 +150,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 
   <div class="card" style="margin-top:14px">
     <div class="k">课程素材</div>
-    <div class="rowflex"><input id="matFile" type="file" multiple /><span class="muted small" id="matMsg"></span></div>
+    <div class="rowflex"><input id="matFile" aria-label="上传课程素材" type="file" multiple /><span class="muted small" id="matMsg"></span></div>
     <div id="matProgress" class="mat-progress"><div class="mat-progress-row"><span id="matProgressName">准备上传…</span><span id="matProgressPct">0%</span></div><div class="mat-progress-track"><i id="matProgressBar"></i></div></div>
     <div class="rowflex" style="gap:8px;margin-top:8px;align-items:center"><button class="btn sm primary" id="matSend">发送选中</button><button class="btn sm ghost" id="matWithdraw">撤回选中</button><span class="muted small" id="matBatchMsg"></span></div>
     <div id="matList" class="small" style="margin-top:8px"></div>
@@ -159,9 +159,9 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   <div class="card" style="margin-top:14px">
     <div class="k">行动卡与场景卡</div>
     <div id="cardList" class="small"></div>
-    <div class="rowflex" style="margin-top:10px"><input id="cardTheme" placeholder="主题" style="width:220px" /><select id="cardType" style="width:110px"><option>行动卡</option><option>场景卡</option></select></div>
-    <textarea id="cardContent" rows="3" placeholder="内容" style="width:100%;margin-top:6px"></textarea>
-    <input id="cardAttrs" placeholder="属性（如：时长 / 产出 / 适用分组）" style="width:100%;margin-top:6px" />
+    <div class="rowflex" style="margin-top:10px"><input id="cardTheme" aria-label="卡片主题" placeholder="主题" style="width:220px" /><select id="cardType" aria-label="卡片类型" style="width:110px"><option>行动卡</option><option>场景卡</option></select></div>
+    <textarea id="cardContent" aria-label="卡片内容" rows="3" placeholder="内容" style="width:100%;margin-top:6px"></textarea>
+    <input id="cardAttrs" aria-label="卡片属性" placeholder="属性（如：时长 / 产出 / 适用分组）" style="width:100%;margin-top:6px" />
     <div class="rowflex" style="margin-top:8px"><button class="btn sm primary" id="cardAdd">添加卡片</button><span class="muted small" id="cardMsg"></span></div>
   </div>
 
@@ -311,7 +311,7 @@ function render(){
         +'<td><button class="btn sm" data-save="'+escHtml(s.key)+'">保存</button> <button class="btn sm ghost" data-cancel="1">取消</button></td></tr>';
     }else{
       sb+='<tr data-student="'+escHtml(s.key+' '+(s.group||''))+'"><td>'+escHtml(s.name)+'</td><td class="muted">'+escHtml(s.tail)+'</td>'
-        +'<td><select data-group="'+escHtml(s.key)+'" style="width:80px;padding:3px 6px;font-size:12px">'+gopts(s.group)+'</select></td>'
+        +'<td><select aria-label="'+escHtml(s.name)+' 的分组" data-group="'+escHtml(s.key)+'" style="width:80px;padding:3px 6px;font-size:12px">'+gopts(s.group)+'</select></td>'
         +'<td class="num">'+((state.groupsEnabled===false)?(s.individualScore||0):(s.score||0))+'</td><td class="num">'+(s.quizPending?'待阅':s.quizAnswered?s.quizScore:'—')+'</td>'+(oneGroup?'<td class="num">'+(s.hwScore||0)+'</td>':'')
         +'<td class="num">'+(s.votes||0)+'</td><td class="num">'+(s.buzzes||0)+'</td>'
         +'<td><button class="btn sm ghost" data-edit="'+escHtml(s.key)+'">编辑</button> <button class="btn sm danger" data-del="'+escHtml(s.key)+'">删除</button></td></tr>';
@@ -401,7 +401,7 @@ function bind(){
 var revision=0;
 async function refresh(){
   var id=++revision, data;
-  try{data=await api('/api/admin/state',{cache:'no-store'})}
+  try{data=await api('/api/admin/state?view=ops',{cache:'no-store'})}
   catch(e){
     if(id===revision){
       document.getElementById('svc').textContent='连接中断，正在重试';

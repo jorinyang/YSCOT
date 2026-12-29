@@ -70,6 +70,14 @@ def check_flow(browser):
             assert p.locator('#next').bounding_box()['height'] <= 47
             assert p.locator('#counter').bounding_box()['height'] < 32
         print('PASS  Six-step print, timed playback, pause, no-room fallback, narrow and large screens')
+        p.goto('/demo')
+        expect(p.locator('a[href="/flow"]')).to_be_visible()
+        expect(p.locator('video').first).to_have_attribute('src','/assets/assessment.mp4')
+        fits(p)
+        r=c.request.get('/assets/assessment.mp4',headers={'Range':'bytes=0-39'})
+        assert r.status==206 and len(r.body())==40 and r.body()[4:8]==b'ftyp'
+        assert r.headers['content-range'].startswith('bytes 0-39/')
+        print('PASS  Public demonstration, chapter links and seekable ranged video')
         c.close()
 
         teacher = browser.new_context(base_url=base, locale='zh-CN')
@@ -94,6 +102,10 @@ def check_flow(browser):
         expect(page.locator('[data-zone="interact"]')).to_have_attribute('aria-pressed','true')
         page.click('[data-tab="quiz"]')
         assert page.url.endswith('#quiz/plan')
+        ops=teacher.request.get('/api/admin/state?view=ops&room=K7P2').json()
+        assert ops['submissions'] and all(list(row)==['task'] for row in ops['submissions'])
+        assert page.goto('/hw-setup?room=K7P2').ok
+        expect(page.locator('[data-zone="tasks"]')).to_have_attribute('aria-pressed','true')
         teacher.close()
         print('PASS  Login, workspace, room shortcuts, classroom and exam hash navigation')
 

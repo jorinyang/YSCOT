@@ -198,9 +198,9 @@ export async function assist(st,b,chat,limit=12000) {
   if(kind==='assignment'){
     const source=sourceData(b), preset=Rules.templates[Number(b.template)||0] || Rules.templates[0];
     const max=Number(b.max??sum(preset.rubric.map(c=>c.pts)));
-    requireValid(Number.isInteger(max)&&max>0&&max<=1000,'请填写 1 至 1000 的整数总分');
+    requireValid(Number.isInteger(max)&&max>=3&&max<=1000,'模型需生成至少三项评分标准，请填写 3 至 1000 的整数总分');
     const {parsed,model,ms}=await ask(chat,kind,
-      '围绕提供的素材设计一份中文作业，参照给定任务结构。给出可操作要求、可检查的产物和具体验收方法，3 至 6 项评分标准的整数分值合计必须等于 max。标题最多 80 字，每条要求限 300 字。',
+      '围绕提供的素材设计一份中文作业，参照给定任务结构。给出可操作要求、可检查的产物和具体验收方法，设置 3 至 6 项评分标准，项数不超过 max，每项正整数，分值合计必须等于 max。标题最多 80 字，每条要求限 300 字。',
       {...source,template:preset.name,exampleCriteria:preset.rubric,max},
       {title:'标题',scenario:'场景',requirements:['要求'],deliverable:'交付物',acceptance:'验收说明',rubric:[{t:'评分项',pts:5,desc:'可观察依据'}]});
     const issue=Rules.taskIssue(parsed);

@@ -131,7 +131,8 @@ kbd{display:grid;place-items:center;background:var(--card2);border:1px solid var
   #share{display:flex}
   .intro h1{font-size:21px}.intro p{font-size:13px}
 }
-@media(max-width:380px){#progress{display:none}}
+@media(max-width:380px){#progress{display:none}.ys-head{gap:5px;padding-inline:10px}.ys-brand{gap:6px}}
+@media(max-width:346px){#film{display:none}}
 @media(prefers-reduced-motion:reduce){.node::before,.pulse{display:none}}
 @media print{
   @page{margin:15mm}
