@@ -1,0 +1,141 @@
+// Shared by the studio, grader and Node. A draft must pass the same checks on both sides.
+(function (root, factory) {
+  const rules = factory();
+  if (typeof module === 'object' && module.exports) module.exports = rules;
+  else root.YSAssessment = rules;
+})(globalThis, function () {
+  'use strict';
+  const names = {choice:'选择题', judge:'判断题', blank:'填空题', short:'简答题'};
+  const types = Object.keys(names);
+  const byType = fn => Object.fromEntries(types.map((t,i) => [t,fn(t,i)]));
+  const counts = bank => byType(t => bank?.[t]?.length || 0);
+  const empty = () => byType(() => []);
+  const sum = values => Math.round(values.reduce((v,n) => v + Number(n || 0),0)*10)/10;
+  const text = s => ['string','number'].includes(typeof s) ? String(s).trim() : '';
+  const norm = s => text(s).normalize('NFKC').toLowerCase().replace(/[\s.。?？!！]+/g,'');
+  const points = (v,max,zero=false) => text(v) !== '' && Number.isFinite(+v) && v <= max && (zero?v>=0:v>0) && Math.abs(v*10-Math.round(v*10)) < 1e-8;
+  const rows = bank => types.flatMap(t => (bank?.[t] || []).map(q => ({...q,type:t})));
+  const rubric = list => list.map(([t,pts,desc]) => ({t,pts,desc:desc||''}));
+  const templates = [
+    {name:'方案设计', title:'设计一场可执行的培训活动', scenario:'你是培训负责人，需要在两周内为新员工组织一次 90 分钟的实操课。预算和讲师时间都有限。',
+      requirements:['明确课程对象、目标与验收指标','列出时间表、预算、分工和关键依赖','给出一项风险的触发条件与应对动作'],
+      deliverable:'一份活动方案和一张执行清单，可直接写在提交框中或上传文档。',acceptance:'接手人仅凭这份方案即可执行，且能判断活动是否达标。',
+      rubric:rubric([['目标与对象',4,'写明对象、约束和可度量目标'],['执行安排',8,'时间、资源、分工相互一致'],['风险预案',4,'风险有对应的负责人和动作'],['验收指标',4,'指标可从交付物中核对']])},
+    {name:'数据分析', title:'从报名数据中找到改进机会',scenario:'团队希望提高课程到场率。使用课堂发放的脱敏数据，向运营同事说明下一轮应该改变什么。',
+      requirements:['说明数据范围、去重和缺失值处理','按渠道或班次对比到场率，给出计算依据','提出两条建议和下一轮验证办法'],
+      deliverable:'一份分析表和 200 字以内的决策摘要，隐去个人信息。',acceptance:'同事可复算指标，知道建议适用于哪些班次。',
+      rubric:rubric([['数据处理',5,'缺失、重复记录有说明'],['计算准确',6,'口径一致，分子和分母可核对'],['证据与结论',5,'每个结论有数据依据'],['改进建议',4,'动作和验证时间清楚']])},
+    {name:'实操复盘', title:'复现一项课堂操作并复盘',scenario:'一位缺席的同事需要用你的记录独立完成今天的练习。',
+      requirements:['说明初始条件和预期结果','记录关键步骤及每一步的检查方法','展示一次失败、修正和验证的过程'],
+      deliverable:'操作清单、关键结果截图和一段改进说明。',acceptance:'其他学员能复现结果，并根据记录定位常见错误。',
+      rubric:rubric([['可复现性',8,'前提、步骤和预期清晰'],['结果证据',6,'产物可验证'],['复盘质量',6,'能指出原因和下一步改进']])},
+    {name:'案例写作', title:'把课堂方法写成一个业务案例',scenario:'向一位没有参加课程的业务负责人介绍一次真实工作中的取舍，案例需脱敏。',
+      requirements:['用事实交代矛盾和约束','比较两种可行做法并说明取舍','写出验证结果或后续验证计划'],
+      deliverable:'一篇 500 至 800 字的案例，注明使用的课堂方法。',acceptance:'读者能说清为什么选择该做法，以及如何判断它有效。',
+      rubric:rubric([['问题界定',20,'背景和限制清晰'],['方法运用',35,'准确应用课堂概念'],['论据与取舍',30,'用证据比较可选方案'],['表达',15,'结构清楚，便于复用']])}
+  ];
+  const examPresets = [
+    {name:'随堂小测',focus:'核对本节课的关键概念，避免偏题和陷阱',level:'基础',n:[3,2,0,0],p:[2,2,2,10]},
+    {name:'课后巩固',focus:'结合一个实际案例检查学员迁移运用的能力',level:'应用',n:[4,2,1,1],p:[3,2,4,10]},
+    {name:'结课考核',focus:'覆盖核心知识、易错点和综合决策，简答题需给出分点标准',level:'综合',n:[8,4,2,2],p:[5,5,5,15]}
+  ].map(x => ({...x,counts:byType((t,i)=>x.n[i]),scores:byType((t,i)=>x.p[i])}));
+  const reviewStyles = {
+    evidence:'逐项核对证据。指出答案中支持该分值的内容，无法核实的部分标为需要人工核对。',
+    coaching:'在标准范围内评分。先指出做对的一点，再给一个具体可执行的改进动作。',
+    strict:'严格按要点逐条给分。列出缺失的必要条件和对应扣分依据。'
+  };
+  const styleNames = {evidence:'按证据核对',coaching:'辅导式反馈',strict:'逐点核分'};
+
+  // Keep legacy task IDs. Rubric totals, teacher and student views now agree.
+  const defaults = [
+    ['方案文档','提交活动策划方案，列明目标、日程、预算和分工。',[['结构完整',6],['业务场景',2],['可执行性',2],['风险预案',2],['迭代过程',2],['格式规范',2],['验证与反思',4]]],
+    ['报名表清洗','提交清洗结果和校验说明。',[['去重准确',4],['校验位核对',4],['字段一致性',3],['缺失值处理',3],['分区汇总',6]]],
+    ['汇报与推介','提交汇报演示文稿或可浏览的演示页面。',[['结构完整',5],['叙事清晰',3],['数据呈现',2],['视觉规范',2],['演讲提示',3]]],
+    ['宣传物料包','提交视频脚本、分镜表或宣传物料包。',[['结构完整',3],['分镜信息',3],['时长控制',1],['文案传播力',3]]],
+    ['项目协作','提交项目主页、成员、文档区与任务区截图。',[['项目创建',3],['成员邀请',3],['文档上传',2],['任务清单',2],['关键要素标注',5]]],
+    ['对账情况报告','提交差异清单、定位依据和处理建议。',[['差异识别',10],['定位准确',3],['金额核对',3],['处理建议',4]]]
+  ].map(([title,deliverable,items],i)=>({id:'T'+(i+1),title,deliverable,scenario:'',requirements:[],acceptance:'',rubric:rubric(items)}));
+
+  function criteria(task={}, stored={}) {
+    const r = stored?.[task.id] || task.rubric;
+    if(Array.isArray(r) && r.length) return r.map(c=>({t:text(c.t),pts:Number(c.pts),desc:text(c.desc)}));
+    const max = points(task.pts,1000) ? Math.round(task.pts*10) : 200;
+    const req = (task.requirements||[]).map(text).filter(Boolean).slice(0,Math.min(max,6));
+    if(!req.length) req.push(task.acceptance || task.deliverable || '完成交付要求');
+    return req.map((t,i)=>({t,pts:(Math.floor(max/req.length)+(i<max%req.length?1:0))/10,desc:''}));
+  }
+  function taskList(d) {
+    const tasks = d.tasks?.length ? d.tasks : defaults.slice(0,Math.max(1,Math.min(6,Number(d.hwCount ?? d.config?.hwCount)||6)));
+    return tasks.map(t=>{
+      const rubric = criteria(t,d.rubrics);
+      return {...t,rubric,pts:sum(rubric.map(c=>c.pts))};
+    });
+  }
+  function taskIssue(task) {
+    if(!text(task?.title) || text(task.title).length>80) return '请填写 1 至 80 字的作业标题';
+    if(['scenario','deliverable','acceptance'].some(k=>text(task[k]).length>1000))return '背景、交付物和验收说明各限 1000 字';
+    if(!Array.isArray(task.requirements) || task.requirements.length>20 || task.requirements.some(x=>!text(x)||text(x).length>300)) return '任务要求限 20 条，每条 1 至 300 字';
+    const r=task.rubric;
+    if(!Array.isArray(r)||!r.length||r.length>20)return '请设置 1 至 20 项评分标准';
+    if(r.some(c=> !text(c?.t) || text(c.t).length>300 || text(c.desc).length>1000 || !points(c.pts,1000)))return '每项需有名称和正分值，最多一位小数';
+    if(new Set(r.map(c=>text(c.t))).size!==r.length) return '评分项名称不能重复';
+    if(sum(r.map(c=>c.pts))>1000)return '总分不能超过 1000 分';
+    return '';
+  }
+  function question(input={}) {
+    const type=input.type;
+    const q={type,q:text(input.q),explanation:text(input.explanation)};
+    if(type==='choice') {
+      q.options=Array.isArray(input.options)?input.options.map(text):[];
+      while(q.options.length && !q.options.at(-1))q.options.pop();
+      q.answer=text(input.answer).normalize('NFKC').toUpperCase();
+    }else if(type==='short')q.ref=text(input.ref);
+    else if(type==='judge'){
+      const a=text(input.answer);
+      q.answer=/^(true|正确|对|是|√|✓)$/i.test(a)?'对':/^(false|错误|错|否|×|✗)$/i.test(a)?'错':a;
+    }else q.answer=text(input.answer);
+    return q;
+  }
+  function questionIssue(q) {
+    if(!types.includes(q.type)) return '题型无法识别';
+    if(!norm(q.q) || q.q.length>1500)return '题干应为 1 至 1500 字';
+    if(q.explanation.length>1600)return '解析或评分要点限 1600 字';
+    if(q.type==='choice'){
+      if(q.options.length<2 || q.options.length>4 || q.options.some(o=>!o || o.length>500))return '请从 A 开始连续填写 2 至 4 项，每项限 500 字';
+      if(new Set(q.options.map(o=>o.normalize('NFKC').toLowerCase())).size!==q.options.length)return '选项不能重复';
+      if(!/^[A-D]$/.test(q.answer) || !q.options[q.answer.charCodeAt(0)-65])return '正确答案必须对应已填写的选项';
+    }else if(q.type==='judge'&&!['对','错'].includes(q.answer))return '判断题答案请填对或错';
+    else if(q.type==='short'&&(!q.ref||q.ref.length>3000))return '参考答案应为 1 至 3000 字';
+    else if(q.type==='blank'&&(!q.answer||q.answer.length>500))return '请填写唯一标准答案，限 500 字';
+    return '';
+  }
+  function inspect(list,existing=[]) {
+    const seen=new Set(existing.map(q=>norm(q.q)));
+    return list.map(x=>{
+      const q=question(x||{});
+      const duplicate=seen.has(norm(q.q));
+      const error=questionIssue(q)||(duplicate?'与已有题目重复':'');
+      if(!error)seen.add(norm(q.q));
+      return {q,error,duplicate};
+    });
+  }
+  function paperPlan(config={},available) {
+    let count=0;
+    const errors=[], parts=[];
+    const counts=byType(t=>Number(config.counts?.[t]??0));
+    const scores=byType(t=>Number(config.scores?.[t]??0));
+    for(const t of types) {
+      const n=counts[t], p=scores[t];
+      if(!Number.isInteger(n)||n<0||n>200)errors.push(names[t]+'数量需为 0 至 200 的整数');
+      else if(available && n>available[t])errors.push(names[t]+'还缺 '+(n-available[t])+' 道');
+      if(n && !points(p,1000))errors.push(names[t]+'单题分值需大于 0，最多一位小数');
+      if(!n && !points(p,1000,true))scores[t]=0;
+      count+=n;
+      parts.push(n*p);
+    }
+    if(!count)errors.push('请至少选择一道题');
+    if(count>200)errors.push('每卷最多 200 道题');
+    return {errors,count,points:sum(parts),config:{mode:config.mode==='seq'?'seq':'random',counts,scores}};
+  }
+  return {names,types,byType,counts,empty,sum,text,points,rows,templates,examPresets,reviewStyles,styleNames,defaults,criteria,taskList,taskIssue,question,questionIssue,inspect,paperPlan};
+});

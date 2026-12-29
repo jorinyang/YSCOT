@@ -1,0 +1,81 @@
+"""Local Chat Completions double. Its responses are synthetic and never connect to a provider."""
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import threading
+
+ASSIGNMENT = {
+    'title': '设计一次演练', 'scenario': '组织同伴演练课程方法',
+    'requirements': ['写清对象与目的', '给出验证依据'], 'deliverable': '演练方案',
+    'acceptance': '可由另一位同事复现', 'rubric': [
+        {'t': '目标', 'pts': 6, 'desc': '对象和任务明确'}, {'t': '方法', 'pts': 8, 'desc': '能复现'},
+        {'t': '验证', 'pts': 6, 'desc': '有反馈指标'}
+    ]}
+QUESTIONS = {
+    'choice': {'q': '应该先确定什么', 'options': ['目标','字体','颜色','纸张'], 'answer':'A', 'explanation':'先对齐目标'},
+    'judge': {'q': '提交前应当复核', 'answer':'对', 'explanation':'确保操作可复现'},
+    'blank': {'q': '演练应有明确的____', 'answer':'目标', 'explanation':'行动依据'},
+    'short': {'q': '如何验证演练结果', 'ref':'同伴复现并记录结果', 'explanation':'方法、证据各一半'}}
+
+
+@contextmanager
+def model_fixture():
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            assert self.path == '/v1/chat/completions'
+            assert self.headers.get('Authorization') == 'Bearer local-test-only'
+            assert data['model'] == 'studio-test'
+            content = 'OK'
+            if 'response_format' in data:
+                request = json.loads(data['messages'][-1]['content'])
+                self.server.seen.append(request)
+                kind = request['kind']
+                if kind == 'assignment':
+                    answer = ASSIGNMENT
+                elif kind == 'questions':
+                    answer = {t: [dict(x, q=x['q']+' '+str(i+1)) for i in range(request['counts'][t])]
+                              for t,x in QUESTIONS.items()}
+                else:
+                    answer = {'items': [{'no': r['no'],'score':round(r['max']*0.5,1),'reason':'证据清楚，补充结果'}
+                                        for r in request['criteria']], 'feedback':'请补充复现记录。'}
+                if self.server.mode == 'missing':
+                    answer['items'].pop()
+                if self.server.mode == 'excess':
+                    answer['items'][0]['score'] = 9999
+                if self.server.mode == 'wrong count':
+                    answer['choice'].pop()
+                if self.server.mode == 'delay':
+                    self.server.waiting.set()
+                    self.server.resume.wait(timeout=8)
+                content = json.dumps(answer, ensure_ascii=False)
+            if self.server.mode == 'bad':
+                content = 'incomplete {'
+            if self.server.mode == 'unavailable':
+                self.send_error(503)
+                return
+            payload = json.dumps({'choices':[{'message':{'content':content}}]}).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    with ThreadingHTTPServer(('127.0.0.1',0), Handler) as model:
+        model.mode = 'good'
+        model.seen = []
+        model.waiting = threading.Event()
+        model.resume = threading.Event()
+        model.config = {'baseUrl':'http://127.0.0.1:%d/v1' % model.server_port,
+                        'apiKey':'local-test-only','model':'studio-test'}
+        t = threading.Thread(target=model.serve_forever, daemon=True)
+        t.start()
+        try:
+            yield model
+        finally:
+            model.resume.set()
+            model.shutdown()
+            t.join(timeout=4)
