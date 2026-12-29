@@ -55,6 +55,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 </style><link rel="stylesheet" href="/ui.css" />
 <link rel="stylesheet" href="/dialog.css" />
 <link rel="stylesheet" href="/ops.css">
+<link rel="stylesheet" href="/studio.css">
 </head><body data-page="ops">
 <header class="ys-head">
   <a href="/home" class="ys-brand"><span class="ys-logo">弈</span><strong>YSCOT</strong><span class="where">课堂管理</span></a>
@@ -75,8 +76,9 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   <nav class="tabs" aria-label="课堂后台">
     <button class="tabbtn on" data-tab="class">课堂管理</button>
     <button class="tabbtn" data-tab="hw">作业评分</button>
-    <button class="tabbtn" data-tab="quiz">在线答题</button>
+    <button class="tabbtn" data-tab="quiz">考试与阅卷</button>
     <button class="tabbtn" data-tab="history">历史记录</button>
+    <button class="tabbtn" data-tab="model">课堂模型</button>
   </nav>
   <div id="pane-class">
     <div class="ops-overview" data-reveal>
@@ -89,7 +91,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
       <button data-zone="interact" aria-label="现场互动"><span>现场互动</span><span>互动</span></button>
       <button data-zone="groups" aria-label="分组与计分"><span>分组与计分</span><span>分组</span></button>
       <button data-zone="students" aria-label="学员名单"><span>学员名单</span><span>学员</span></button>
-      <button data-zone="tasks" aria-label="作业设置"><span>作业设置</span><span>作业</span></button>
+      <button data-zone="tasks" aria-label="作业设置"><span>布置作业</span><span>作业</span></button>
       <button data-zone="workshop" aria-label="工作坊与素材"><span>工作坊与素材</span><span>工作坊</span></button>
     </nav>
     <div id="zones">
@@ -137,12 +139,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 
     </section>
     <section class="zone" data-panel="tasks" hidden>
-    <div class="card" style="margin-top:14px">
-      <div class="k">作业配置</div>
-      <div class="rowflex" style="margin-top:2px;align-items:center;gap:8px;flex-wrap:wrap"><span class="muted small">作业数量</span><input id="hwCountInput" type="number" min="1" max="6" value="6" style="width:64px;padding:3px 6px" /><span class="muted small" id="hwCountHint">1–6 个，可自定义题目</span><button class="btn sm ghost" id="hwTaskAdd">+ 添加作业</button><button class="btn sm primary" id="hwTaskSave">保存题目</button><span class="muted small" id="hwTaskMsg"></span></div>
-      <div id="hwTasks" class="small"></div>
-      <div class="rowflex" style="margin-top:8px;gap:8px"><span class="muted small">作业提交</span><button class="btn sm" id="hwOpenBtn">—</button><span class="muted small">作业评审</span><button class="btn sm" id="reviewBtn">—</button></div>
-    </div>
+      <div id="hwStudio" class="studio"></div>
     </section>
     <section class="zone" data-panel="workshop" hidden>
   <div class="card" style="margin-top:14px">
@@ -235,18 +232,19 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
     </div>
   </div><div id="pane-model" class="hidden">
     <div class="card">
-      <div class="k">模型管理</div>
-      <p class="muted small" style="margin:4px 0 12px">课后作业评价与在线答题主观题都由这里的模型评分。Key 只存在服务端，不回传浏览器。</p>
-      <label class="small muted">API Key</label>
+      <div class="st-row"><h2>本课堂的模型设置</h2><a class="st-hint" id="modelGuide" target="_blank" rel="noopener" href="/flow#model/1">查看复核流程 ↗</a></div>
+      <p class="muted small" style="margin:4px 0 12px">本场作业设计、题目生成和评分建议共用这个模型。建议需讲师确认。未配置模型时可手工编辑和评分。</p>
+      <label for="mdKey" class="small muted">API Key</label>
       <input id="mdKey" type="password" placeholder="留空表示不修改已保存的 Key" style="margin-bottom:8px" />
-      <label class="small muted">Base URL</label>
+      <label for="mdBase" class="small muted">Base URL</label>
       <input id="mdBase" placeholder="https://api.deepseek.com" style="margin-bottom:8px" />
-      <label class="small muted">Model</label>
+      <label for="mdModel" class="small muted">Model</label>
       <input id="mdModel" placeholder="deepseek-flash" style="margin-bottom:12px" />
       <div class="rowflex">
         <button class="btn" id="mdTest">测试连通性</button>
         <button class="btn ghost" id="mdSave">保存</button>
-        <span class="muted small" id="mdStat">未配置</span>
+        <span class="muted small" id="mdStat" role="status">未配置</span>
+        <span class="muted small" id="mdResult" role="status"></span>
       </div>
     </div>
   </div>
@@ -259,6 +257,9 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 <script src="/ui.js"></script>
 <script src="/dialog.js"></script>
 <script src="/ops.js"></script>
+<script src="/assessment-rules.js"></script>
+<script src="/studio.js"></script>
+<script src="/assignments.js"></script>
 <script>
 var API=(window.YSCOT_API||'');
 var _xlsxPromise=null;
@@ -283,7 +284,7 @@ async function api(p,opt){
   return result;
 }
 async function post(p,body){return api(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
-var state=null,editingKey=null,quizFormInit=false,quizFormDirty=false,matSelected={},historyData=null,hwDraft=[],hwDirty=false;
+var state=null,editingKey=null,quizFormInit=false,quizFormDirty=false,matSelected={},historyData=null;
 var _rm=(document.cookie.match(/(?:^|;\s*)gtsc_room=([A-Z0-9]{4})/)||[])[1];
 var ROOM=(new URLSearchParams(location.search).get('room')||_rm||'ROOM0').toUpperCase();
 (function(){var f=window.fetch.bind(window);window.fetch=function(u,o){if(typeof u==='string'&&u.indexOf('/api/')===0&&u.indexOf('room=')<0)u+=(u.indexOf('?')>=0?'&':'?')+'room='+encodeURIComponent(ROOM);return f(u,o)}})();
@@ -330,9 +331,11 @@ function render(){
   /* 模型管理 */
   var md=(state&&state.model)||{};
   var mk=document.getElementById('mdKey'),mb=document.getElementById('mdBase'),mm=document.getElementById('mdModel'),ms=document.getElementById('mdStat');
-  if(mb&&document.activeElement!==mb)mb.value=md.baseUrl||'';
-  if(mm&&document.activeElement!==mm)mm.value=md.model||'';
-  if(ms)ms.textContent=md.hasKey?('已配置 · '+(md.model||'')+' · '+(md.baseUrl||'')):'未配置（作业与主观题将回落到规则评分）';
+  if(!window.modelDirty){
+    if(mb&&document.activeElement!==mb)mb.value=md.baseUrl||'';
+    if(mm&&document.activeElement!==mm)mm.value=md.model||'';
+    if(ms)ms.textContent=md.hasKey?'已配置 · '+md.model:'未配置 · 可手动评分';
+  }
   /* 在线答题 */
   var qz=state.quiz||{bank:{},config:{},paper:null,answered:0,avg:0};
   document.getElementById('quizBank').textContent='题库：'+(qz.bank.choice||0)+' / '+(qz.bank.judge||0)+' / '+(qz.bank.blank||0)+' / '+(qz.bank.short||0);
@@ -368,13 +371,13 @@ function render(){
       sb+='<tr data-row="'+escHtml(s.key)+'"><td><input data-edit="name" value="'+escHtml(s.name)+'" aria-label="姓名" style="width:126px"></td>'
         +'<td><input data-edit="tail" aria-label="手机尾号" maxlength="4" inputmode="numeric" value="'+escHtml(s.tail)+'" style="width:64px;padding:3px 6px"></td>'
         +'<td><select data-edit="group" aria-label="分组" style="width:78px;padding:3px 6px">'+gopts(s.group)+'</select></td>'
-        +'<td class="num">'+((state.groupsEnabled===false)?(s.individualScore||0):(s.score||0))+'</td><td class="num">'+(s.quizScore||0)+'</td>'+(oneGroup?'<td class="num">'+(s.hwScore||0)+'</td>':'')
+        +'<td class="num">'+((state.groupsEnabled===false)?(s.individualScore||0):(s.score||0))+'</td><td class="num">'+(s.quizPending?'待阅':s.quizAnswered?s.quizScore:'—')+'</td>'+(oneGroup?'<td class="num">'+(s.hwScore||0)+'</td>':'')
         +'<td class="num">'+(s.votes||0)+'</td><td class="num">'+(s.buzzes||0)+'</td>'
         +'<td><button class="btn sm" data-save="'+escHtml(s.key)+'">保存</button> <button class="btn sm ghost" data-cancel="1">取消</button></td></tr>';
     }else{
       sb+='<tr data-student="'+escHtml(s.key+' '+(s.group||''))+'"><td>'+escHtml(s.name)+'</td><td class="muted">'+escHtml(s.tail)+'</td>'
         +'<td><select data-group="'+escHtml(s.key)+'" style="width:80px;padding:3px 6px;font-size:12px">'+gopts(s.group)+'</select></td>'
-        +'<td class="num">'+((state.groupsEnabled===false)?(s.individualScore||0):(s.score||0))+'</td><td class="num">'+(s.quizScore||0)+'</td>'+(oneGroup?'<td class="num">'+(s.hwScore||0)+'</td>':'')
+        +'<td class="num">'+((state.groupsEnabled===false)?(s.individualScore||0):(s.score||0))+'</td><td class="num">'+(s.quizPending?'待阅':s.quizAnswered?s.quizScore:'—')+'</td>'+(oneGroup?'<td class="num">'+(s.hwScore||0)+'</td>':'')
         +'<td class="num">'+(s.votes||0)+'</td><td class="num">'+(s.buzzes||0)+'</td>'
         +'<td><button class="btn sm ghost" data-edit="'+escHtml(s.key)+'">编辑</button> <button class="btn sm danger" data-del="'+escHtml(s.key)+'">删除</button></td></tr>';
     }
@@ -483,23 +486,6 @@ function bind(){
   var rollStop=document.getElementById('rollStop');
   if(rollStop)YSOps.listen(rollStop,'click',async function(){ await post('/api/admin/roll',{action:'stop'}); refresh(); });
   if(wsPush)YSOps.listen(wsPush,'click',async function(){ var open=!(state&&state.config&&state.config.workshopOpen); await post('/api/admin/workshop',{open:open}); refresh(); });
-  var mt=document.getElementById('mdTest'), msave=document.getElementById('mdSave');
-  function mdBody(action){return {action:action,baseUrl:document.getElementById('mdBase').value.trim(),model:document.getElementById('mdModel').value.trim(),apiKey:document.getElementById('mdKey').value.trim()}}
-  if(mt)YSOps.listen(mt,'click',async function(){
-    document.getElementById('mdStat').textContent='测试中…';
-    try{
-      var r=await fetch(API+'/api/admin/model',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(mdBody('test'))});
-      var d=await r.json();
-      document.getElementById('mdStat').textContent=d.ok?('连通正常 · '+d.model+' · '+d.ms+'ms · 回复 '+d.reply):('失败：'+(d.error||''));
-    }catch(e){document.getElementById('mdStat').textContent='失败：'+e.message}
-  });
-  if(msave)YSOps.listen(msave,'click',async function(){
-    var r=await fetch(API+'/api/admin/model',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(mdBody('save'))});
-    var d=await r.json();
-    document.getElementById('mdKey').value='';
-    document.getElementById('mdStat').textContent=d.ok?'已保存':'保存失败';
-    refresh();
-  });
   var btnClear=document.getElementById('clearStudents');
   if(btnClear)YSOps.listen(btnClear,'click',async function(){
     if(!confirm('清空本场名单并结束互动？当前投票、点名、抢答、答卷与作业将从课堂移除。保留题库、分组设置和已归档记录。'))return;
@@ -578,6 +564,26 @@ async function openQuizDetail(key){
     if(dlg.open)dlg.close(); dlg.showModal();
   }catch(e){ alert('加载答题详情失败：'+(e.message||e)); }
 }
+(function(){
+  const key=document.getElementById('mdKey'),base=document.getElementById('mdBase'),model=document.getElementById('mdModel');
+  const result=document.getElementById('mdResult');
+  document.getElementById('modelGuide').href=YSStudio.route('/flow')+'#model/1';
+  [base,key,model].forEach(el=>el.oninput=function(){window.modelDirty=true;document.getElementById('mdStat').textContent='尚未保存';result.textContent=''});
+  ['Test','Save'].forEach(which=>{
+    const btn=document.getElementById('md'+which);
+    btn.onclick=()=>YSStudio.run(btn,async()=>{
+      const test=which==='Test';
+      const request={action:test?'test':'save',baseUrl:base.value.trim(),model:model.value.trim(),apiKey:key.value.trim()};
+      const fields=[key,base,model,document.getElementById(test?'mdSave':'mdTest')];
+      fields.forEach(el=>el.disabled=true);
+      try{
+        const response=await YSStudio.api('model',request);
+        if(!test){key.value='';window.modelDirty=false;await refresh();}
+        YSStudio.msg(result,test?'已连通 · '+response.model+' · '+response.ms+' 毫秒':'设置已保存','good');
+      }finally{fields.forEach(el=>el.disabled=false);}
+    },result,which==='Test'?'连接中':'保存中');
+  });
+})();
 var revision=0;
 async function refresh(){
   var id=++revision, data;
@@ -601,6 +607,7 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
   var tabs=[].slice.call(document.querySelectorAll('.tabbtn'));
   var local=(location.port==='8899'||location.pathname.indexOf('/course')===0||location.pathname==='/admin'||location.pathname==='/grader');
   function show(t){
+    var destination=t;
     if(['interact','groups','students','tasks','workshop'].includes(t)){
       document.querySelector('[data-zone="'+t+'"]').click();
       t='class';
@@ -618,7 +625,7 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
     }
     YSOps.present(t);
     if(t==='history')loadHistory();
-    try{history.replaceState(null,'','#'+t)}catch(e){}
+    try{history.replaceState(null,'','#'+destination)}catch(e){}
   }
   tabs.forEach(function(b){b.addEventListener('click',function(){show(b.getAttribute('data-tab'))})});
   window.YSCOT_showTab=show;
@@ -635,75 +642,13 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
   function post(p,b){return fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){return r.json()})}
   window.editCard=function(id){ var c=(window.__cards||[]).filter(function(x){return x.id===id})[0]; if(!c)return; GTSC.dialog({title:'编辑卡片',width:640,fields:[{name:'theme',label:'主题',required:true,value:c.theme},{name:'type',label:'类型',type:'select',value:c.type,options:[{value:'行动卡',label:'行动卡'},{value:'场景卡',label:'场景卡'}]},{name:'content',label:'内容',type:'textarea',value:c.content,full:true},{name:'attrs',label:'属性',value:c.attrs,full:true}],submitText:'保存',onSubmit:function(v,close){post('/api/admin/cards',{action:'update',id:id,theme:v.theme,type:v.type,content:v.content,attrs:v.attrs}).then(function(){close();load();});return false;}}); };
   window.delCard=function(id){ GTSC.confirm({title:'删除卡片',message:'删除这张卡片？',submitText:'删除',danger:true,onConfirm:function(){post('/api/admin/cards',{action:'delete',id:id}).then(load);}}); };
-  var HW_DEFAULT_NAMES=['活动策划方案','表格协作','汇报与推介 PPT','对外宣传','项目协作','对外核对'];
-  function hwBlankTask(){return {title:'',deliverable:'',scenario:'',requirements:[],acceptance:''};}
-  function hwTaskFrom(t,i){return {title:String((t&&t.title)||HW_DEFAULT_NAMES[i]||('作业 '+(i+1))),deliverable:String((t&&t.deliverable)||''),scenario:String((t&&t.scenario)||''),requirements:((t&&t.requirements)||[]).slice(),acceptance:String((t&&t.acceptance)||'')};}
-  function hwDraftFromState(d){
-    var n=Math.max(1,Math.min(6,Number(d.hwCount)||6));
-    var src=(d.tasks&&d.tasks.length)?d.tasks:HW_DEFAULT_NAMES.map(function(nm,i){return {title:nm}});
-    var rows=src.slice(0,n).map(hwTaskFrom);
-    while(rows.length<n)rows.push(hwBlankTask());
-    return rows;
-  }
-  function hwRender(){
-    var box=document.getElementById('hwTasks'); if(!box)return;
-    if(!hwDraft.length)hwDraft=[hwBlankTask()];
-    box.innerHTML=hwDraft.map(function(t,i){
-      return '<div data-hw-row="'+i+'" style="display:grid;grid-template-columns:26px minmax(120px,1.2fr) minmax(120px,1fr) auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid rgba(244,239,226,.10)">'+
-        '<b style="color:var(--amber-l)">'+(i+1)+'</b>'+
-        '<input data-hw-title value="'+escHtml(t.title||'')+'" placeholder="作业题目" style="padding:6px 8px" />'+
-        '<input data-hw-deliverable value="'+escHtml(t.deliverable||'')+'" placeholder="提交说明（可选）" style="padding:6px 8px" />'+
-        '<button class="btn sm danger" data-hw-del="'+i+'">删除</button></div>';
-    }).join('');
-    var ci=document.getElementById('hwCountInput'); if(ci)ci.value=String(hwDraft.length);
-    var msg=document.getElementById('hwTaskMsg'); if(msg&&hwDirty)msg.textContent='有未保存修改';
-  }
-  function hwWire(){
-    var box=document.getElementById('hwTasks'); if(!box||box.__hwWired)return; box.__hwWired=true;
-    box.addEventListener('input',function(e){var el=e.target;var row=el.closest('[data-hw-row]');if(!row)return;var i=Number(row.getAttribute('data-hw-row'));if(!hwDraft[i])return;if(el.hasAttribute('data-hw-title'))hwDraft[i].title=el.value;else if(el.hasAttribute('data-hw-deliverable'))hwDraft[i].deliverable=el.value;hwDirty=true;var m=document.getElementById('hwTaskMsg');if(m)m.textContent='有未保存修改';});
-    box.addEventListener('click',function(e){var b=e.target.closest('[data-hw-del]');if(!b)return;var i=Number(b.getAttribute('data-hw-del'));if(hwDraft.length<=1){alert('至少保留一个作业');return;}hwDraft.splice(i,1);hwDirty=true;hwRender();});
-  }
-  function hwUpdateCount(){
-    var ci=document.getElementById('hwCountInput'); if(!ci)return;
-    var n=Math.max(1,Math.min(6,Number(ci.value)||1)); ci.value=String(n);
-    if(n<hwDraft.length)hwDraft=hwDraft.slice(0,n);
-    while(hwDraft.length<n)hwDraft.push(hwBlankTask());
-    hwDirty=true; hwRender();
-  }
-  function hwAdd(){
-    if(hwDraft.length>=6){alert('最多 6 个作业');return;}
-    hwDraft.push(hwBlankTask()); hwDirty=true; hwRender();
-  }
-  async function hwSave(){
-    var tasks=hwDraft.map(function(t){return {title:String(t.title||'').trim(),deliverable:String(t.deliverable||'').trim(),scenario:String(t.scenario||''),requirements:(t.requirements||[]).slice(),acceptance:String(t.acceptance||'')}});
-    if(!tasks.length){alert('至少填写一个作业题目');return;}
-    if(tasks.some(function(t){return !t.title})){alert('每个作业都要填写题目');return;}
-    var msg=document.getElementById('hwTaskMsg'); if(msg)msg.textContent='保存中…';
-    try{ var d=await post('/api/admin/tasks',{tasks:tasks}); hwDirty=false; hwDraft=(d.tasks||[]).map(hwTaskFrom); hwRender(); if(msg)msg.textContent='已保存 '+d.count+' 个作业'; load(); }
-    catch(e){ if(msg)msg.textContent='保存失败'; alert('保存失败：'+e.message); }
-  }
   function load(){refresh();loadMaterials()}
   window.renderTools=function(d){
-      var hwBtn=document.getElementById('hwOpenBtn'); if(hwBtn){ window.__hw=!!d.hwOpen; hwBtn.textContent=d.hwOpen?'关闭作业提交':'开启作业提交'; hwBtn.onclick=function(){ post('/api/admin/hw',{open:!window.__hw}).then(load); }; }
+      YSAssignments.sync(d);
       var grpBtn=document.getElementById('groupToggleBtn');
       if(grpBtn){ var _grpOn=d.groupsEnabled!==false; grpBtn.textContent=_grpOn?'关闭抽签分组':'开启抽签分组'; grpBtn.onclick=function(){ post('/api/admin/groupcfg',{enabled:!_grpOn}).then(load); }; }
       var grpHint=document.getElementById('groupModeHint'); if(grpHint)grpHint.textContent=(d.groupsEnabled===false?'已关闭：学员按个人计分，遥控器分组加分不可用':'已启用：抽签、分组与小组积分可用');
       ['groupMax','addGroup','resetGroups'].forEach(function(id){var el=document.getElementById(id);if(el)el.disabled=(d.groupsEnabled===false)});
-      var hwCountInput=document.getElementById('hwCountInput');
-      if(hwCountInput){
-        hwWire();
-        var next=JSON.stringify([d.hwCount,d.tasks]);
-        if(!hwDirty&&hwCountInput.ysSource!==next){
-          hwDraft=hwDraftFromState(d);
-          hwCountInput.ysSource=next;
-          hwRender();
-        }
-        hwCountInput.onchange=hwUpdateCount;
-        var hwAddBtn=document.getElementById('hwTaskAdd'); if(hwAddBtn)hwAddBtn.onclick=hwAdd;
-        var hwSaveBtn=document.getElementById('hwTaskSave'); if(hwSaveBtn)hwSaveBtn.onclick=hwSave;
-      }
-      var reviewBtn=document.getElementById('reviewBtn');
-      if(reviewBtn){ reviewBtn.textContent=d.reviewEnabled===false?'开启作业评审':'关闭作业评审'; reviewBtn.onclick=function(){ post('/api/admin/review',{open:!(d.reviewEnabled!==false)}).then(load); }; }
       var cl=document.getElementById('cardList');
       if(cl){ window.__extMaterials=d.materials||[]; window.__cards=d.cards||[]; cl.innerHTML=(window.__cards.length?window.__cards.map(function(c){return '<div style="border:1px solid #2A2A32;border-radius:10px;padding:8px 10px;margin-bottom:8px"><div style="display:flex;justify-content:space-between;gap:8px"><b>'+c.theme+'</b><span class="small muted">'+c.type+'</span></div><div class="small" style="margin-top:4px">'+c.content+'</div><div class="small muted" style="margin-top:4px">'+c.attrs+'</div><div style="margin-top:6px"><button class="btn sm" onclick="editCard(\''+c.id+'\')">编辑</button> <button class="btn sm danger" onclick="delCard(\''+c.id+'\')">删除</button></div></div>'}).join(''):'<span class="muted small">还没有卡片</span>'); }
       var mt=document.getElementById('matToggle');

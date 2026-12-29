@@ -129,7 +129,7 @@
     let response, result;
     try { response=await fetch(url,options); result=await response.json() }
     catch { throw Error('连接中断，请检查网络后重试') }
-    if (!response.ok || result.ok===false) throw Error(response.status===401?'登录已过期，请重新登录':result.error||'操作没有完成，请重试');
+    if (!response.ok || result.ok===false) throw Object.assign(Error(response.status===401?'登录已过期，请重新登录':result.error||'操作没有完成，请重试'),{status:response.status});
     return result;
   }
   function escape(value) {

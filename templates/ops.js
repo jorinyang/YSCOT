@@ -52,6 +52,9 @@ window.YSOps=(()=>{
     if(index<0)return;
     const prev=tabs.findIndex(el=>el.dataset.zone===currentZone);
     currentZone=key;
+    if(window.YSCOT_showTab&&!$('pane-class').classList.contains('hidden')){
+      try{history.replaceState(null,'','#'+key);}catch{}
+    }
     tabs.forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.zone===key)));
     all('[data-panel]').forEach(el=>{
       el.hidden=el.dataset.panel!==key;

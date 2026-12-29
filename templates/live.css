@@ -69,3 +69,40 @@ h1,p{margin:0}
 #hwToast.show{opacity:1;transform:none}
 #hwToast.fail{background:#552730;color:#ffeced}
 @media(max-width:360px){.hero{margin-top:20px}.score b{font-size:24px}.letter{min-width:44px}.groupbox{gap:8px}}
+
+/* Student work, receipts and feedback */
+#hwList{overflow-wrap:anywhere}
+.work-name,.work-file,.work-weight,.work-foot{display:flex;align-items:center;gap:10px}
+.work-name{margin-bottom:7px;align-items:baseline}
+.work-name>span{color:var(--cyan);font:600 14px var(--mono);flex:none}
+.hw .work-name b{margin:0}
+.work-name strong,.work-weight strong{flex:none;margin-left:auto;color:var(--lime);font-size:14px}
+.work-file,.work-receipt,.work-writing{grid-column:1/-1}
+.work-file,.work-foot{justify-content:space-between}
+.work-file{padding:0 11px;font-size:14px;background:#1d2835;border-radius:10px}
+.work-file button{flex:none}
+.work-writing summary,.work-brief summary,.work-receipt summary,.exam-feedback summary{font-size:14px;font-weight:600;min-height:42px;cursor:pointer;line-height:1.6;padding:10px 0;color:var(--cyan)}
+.work-writing summary .ys-icon{width:16px;margin:0 3px;vertical-align:text-bottom}
+.work-writing textarea{width:100%;resize:vertical}
+.work-foot{margin-top:6px}
+.work-brief,.work-writing{background:#10161e;border-radius:11px;padding:0 13px}
+.work-brief{margin-top:12px}
+.work-brief[open],.work-writing[open]{padding-bottom:12px}
+.work-brief p,.work-brief li,.work-weight,.work-receipt p,.exam-feedback p{white-space:pre-wrap;color:var(--ink2);font-size:14px;line-height:1.7;margin:6px 0}
+.work-brief ol{padding-left:20px;margin:8px 0}
+.work-weight{justify-content:space-between;margin:3px 0}
+.work-weights{display:flex;gap:2px;border-radius:8px;overflow:hidden;margin:13px 0}
+.work-weights span{height:5px;background:var(--lime)}
+.work-weights span:nth-child(4n+2){background:var(--cyan)}
+.work-weights span:nth-child(4n+3){background:var(--violet)}
+.work-weights span:nth-child(4n+4){background:var(--orange)}
+.work-receipt{background:#14231f;border:1px solid #2b473b;border-radius:11px;padding:12px}
+.exam-receipt{text-align:center;display:grid;gap:7px;padding:22px 0}
+.exam-receipt span{color:var(--ink2);font-size:14px}
+.exam-receipt b{font-size:36px;font-weight:700;color:var(--lime);line-height:1.2}
+.exam-receipt small{font-size:20px;color:var(--ink2);font-weight:400}
+.exam-feedback section{border-top:1px solid var(--line);padding:14px 0;overflow-wrap:anywhere}
+#hwConfirm{width:100%}
+.hw .pick{white-space:nowrap}
+#hwList .hw .small{line-height:1.6}
+#hwList .hw:last-child{padding-bottom:8px}

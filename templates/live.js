@@ -11,7 +11,7 @@ var hwToastTimer=null;
 function showHwToast(msg,bad){var t=document.getElementById('hwToast');if(!t)return;t.textContent=msg;t.className='show'+(bad?' fail':'');clearTimeout(hwToastTimer);hwToastTimer=setTimeout(function(){t.className=''},4200);}
 var QUIZPICK_KEY='',quizPick={};
 function loadDraft(qz){
-  var next='camp_live_quiz_'+JSON.stringify([ROOM,me.name,me.tail,qz.questions.map(function(q){return [q.id,q.q,q.options]})]);
+  var next='camp_live_quiz_'+JSON.stringify([ROOM,me.name,me.tail,qz.id||qz.questions.map(function(q){return [q.id,q.q,q.options]})]);
   if(next===QUIZPICK_KEY)return;
   QUIZPICK_KEY=next;
   try{quizPick=JSON.parse(sessionStorage.getItem(next)||'{}')||{}}catch(e){quizPick={}}
@@ -64,14 +64,6 @@ document.addEventListener('click',function(e){
   });
 });
 function escHtml(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
-var HWS=[
- {id:'T1',no:1,title:'1 号作业：方案文档',hint:'方案 md / json / html 文件',accept:'.md,.json,.html,.htm'},
- {id:'T2',no:2,title:'2 号作业：结果表格',hint:'结果表格 xlsx，或 md / json / html 文件',accept:'.xlsx,.xls,.md,.json,.html,.htm'},
- {id:'T3',no:3,title:'3 号作业：汇报与推介',hint:'PPTX / HTML，或 md / json 文件',accept:'.pptx,.html,.htm,.md,.json'},
- {id:'T4',no:4,title:'4 号作业：宣传物料包',hint:'ZIP 压缩包，或 md / json / html 文件',accept:'.zip,.md,.json,.html,.htm'},
- {id:'T5',no:5,title:'5 号作业：项目截图',hint:'截图，或 md / json / html 文件',accept:'image/jpeg,image/png,.md,.json,.html,.htm',multiple:true},
- {id:'T6',no:6,title:'6 号作业：对账情况报告',hint:'对账报告 md / json / html 文件',accept:'.md,.json,.html,.htm'}
-];
 var $=function(id){return document.getElementById(id)};
 function valid(){return $('name').value.trim().length>=2&&/^[0-9]{4}$/.test($('tail').value.trim())}
 function checkFields(){
@@ -139,64 +131,140 @@ function submittedTasks(){
   var m={};(stateData&&stateData.submissions||[]).forEach(function(s){m[s.task]=s});
   return m;
 }
-function renderHw(){
-  var qa=$('questsAsset');
-  var key='quests_'+(stateData.room||'')+'_'+(stateData.tasksVersion||0);
-  if(stateData.tasksCount&&stateData.hwOpen&&qa.dataset.quests!==key){
-    qa.dataset.quests=key;
-    var cached;
-    try{cached=localStorage.getItem(key)}catch(e){}
-    if(cached){qa.innerHTML=cached}
-    else fetch('/api/room/asset?name=quests').then(function(r){return r.ok?r.text():''}).then(function(html){
-      if(qa.dataset.quests!==key)return;
-      try{if(html)localStorage.setItem(key,html)}catch(e){}
-      qa.innerHTML=html;
-    }).catch(function(){delete qa.dataset.quests});
-  }else if(!stateData.tasksCount){qa.textContent='';delete qa.dataset.quests}
-  if(stateData&&stateData.tasks&&stateData.tasks.length){
-    HWS=stateData.tasks.map(function(t,i){return {id:t.id,no:i+1,title:(i+1)+' 号作业：'+t.title,hint:t.deliverable||'按题目要求提交',accept:'.md,.txt,.json,.html,.htm,.docx,.pdf,.pptx,.xlsx,.zip,.png,.jpg,.jpeg'}});
+// Files stay in memory. Only text drafts are scoped to this tab, classroom, student and assignment.
+const workDrafts=new Map(), batches=new Map();
+function noteKey(id){return JSON.stringify(['yscot-work',ROOM,me.name,me.tail,id]);}
+function noteFor(id){
+  if(!workDrafts.has(id)){
+    let value='';
+    try{value=sessionStorage.getItem(noteKey(id))||'';}catch{}
+    workDrafts.set(id,value);
   }
-  var subs=submittedTasks();
-  var open=!!(stateData&&stateData.hwOpen);
-  $('hwCard').style.display=open?'':'none';
-  if(!open)return;
-  var _grp=stateData&&stateData.me&&stateData.me.group;
-  var _groupsOn=!(stateData&&stateData.groupsEnabled===false);
-  $('hwGroup').textContent=_grp?('我的小组 '+_grp):(_groupsOn?'未分组':'个人提交');
-  $('hwTitle').textContent=(_grp?(_grp+' 小组 · '):(_groupsOn?'':'个人 · '))+'作业提交';
-  var _hwLimit=Math.max(1,Math.min(6,Number(stateData&&stateData.hwCount)||6));
-  $('hwPendingN').textContent=pending.length;
-  $('hwConfirm').disabled=uploading||!pending.length;
-  if(!updated($('hwList'),[HWS,_hwLimit,subs,pending.map(function(x){return [x.task,x.file.name,x.file.size]}),uploading]))return;
-  $('hwList').innerHTML=HWS.slice(0,_hwLimit).map(function(h){
-    var s=subs[h.id];
-    var count=s?(Array.isArray(s.files)?s.files.length:Number(s.files)||0):0;
-    var p=pending.find(function(x){return x.task===h.id});
-    var sc=s&&s.total>0?' · 得分 '+s.total:'';
-    var stat=p?('待提交 · '+escHtml(p.file.name)):(count?'已上传 '+count+' 个'+sc:'未上传');
-    return '<div class="hw"><div class="info"><b>'+escHtml(h.title)+'</b><div class="small">'+escHtml(h.hint)+'</div></div>'+
-      '<span class="stat'+(p?' pending':(count?' ok':''))+'">'+stat+'</span>'+
-      '<label class="pick btn sm">'+(p||count?'更换文件':'选择文件')+'<input aria-label="'+escHtml(h.title)+'" type="file" data-hw="'+escHtml(h.id)+'" accept="'+escHtml(h.accept)+'" '+(uploading?'disabled':'')+'></label>'+
-      (p&&!uploading?'<button class="undo" data-unstage="'+escHtml(h.id)+'">移除待交文件</button>':'')+'</div>';
+  return workDrafts.get(id);
+}
+function saveNote(id,value){
+  workDrafts.set(id,value);
+  try{
+    if(value)sessionStorage.setItem(noteKey(id),value);
+    else sessionStorage.removeItem(noteKey(id));
+    return true;
+  }catch{return false;}
+}
+function activeWork(){return stateData.tasks?.length?stateData.tasks:stateData.assignmentGuide||[];}
+function workFiles(id){return pending.filter(x=>x.task===id);}
+function hasDraft(id){return !!(noteFor(id).trim()||workFiles(id).length);}
+function pendingWork(){return activeWork().filter(t=>hasDraft(t.id));}
+function renderWorkActions(){
+  const n=pendingWork().length;
+  $('hwPendingN').textContent=n;
+  $('hwConfirm').disabled=uploading||!n||!stateData.hwOpen;
+  $('hwConfirm').hidden=!stateData.hwOpen;
+  if(!uploading&&!n)$('hwAction').textContent='确认提交';
+}
+function describeWork(id,sub){
+  const files=workFiles(id);
+  const draft=hasDraft(id);
+  if(draft)return '待提交 · '+[noteFor(id).trim()?'文字':'',...files.map(x=>x.file.name)].filter(Boolean).join('、');
+  if(!sub)return '尚未提交';
+  return '已提交'+(sub.files?' · '+sub.files+' 个附件':' · 文字')+(sub.total==null?' · 待评':' · '+sub.total+(sub.max?' / '+sub.max:'')+' 分');
+}
+function reviewReceipt(sub){
+  if(!sub)return '';
+  return `<div class="work-receipt"><div class="small">${escHtml(sub.at)} 已收件${sub.feedback?' · 讲师反馈':''}</div>
+    ${sub.feedback?`<p>${escHtml(sub.feedback)}</p>`:''}
+    ${sub.items?.length?`<details><summary>查看分项得分</summary>${sub.items.map(x=>`<p><b>${escHtml(x.t)}　${escHtml(x.score)} / ${escHtml(x.pts)}</b> ${escHtml(x.reason||'')}</p>`).join('')}</details>`:''}</div>`;
+}
+function renderHw(){
+  const submissions=submittedTasks(), open=!!stateData.hwOpen;
+  const tasks=activeWork(), group=stateData.me?.group;
+  $('hwCard').style.display=open||stateData.submissions?.length?'':'none';
+  if(!open&&!stateData.submissions?.length)return;
+  $('hwGroup').textContent=(group?group+' 组 · ':'')+tasks.filter(t=>submissions[t.id]).length+' / '+tasks.length+' 已交';
+  $('hwTitle').textContent=open?'提交作业':'作业记录';
+  $('workHint').textContent=open?'可写文字或添加附件，每项最多 12 个，每个不超过 25 MB。重交会替换该项的整份内容。':'提交已关闭，仍可查看已交作业与讲师反馈。';
+  renderWorkActions();
+  const list=$('hwList');
+  if(!updated(list,[tasks,submissions,open,pending.map(x=>[x.task,x.file.name,x.file.size,x.file.lastModified]),uploading]))return;
+  const opened=new Set(Array.from(list.querySelectorAll('details[open][data-keep]')).map(el=>el.dataset.keep));
+  const previous=list.contains(document.activeElement)?document.activeElement:null;
+  const caret=previous?.dataset.note?[previous.dataset.note,previous.selectionStart,previous.selectionEnd]:null;
+  const keep=key=>opened.has(key)?'open':'';
+  const retired=Object.keys(submissions).filter(id=>!tasks.some(t=>t.id===id)).map(id=>({id,title:'往期作业 '+id,retired:true}));
+  list.innerHTML=tasks.concat(retired).map((task,i)=>{
+    const {id}=task, h=escHtml(id), files=workFiles(id);
+    const sub=submissions[id],note=noteFor(id);
+    if(!open&&!sub)return '';
+    const readOnly=task.retired||!open;
+    const pendingHere=hasDraft(id)&&!readOnly;
+    const rubric=task.rubric||[],req=task.requirements||[];
+    return `<article class="hw" data-work="${h}"><div class="info">
+      <div class="work-name"><span>${String(i+1).padStart(2,'0')}</span><b>${escHtml(task.title)}</b>${task.pts?`<strong>${task.pts} 分</strong>`:''}</div>
+      <p class="small">${escHtml(task.deliverable||'')}</p>
+      ${task.retired?'':`<details class="work-brief" data-keep="brief-${h}" ${keep('brief-'+id)}><summary>任务要求与评分标准</summary>
+        ${task.scenario?`<p>${escHtml(task.scenario)}</p>`:''}
+        ${req.length?`<ol>${req.map(x=>`<li>${escHtml(x)}</li>`).join('')}</ol>`:''}
+        ${task.acceptance?`<p><b>验收说明</b>${escHtml(task.acceptance)}</p>`:''}
+        <div class="work-weights">${rubric.map(x=>`<span style="flex:${Number(x.pts)||1}"></span>`).join('')}</div>
+        ${rubric.map(x=>`<div class="work-weight"><span>${escHtml(x.t)}</span><strong>${escHtml(x.pts)} 分</strong></div>`).join('')}
+        </details>`}</div>
+      <span class="stat ${pendingHere?'pending':sub?'ok':''}">${escHtml(describeWork(id,sub))}</span>
+      ${readOnly?'':`<label class="pick btn sm">${YS.icon('plus')}${files.length?'再加附件':sub?'重新提交':'添加附件'}<input aria-label="${escHtml(task.title)} 添加附件" type="file" multiple data-hw="${h}" ${uploading?'disabled':''}></label>`}
+      ${reviewReceipt(sub)}
+      ${readOnly?'':`${files.map((x,j)=>`<div class="work-file"><span>${escHtml(x.file.name)} · ${Math.max(1,Math.ceil(x.file.size/1024))} KB</span><button data-unstage="${h}" data-index="${j}" class="undo" ${uploading?'disabled':''}>移除</button></div>`).join('')}
+      <details class="work-writing" data-keep="text-${h}" ${note||keep('text-'+id)?'open':''}>
+        <summary>${YS.icon('edit')} 写作业或补充说明</summary>
+        <textarea data-note="${h}" rows="4" maxlength="8000" placeholder="直接在这里作答，也可说明附件中的重点" aria-label="${escHtml(task.title)} 正文" ${uploading?'disabled':''}>${escHtml(note)}</textarea>
+        <div class="work-foot"><span class="small" data-draft-status>${note?note.length+' 字 · 已暂存':'文字仅暂存在当前标签页'}</span>
+        <button class="btn sm ghost" data-outline="${h}" ${uploading?'disabled':''}>插入提纲</button></div>
+      </details>`}
+    </article>`;
   }).join('');
-  [].slice.call(document.querySelectorAll('[data-hw]')).forEach(function(inp){inp.addEventListener('change',function(){stageFiles(inp)})});
+  if(caret&&!uploading){
+    const active=Array.from(list.querySelectorAll('[data-note]')).find(x=>x.dataset.note===caret[0]);
+    if(active){active.focus({preventScroll:true});active.setSelectionRange(caret[1],caret[2]);}
+  }
 }
-$('hwList').onclick=function(e){
-  var target=e.target.closest('[data-unstage]');
-  if(!target||uploading)return;
-  pending=pending.filter(function(x){return x.task!==target.dataset.unstage});
-  renderHw();
-};
-function stageFiles(inp){
-  if(uploading)return;
-  var files=inp.files;if(!files||!files.length)return;
-  if(files[0].size>25*1024*1024){inp.value='';showHwToast('文件超过 25 MB，请重新选择',true);return}
-  var task=inp.getAttribute('data-hw');
-  pending=pending.filter(function(x){return x.task!==task});
-  for(var i=0;i<files.length;i++)pending.push({task:task,file:files[i]});
-  renderHw();
-  YS.pop($('hwPendingN'));
-}
+$('hwList').addEventListener('input',ev=>{
+  const el=ev.target, id=el.dataset.note;
+  if(!id||uploading)return;
+  const saved=saveNote(id,el.value), card=el.closest('[data-work]'),sub=submittedTasks()[id];
+  const stat=card.querySelector('.stat');
+  stat.className='stat '+(hasDraft(id)?'pending':sub?'ok':'');
+  stat.textContent=describeWork(id,sub);
+  card.querySelector('[data-draft-status]').textContent=el.value.length+' / 8000 · '+(saved?'已暂存':'离开后将丢失');
+  renderWorkActions();
+});
+$('hwList').addEventListener('change',ev=>{
+  const inp=ev.target,task=inp.dataset.hw;
+  if(!task||uploading)return;
+  const files=Array.from(inp.files||[]);inp.value='';
+  if(!files.length)return;
+  if(files.some(x=>!x.size||x.size>25*1024*1024))return showHwToast('请选择非空文件，每个不超过 25 MB',true);
+  const prev=workFiles(task);
+  const fresh=files.filter(x=>!prev.some(({file:f})=>f.name===x.name&&f.lastModified===x.lastModified&&f.size===x.size));
+  if(!fresh.length)return showHwToast('文件已在待交列表');
+  if(fresh.length+prev.length>12)return showHwToast('每份作业最多 12 个附件',true);
+  for(const file of fresh)pending.push({task,file});
+  renderHw();YS.pop($('hwPendingN'));
+});
+$('hwList').addEventListener('click',ev=>{
+  const el=ev.target.closest('button');
+  if(!el||uploading)return;
+  const {unstage,index,outline}=el.dataset;
+  if(unstage){
+    const file=workFiles(unstage)[Number(index)];
+    pending=pending.filter(x=>x!==file);renderHw();
+  }
+  if(outline){
+    const input=el.closest('details').querySelector('textarea'),task=activeWork().find(t=>t.id===outline);
+    const labels=task.requirements?.length?task.requirements:['目标','做法','结果与依据','改进计划'];
+    const outlineText=labels.map((s,i)=>(i+1)+'. '+s+'\n').join('\n');
+    if(input.value.includes(outlineText))return showHwToast('提纲已经插入');
+    if(input.value.length+outlineText.length+1>8000)return showHwToast('正文空间不足，请先精简',true);
+    input.value+=(input.value?'\n':'')+outlineText;
+    input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();
+  }
+});
 $('quizSubmit').addEventListener('click',async function(){
   var qz=stateData&&stateData.quiz; if(!qz||!qz.active||qz.submitted)return;
   var answers={};
@@ -207,10 +275,10 @@ $('quizSubmit').addEventListener('click',async function(){
     if(btn.disabled)return;
     btn.disabled=true;btn.textContent='正在交卷…';
     try{
-      var d=await YS.json(API+'/api/quiz/submit',{name:me.name,tail:me.tail,answers:answers});
+      var d=await YS.json(API+'/api/quiz/submit',{name:me.name,tail:me.tail,paperId:qz.id,answers:answers});
       quizPick={};
       try{sessionStorage.removeItem(QUIZPICK_KEY)}catch(e){}
-      showHwToast('已交卷 · '+d.score+' / '+d.total+' 分');
+      showHwToast(d.pending?'已交卷 · 简答题待讲师复核':'已交卷 · '+d.score+' / '+d.total+' 分');
       await refresh();
     }finally{btn.disabled=false;btn.textContent='提交答卷'}
   }});
@@ -226,34 +294,53 @@ $('buzzBtn').addEventListener('click',async function(){
   finally{this.removeAttribute('aria-busy');await refresh()}
 });
 $('hwConfirm').addEventListener('click',function(){
-  if(!pending.length||uploading)return;
-  var names=pending.map(function(x){return x.task+' · '+x.file.name}).join('\n');
-  GTSC.confirm({title:'提交 '+pending.length+' 个文件',message:names+'\n\n同一项作业将以这次提交的文件为准。',submitText:'确认提交',onConfirm:function(){uploadFiles()}});
+  const tasks=pendingWork();
+  if(!tasks.length||uploading)return;
+  const before=submittedTasks();
+  const revision=stateData.tasksVersion;
+  const queue=tasks.map(t=>({id:t.id,title:t.title,prior:before[t.id]?.revision||'',files:workFiles(t.id),text:noteFor(t.id).trim()}));
+  const summary=queue.map(x=>x.title+' · '+[x.text?'文字':'',x.files.length?x.files.length+' 个附件':''].filter(Boolean).join('和')).join('\n');
+  const replaces=queue.some(x=>x.prior);
+  GTSC.confirm({title:'提交 '+tasks.length+' 份作业',message:summary+(replaces?'\n\n重交会替换该项原有正文和全部附件，原评分将归档，新作业需重新评审。':''),submitText:'确认提交',
+    onConfirm:()=>{uploadFiles(queue,revision);}});
 });
-async function uploadFiles(){
+async function uploadFiles(queue,taskRevision){
   if(uploading)return;
-  uploading=true;
-  var failed=[],batch=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);
-  $('switchMe').disabled=true;
-  renderHw();
-  for(var i=0;i<pending.length;i++){
-    $('hwAction').textContent='正在提交 '+(i+1)+' /';
-    var x=pending[i];
-    try{
-      var q=new URLSearchParams({name:me.name,tail:me.tail,task:x.task,filename:x.file.name,batch:batch});
-      var r=await fetch(API+'/api/upload?'+q,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:x.file});
-      if(!r.ok||!(await r.json()).ok)throw Error();
-    }catch(e){failed.push(x)}
+  uploading=true;$('switchMe').disabled=true;renderHw();
+  const failed=[];
+  try{
+    for(const [i,item] of queue.entries()){
+      const {id,prior,text,files}=item;
+      const label='正在提交第 '+(i+1)+' / '+queue.length+' 份';
+      $('hwAction').textContent=label;
+      if(!batches.has(id))batches.set(id,Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12));
+      const batch=batches.get(id);
+      try{
+        for(const [j,x] of files.entries()){
+          if(x.token)continue;
+          $('hwAction').textContent=label+' · 附件 '+(j+1)+'/'+files.length;
+          const q=new URLSearchParams({name:me.name,tail:me.tail,task:id,filename:x.file.name,batch,staged:'1'});
+          const r=await fetch(API+'/api/upload?'+q,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:x.file});
+          const result=await r.json().catch(()=>null);
+          if(!r.ok||!result?.token)throw Error(result?.error||'附件上传中断');
+          x.token=result.token;
+        }
+        await YS.json(API+'/api/homework',{name:me.name,tail:me.tail,task:id,text,batch,tokens:files.map(x=>x.token),revision:prior,taskRevision});
+        pending=pending.filter(x=>x.task!==id);
+        saveNote(id,'');batches.delete(id);
+      }catch(error){
+        if(error.status===410)files.forEach(f=>delete f.token);
+        failed.push(error.message);
+      }
+    }
+  }finally{
+    uploading=false;$('switchMe').disabled=false;
+    $('hwAction').textContent=failed.length?'重试提交':'确认提交';
+    await refresh();renderHw();
   }
-  var done=pending.length-failed.length;
-  pending=failed;
-  uploading=false;
-  $('switchMe').disabled=false;
-  $('hwAction').textContent='确认提交';
-  renderHw();
-  await refresh();
-  if(failed.length)showHwToast('已提交 '+done+' 个，另有 '+failed.length+' 个未成功。请检查后重试。',true);
-  else showHwToast('已提交 '+done+' 个文件');
+  const count=queue.length-failed.length;
+  if(failed.length)showHwToast('已提交 '+count+' 份，另有 '+failed.length+' 份未成功。'+(failed[0]==='Failed to fetch'?'请检查网络后重试。':failed[0]),true);
+  else{showHwToast('已提交 '+count+' 份作业');YS.cascade($('hwList').querySelectorAll('.work-receipt'));}
 }
 function renderWs(){
   var _wsLimit=Math.max(1,Math.min(6,Number(stateData&&stateData.hwCount)||6));
@@ -298,19 +385,20 @@ function render(){
   var showQuiz=!!(qz.active||qz.submitted);
   $('quizCard').classList.toggle('hidden',!showQuiz);
   if(!qz.active||qz.submitted)$('quizProgress').hidden=true;
-  if(showQuiz&&!qz.active&&qz.submitted){
-    $('quizList').ysData='';
-    // 考试已结束：只展示最终得分
-    $('quizMeta').textContent='考试已结束';
-    $('quizList').innerHTML='<div style="text-align:center;padding:18px 0">'
-      +'<div style="font-size:12px;color:var(--muted);letter-spacing:.08em;margin-bottom:8px">在线考试得分</div>'
-      +'<div style="font-size:40px;font-weight:700;color:var(--amber-l);line-height:1.1">'+(qz.myScore!=null?qz.myScore:0)
-      +'<span style="font-size:18px;color:var(--muted);font-weight:400"> / '+qz.total+'</span></div>'
-      +'</div>';
+  if(showQuiz&&qz.submitted){
+    $('quizMeta').textContent=qz.active?'已提交':'考试已结束';
     $('quizSubmit').style.display='none';
-    $('quizMsg').textContent='以上是你的最终得分，记录已保存在课程系统里。';
-  } else if(qz.active){
-    $('quizMeta').textContent=qz.submitted?('已提交 · 得分 '+qz.myScore+' / '+qz.total):('共 '+qz.questions.length+' 题 · 满分 '+qz.total);
+    if(updated($('quizList'),[qz.id,qz.pending,qz.active,qz.myScore,qz.feedback])){
+      const mark=qz.pending?'待阅卷':`${qz.myScore}<small> / ${qz.total}</small>`;
+      const feedback=qz.feedback?.length?`<details class="exam-feedback"><summary>逐题查看 · ${qz.feedback.length} 道</summary>
+        ${qz.feedback.map(x=>`<section><div class="work-name"><b>${x.no}. ${escHtml(x.question)}</b><strong>${x.score} / ${x.max}</strong></div>
+          <p>你的作答　${escHtml(x.answer||'未作答')}</p>${x.feedback?`<p>讲师反馈　${escHtml(x.feedback)}</p>`:''}</section>`).join('')}</details>`:'';
+      $('quizList').innerHTML=`<div class="exam-receipt"><span>${qz.pending?'简答题待讲师确认':'本次考试得分'}</span><b>${mark}</b></div>${feedback}`;
+      YS.reveal($('quizList'));
+    }
+    $('quizMsg').textContent=qz.pending?'答卷已提交，讲师完成复核后会显示成绩。':qz.active?'答卷已提交，收卷后可查看分项得分。':'答卷已提交，成绩已保存。';
+  }else if(qz.active){
+    $('quizMeta').textContent='共 '+qz.questions.length+' 题 · 满分 '+qz.total;
     loadDraft(qz);
     if(updated($('quizList'),[qz.questions,qz.submitted,QUIZPICK_KEY])){
       var qh='';
@@ -327,9 +415,9 @@ function render(){
           qh+='<label class="q-opt"><input type="radio" name="r-'+escH(q.id)+'" value="对" '+(pk==='对'?'checked ':'')+(qz.submitted?'disabled':'')+' /><span>对</span></label>'
             +'<label class="q-opt"><input type="radio" name="r-'+escH(q.id)+'" value="错" '+(pk==='错'?'checked ':'')+(qz.submitted?'disabled':'')+' /><span>错</span></label>';
         }else if(q.type==='blank'){
-          qh+='<input type="text" data-blank="'+escH(q.id)+'" value="'+escH(pk)+'" '+(qz.submitted?'disabled':'')+' placeholder="填写答案" />';
+          qh+='<input type="text" data-blank="'+escH(q.id)+'" value="'+escH(pk)+'" '+(qz.submitted?'disabled':'')+' maxlength="5000" aria-label="第 '+(i+1)+' 题答案" placeholder="填写答案" />';
         }else{
-          qh+='<textarea data-short="'+escH(q.id)+'" '+(qz.submitted?'disabled':'')+' placeholder="用自己的话回答，尽量覆盖参考答案的要点">'+escH(pk)+'</textarea>';
+          qh+='<textarea data-short="'+escH(q.id)+'" '+(qz.submitted?'disabled':'')+' maxlength="5000" aria-label="第 '+(i+1)+' 题答案" placeholder="写出结论、依据和过程">'+escH(pk)+'</textarea>';
         }
         qh+='</div>';
       });
@@ -337,7 +425,7 @@ function render(){
       updateProgress();
     }
     $('quizSubmit').style.display=qz.submitted?'none':'block';
-    $('quizMsg').textContent=qz.submitted?'答卷已提交，等待讲师汇总。':'提交后不可修改；客观题自动判分，简答题按与参考答案的匹配度评分。';
+    $('quizMsg').textContent='提交后不可修改。客观题自动判分，已作答的简答题由讲师复核。';
   }
   var bz=stateData.buzz||{};
   $('buzzCard').classList.toggle('hidden',!bz.enabled);
