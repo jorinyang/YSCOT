@@ -151,8 +151,9 @@
       const province=room.province||cities.find(x=>x.cities.includes(room.city))?.name||'';
       setOptions($('rp'),cities.map(x=>x.name),province,'选择省份');
       fillCities(room.city);
-      $('roomInfo').disabled=code==='ROOM0';
+      $('roomInfo').disabled=code==='ROOM0'||room.hasMetadata===false;
       if(code==='ROOM0')$('rmsg').textContent='默认场次的信息不可修改';
+      else if(room.hasMetadata===false)$('rmsg').textContent='此场次缺少基本信息，请先核对原记录。';
       else if(!cities.length)$('rmsg').textContent='未能加载城市列表，已保留已有地点';
       for(const key of Object.keys(kinds))$(key+'File').disabled=false;
     }catch(error){

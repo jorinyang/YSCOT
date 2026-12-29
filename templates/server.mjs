@@ -125,6 +125,19 @@ function makeZip(entries){
 }
 function zipSafe(s){return String(s==null?'':s).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/^\.+/,'').slice(0,100)||'file';}
 function csvCell(s){const v=String(s==null?'':s);return /[",\n\r]/.test(v)?('"'+v.replace(/"/g,'""')+'"'):v;}
+// A correction to a student's display name must not relocate files shared with legacy rooms.
+// Old records continue to use their original directory until a correction is saved.
+function submissionDir(sub,key){
+  const owner=String(sub?.storageKey||sub?.studentKey||key||'');
+  const safe=owner.replace(/[^a-zA-Z0-9_.\-\u4e00-\u9fa5]/g,'_');
+  return path.join(DATA_DIR,'uploads',safe);
+}
+function gradingFiles(sub,key){
+  return (sub.files||[]).map(f=>{
+    const target=path.join(submissionDir(sub,key),String(f.path||''));
+    return {...f,available:!!f.path&&fs.statSync(target,{throwIfNoEntry:false})?.isFile()===true};
+  });
+}
 function buildHomeworkZip(room, task, student){
   const entries=[],rows=[['姓名','尾号','任务','文件','字节','提交时间']]; let skipped=0;
   const filterStudent=String(student||'').trim();
@@ -132,9 +145,9 @@ function buildHomeworkZip(room, task, student){
     const p=k.split('||'); const sk=p[0], tk=p[1]; if(task && tk!==task) return;
     if(filterStudent && sk!==filterStudent) return;
     const sub=state.submissions[k]||{}; const st=state.students[sk]||{}; const nm=st.name||sk.split('|')[0]||'学员'; const tail=st.tail||'';
-    const safeK=sk.replace(/[^a-zA-Z0-9_.\-\u4e00-\u9fa5]/g,'_');
+    const folderPath=submissionDir(sub,sk);
     (sub.files||[]).forEach(function(f,i){
-      const fp=path.join(DATA_DIR,'uploads',safeK,String(f.path||'')); let data=null;
+      const fp=path.join(folderPath,String(f.path||'')); let data=null;
       try{ data=fs.readFileSync(fp); }catch(e){ skipped++; return; }
       const folder=zipSafe(nm+'-'+tail)+'/'+zipSafe(tk);
       let fn=zipSafe(f.name||('file-'+i)); let name=folder+'/'+fn; let n=1;
@@ -152,7 +165,7 @@ function listRooms(teacher){
     let meta={}; try{ meta=JSON.parse(fs.readFileSync(roomMetaFile(code),'utf8')); }catch(e){}
     const st=loadRoom(code);
     const _t=teacher||{}; if(_t.role!=='admin'){ if(code===DEFAULT_ROOM||!meta.owner||meta.owner!==_t.id) return; }
-    out.push({code,title:meta.title||('课堂 '+code),city:meta.city||'',date:meta.date||'',owner:meta.owner||'',province:meta.province||'',project:meta.project||'',files:(meta.files||[]).map(function(f){return Object.assign({},f,{url:'/api/room/file?name='+encodeURIComponent(f.stored)+'&room='+encodeURIComponent(code)})}),frameworkUrl:meta.frameworkUrl||'',createdAt:meta.createdAt||'',students:Object.keys(st.students||{}).length,active:!!(st.poll&&st.poll.active)||!!(st.quiz&&st.quiz.paper&&st.quiz.paper.active)});
+    out.push({code,hasMetadata:fs.existsSync(roomMetaFile(code)),title:meta.title||('课堂 '+code),city:meta.city||'',date:meta.date||'',owner:meta.owner||'',province:meta.province||'',project:meta.project||'',files:(meta.files||[]).map(function(f){return Object.assign({},f,{url:'/api/room/file?name='+encodeURIComponent(f.stored)+'&room='+encodeURIComponent(code)})}),frameworkUrl:meta.frameworkUrl||'',createdAt:meta.createdAt||'',students:Object.keys(st.students||{}).length,active:!!(st.poll&&st.poll.active)||!!(st.quiz&&st.quiz.paper&&st.quiz.paper.active)});
   };
   one(DEFAULT_ROOM);
   if(fs.existsSync(ROOMS_DIR)) fs.readdirSync(ROOMS_DIR).forEach(function(d){ if(validRoom(d)&&d!==DEFAULT_ROOM) one(d); });
@@ -242,7 +255,7 @@ function archiveQuiz(reason){
 function archiveSubmission(key,sub,reason){
   if(!sub) return null;
   const h=ensureHistory(); const p=String(key).split('||'); const sk=p[0],tk=p[1]||''; const st=state.students[sk]||{};
-  const item={id:historyId('sub'),at:new Date().toISOString(),archivedAt:new Date().toISOString(),reason:reason||'replaced',key:key,studentKey:sk,task:tk,name:st.name||sk.split('|')[0]||'',tail:st.tail||'',text:sub.text||'',files:(sub.files||[]).map(function(f){return Object.assign({},f)}),score:sub.score||null,manual:(sub.manual||[]).slice(),batch:sub.batch||'',submittedAt:sub.at||''};
+  const item={id:historyId('sub'),at:new Date().toISOString(),archivedAt:new Date().toISOString(),reason:reason||'replaced',key:key,studentKey:sk,storageKey:sub.storageKey||sk,task:tk,name:st.name||sk.split('|')[0]||'',tail:st.tail||'',text:sub.text||'',files:(sub.files||[]).map(function(f){return Object.assign({},f)}),score:sub.score||null,manual:(sub.manual||[]).slice(),batch:sub.batch||'',submittedAt:sub.at||''};
   h.submissions.push(item); return item;
 }
 function historyView(){
@@ -398,7 +411,7 @@ function controllerView(){
     votePresets:v.presets,cards:(state.cards||[]).map(c=>({id:c.id,type:c.type,theme:c.theme,content:c.content}))
   };
 }
-function adminView(){
+function adminView(fileStatus=false){
   const counts=groupCounts();
   const qz=state.quiz||{bank:{},config:{},paper:null,answers:{}};
   const qbank={choice:(qz.bank.choice||[]).length,judge:(qz.bank.judge||[]).length,blank:(qz.bank.blank||[]).length,short:(qz.bank.short||[]).length};
@@ -406,7 +419,7 @@ function adminView(){
   const quizInfo={bank:qbank,config:qz.config||{},paper:qz.paper?{active:!!qz.paper.active,at:qz.paper.at,count:qz.paper.questions.length,points:qz.paper.questions.reduce(function(a,b){return a+(b.score||0)},0)}:null,answered:qans.length,avg:qans.length?Math.round(qans.reduce(function(a,b){return a+(b.score||0)},0)/qans.length*10)/10:0,groups:quizGroupStats()};
   const results={};
   if(state.poll.options&&state.poll.options.length){ state.poll.options.forEach((o,i)=>{results[i]=0}); Object.values(state.poll.votes||{}).forEach(v=>{ if(results[v]!==undefined) results[v]++ }); }
-  const subs=Object.keys(state.submissions).map(k=>{ const p=k.split('||'); const st=state.students[p[0]]||{}; const sub=state.submissions[k]; return {key:k,studentKey:p[0],name:st.name||p[0],tail:st.tail||'',task:p[1],text:sub.text||'',fileName:sub.fileName||'',q1:sub.q1||'',q2:sub.q2||'',q3:sub.q3||'',files:sub.files||[],at:sub.at,manual:sub.manual||[],score:sub.score||null}; });
+  const subs=Object.keys(state.submissions).map(k=>{ const p=k.split('||'); const st=state.students[p[0]]||{}; const sub=state.submissions[k]; return {key:k,studentKey:p[0],name:st.name||p[0],tail:st.tail||'',task:p[1],text:sub.text||'',fileName:sub.fileName||'',q1:sub.q1||'',q2:sub.q2||'',q3:sub.q3||'',files:fileStatus?gradingFiles(sub,p[0]):sub.files||[],at:sub.at,manual:sub.manual||[],score:sub.score||null}; });
   const _mc=modelCfg();
   return {ok:true,courseFiles:courseFiles(),timer:state.timer||null,workshopOpen:!!(state.config&&state.config.workshopOpen),quiz:quizInfo,model:{baseUrl:_mc.base,model:_mc.model,hasKey:!!_mc.key},config:state.config||{},groupsEnabled:groupsOn(),reviewEnabled:reviewOn(),hwCount:hwCountOn(),votePresets:state.votePresets||[],cards:state.cards||[],materials:state.materials||[],rubrics:state.rubrics||{},activeCard:(state.config&&state.config.activeCard)||'',activeCardData:(function(){var c=(state.cards||[]).filter(function(x){return x.id===(state.config&&state.config.activeCard)})[0];return c?{theme:c.theme,type:c.type,content:c.content,attrs:c.attrs}:null;})(),tasks:state.tasks||[],hwOpen:!!(state.config&&state.config.hwOpen),buzz:state.buzz||{enabled:false,running:false,winner:''},students:Object.keys(state.students).map(function(k){const st=Object.assign({key:k},state.students[k]);st.hwScore=Object.keys(state.submissions||{}).filter(function(sk){return sk.indexOf(k+'||')===0}).reduce(function(a,sk){return a+(((state.submissions[sk]||{}).score||{}).total||0)},0);const _qa=((state.quiz&&state.quiz.answers&&state.quiz.answers[k])||null);st.quizAnswered=!!_qa;st.quizAt=_qa?(_qa.at||''):'';st.quizScore=_qa?(_qa.score||0):0;st.quizTotal=_qa?(_qa.total||0):0;st.individualScore=Math.round((st.hwScore+st.quizScore)*10)/10;return st}),groups:Object.keys(state.groups).map(g=>({id:g,name:state.groups[g].name,perf:state.groups[g].perf||0,count:counts[g]})),counts,roll:state.roll||{active:false},poll:{active:state.poll.active,question:state.poll.question,options:state.poll.options,votes:state.poll.votes,results,startedAt:state.poll.startedAt},submissions:subs,updatedAt:state.updatedAt};
 }
@@ -1592,7 +1605,8 @@ const server=http.createServer(async (req,res)=>{
     const student=String(u.searchParams.get('student')||'').trim();
     try{
       const pack=buildHomeworkZip(ctxRoom(),task,student);
-      if(!pack.count) return send(res,404,'没有可下载的作业文件','text/plain; charset=utf-8');
+      if(!pack.count) return send(res,404,pack.skipped?'附件未找到，提交记录仍在，请联系管理员核对':'没有可下载的作业文件','text/plain; charset=utf-8');
+      res.setHeader('X-YSCOT-Skipped',String(pack.skipped));
       const filename='YSCOT-Homework-'+String(ctxRoom())+(task?('-'+task):'')+'.zip';
       res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(filename));
       return send(res,200,pack.buf,'application/zip');
@@ -1604,7 +1618,7 @@ const server=http.createServer(async (req,res)=>{
       const m=modelCfg();
       return send(res,200,{ok:true,model:{baseUrl:m.base,model:m.model,hasKey:!!m.key}});
     }
-    return send(res,200,view==='remote'?controllerView():adminView());
+    return send(res,200,view==='remote'?controllerView():adminView(view==='grading'));
   }
         if(p==='/api/report'){
           const students=Object.keys(state.students).map(k=>Object.assign({key:k},state.students[k]));
@@ -1635,14 +1649,14 @@ const server=http.createServer(async (req,res)=>{
         if(p==='/api/admin/history' && req.method==='GET'){ const h=historyView(); return send(res,200,Object.assign({ok:true},h)); }
         if(p==='/api/report.csv'){
           const lines=['姓名,尾号,小组,投票,抢答,作业数'];
-          Object.keys(state.students).forEach(function(k){const st=state.students[k];const subs=Object.keys(state.submissions).filter(x=>x.indexOf(k+'||')===0).length;lines.push([st.name,st.tail,st.group||'',st.votes||0,st.buzzes||0,subs].join(','))});
+          Object.keys(state.students).forEach(function(k){const st=state.students[k];const subs=Object.keys(state.submissions).filter(x=>x.indexOf(k+'||')===0).length;lines.push([st.name,st.tail,st.group||'',st.votes||0,st.buzzes||0,subs].map(csvCell).join(','))});
           return send(res,200,lines.join('\n'),'text/csv; charset=utf-8');
         }
       if(p==='/api/file' && req.method==='GET'){
         const k=u.searchParams.get('key')||'',task=u.searchParams.get('task')||'',idx=Number(u.searchParams.get('i')||0),rid=u.searchParams.get('record')||'';
-        let sub=state.submissions[k+'||'+task]; if(rid){ ensureHistory(); const h=(state.history.submissions||[]).filter(function(x){return x.id===rid})[0]; if(h) sub=h; }
+        let sub=state.submissions[k+'||'+task]; if(rid){ ensureHistory(); const h=(state.history.submissions||[]).filter(function(x){return x.id===rid})[0]; sub=h; }
         if(!sub||!sub.files||!sub.files[idx]) return send(res,404,'not found','text/plain');
-        const safeK2=String(k||sub.studentKey||'').replace(/[^a-zA-Z0-9_.\-\u4e00-\u9fa5]/g,'_'); const fp=path.join(DATA_DIR,'uploads',safeK2,sub.files[idx].path);
+        const fp=path.join(submissionDir(sub,k),sub.files[idx].path);
         const fn=String(sub.files[idx].name||'file.bin'); const ext=(fn.split('.').pop()||'').toLowerCase();
         const ct=ext==='pdf'?'application/pdf':ext==='md'?'text/markdown; charset=utf-8':ext==='json'?'application/json; charset=utf-8':ext==='txt'?'text/plain; charset=utf-8':ext==='html'||ext==='htm'?'text/html; charset=utf-8':'application/octet-stream';
         return sendFileStream(req,res,fp,fn,ct,true);
@@ -1702,10 +1716,11 @@ const server=http.createServer(async (req,res)=>{
           for await (const ch of req){size+=ch.length;if(size>25*1024*1024){return send(res,413,{ok:false,error:'file too large (25MB)'})}chunks.push(ch)}
           const buf=Buffer.concat(chunks);
           const safe=String(fn).replace(/[^\w.\-\u4e00-\u9fa5]/g,'_').slice(0,80);
-          const safeK=k.replace(/[^a-zA-Z0-9_.\-\u4e00-\u9fa5]/g,'_');const dir=path.join(DATA_DIR,'uploads',safeK);fs.mkdirSync(dir,{recursive:true});
-          const fname=task+'-'+Date.now()+'-'+safe;fs.writeFileSync(path.join(dir,fname),buf);
           const key=k+'||'+task;
           let sub=state.submissions[key];
+          const dir=submissionDir(sub&&(!batch||sub.batch===batch)?sub:null,k);
+          fs.mkdirSync(dir,{recursive:true});
+          const fname=task+'-'+Date.now()+'-'+safe;fs.writeFileSync(path.join(dir,fname),buf);
           /* 一次「确认提交」是一个 batch：同批多文件追加；再次提交整批覆盖，旧记录归档。 */
           if(sub&&batch&&sub.batch!==batch) archiveSubmission(key,sub,'resubmit');
           if(!sub||(batch&&sub.batch!==batch)) sub={text:'',q1:'',q2:'',q3:'',at:new Date().toLocaleString('zh-CN'),manual:[],score:null,files:[],batch:batch||''};
@@ -1720,9 +1735,9 @@ const server=http.createServer(async (req,res)=>{
           return send(res,200,{ok:true,files:sub.files,batch:sub.batch});
         }
         if(p==='/api/file'){const k=u.searchParams.get('key')||'',task=u.searchParams.get('task')||'',idx=Number(u.searchParams.get('i')||0),rid=u.searchParams.get('record')||'';
-          let sub=state.submissions[k+'||'+task]; if(rid){ ensureHistory(); const h=(state.history.submissions||[]).filter(function(x){return x.id===rid})[0]; if(h) sub=h; }
+          let sub=state.submissions[k+'||'+task]; if(rid){ ensureHistory(); const h=(state.history.submissions||[]).filter(function(x){return x.id===rid})[0]; sub=h; }
           if(!sub||!sub.files||!sub.files[idx])return send(res,404,'not found','text/plain');
-          const safeK2=String(k||sub.studentKey||'').replace(/[^a-zA-Z0-9_.\-\u4e00-\u9fa5]/g,'_');const fp=path.join(DATA_DIR,'uploads',safeK2,sub.files[idx].path);
+          const fp=path.join(submissionDir(sub,k),sub.files[idx].path);
           return fs.readFile(fp,(e,b)=>e?send(res,404,'not found','text/plain'):send(res,200,b,'application/octet-stream'));
         }
         if(p==='/api/admin/quizbank'){
@@ -1783,8 +1798,8 @@ const server=http.createServer(async (req,res)=>{
             save(); return send(res,200,{ok:true,count:qs.length,mode:cfg.mode});
           }
           if(b.action==='close'){ if(state.quiz.paper) state.quiz.paper.active=false; save(); return send(res,200,{ok:true}); }
-          if(b.action==='clear'){ archiveQuiz('cleared'); state.quiz.paper=null; state.quiz.answers={}; save(); return send(res,200,{ok:true}); }
-          if(b.action==='resetbank'){ archiveQuiz('resetbank'); state.quiz.bank={choice:[],judge:[],blank:[],short:[]}; state.quiz.paper=null; state.quiz.answers={}; save(); return send(res,200,{ok:true}); }
+          if(b.action==='clear'){ archiveQuiz('cleared'); state.quiz.paper=null; state.quiz.answers={}; state.quiz.papers={}; save(); return send(res,200,{ok:true}); }
+          if(b.action==='resetbank'){ archiveQuiz('resetbank'); state.quiz.bank={choice:[],judge:[],blank:[],short:[]}; state.quiz.paper=null; state.quiz.answers={}; state.quiz.papers={}; save(); return send(res,200,{ok:true}); }
           return send(res,400,{ok:false,error:'bad action'});
         }
         if(p==='/api/admin/groupcfg'){ state.config=state.config||{};
@@ -1815,25 +1830,48 @@ const server=http.createServer(async (req,res)=>{
           const act=b.action;
           if(act==='clear'){
             archivePoll('cleared'); archiveQuiz('cleared'); Object.keys(state.submissions||{}).forEach(function(k){archiveSubmission(k,state.submissions[k],'student_clear')});
-            state.students={};state.submissions={};state.poll.votes={};state.buzz={enabled:false,running:false,winner:'',winnerKey:'',round:0,at:'',counts:{}};state.roll={active:false,key:'',name:'',round:0,at:0};
+            state.students={};state.submissions={};state.poll.votes={};state.poll.active=false;
+            if(state.quiz){state.quiz.paper=null;state.quiz.answers={};state.quiz.papers={};}
+            state.buzz={enabled:false,running:false,winner:'',winnerKey:'',round:0,at:'',counts:{}};state.roll={active:false,key:'',name:'',round:0,at:0};
             state.updatedAt=new Date().toISOString();save();return send(res,200,{ok:true});
           }
           const oldKey=b.key, st=state.students[oldKey];
           if(!st) return send(res,404,{ok:false,error:'student not found'});
+          const related=[state.poll?.votes,state.quiz?.answers,state.quiz?.papers,state.buzz?.counts].filter(Boolean);
           if(act==='delete'){
-            Object.keys(state.submissions).forEach(k=>{ if(k.indexOf(oldKey+'||')===0) delete state.submissions[k] });
-            if(state.poll.votes) delete state.poll.votes[oldKey];
+            for(const k of Object.keys(state.submissions)){
+              if(!k.startsWith(oldKey+'||')) continue;
+              archiveSubmission(k,state.submissions[k],'student_delete');
+              delete state.submissions[k];
+            }
+            related.forEach(map=>{delete map[oldKey]});
+            if(state.buzz?.winnerKey===oldKey){state.buzz.winnerKey='';state.buzz.winner=''}
+            if(state.roll?.key===oldKey){state.roll.active=false;state.roll.key='';state.roll.name=''}
             delete state.students[oldKey]; save(); return send(res,200,{ok:true});
           }
           if(act==='update'){
             const nn=(b.name||st.name).trim(), nt=(b.tail||st.tail).trim(), ng=(b.group!==undefined?b.group:st.group);
             const nk=keyOf(nn,nt);
-            delete state.students[oldKey];
-            state.students[nk]=Object.assign({},st,{name:nn,tail:nt,group:ng});
             if(nk!==oldKey){
-              Object.keys(state.submissions).forEach(k=>{ if(k.indexOf(oldKey+'||')===0){ state.submissions[nk+k.slice(oldKey.length)]=state.submissions[k]; delete state.submissions[k]; } });
-              if(state.poll.votes&&state.poll.votes[oldKey]!==undefined){ state.poll.votes[nk]=state.poll.votes[oldKey]; delete state.poll.votes[oldKey]; }
+              if(!nn||nn.includes('|')||!/^\d{4}$/.test(nt)) return send(res,400,{ok:false,error:'请检查学员姓名和四位尾号'});
+              const taken=state.students[nk]||related.some(map=>Object.hasOwn(map,nk))||
+                Object.keys(state.submissions).some(k=>k.startsWith(nk+'||'));
+              if(taken) return send(res,409,{ok:false,error:'该姓名和尾号已有课堂记录，不能覆盖。请核对后再保存。'});
+              for(const k of Object.keys(state.submissions)){
+                if(!k.startsWith(oldKey+'||'))continue;
+                const sub=state.submissions[k];
+                if(sub.files?.length&&!sub.storageKey)sub.storageKey=oldKey;
+                state.submissions[nk+k.slice(oldKey.length)]=sub;
+                delete state.submissions[k];
+              }
+              for(const map of related){
+                if(Object.hasOwn(map,oldKey)){map[nk]=map[oldKey];delete map[oldKey]}
+              }
+              if(state.buzz?.winnerKey===oldKey){state.buzz.winnerKey=nk;state.buzz.winner=nn}
+              if(state.roll?.key===oldKey){state.roll.key=nk;state.roll.name=nn}
+              delete state.students[oldKey];
             }
+            state.students[nk]=Object.assign({},st,{name:nn,tail:nt,group:ng});
             save(); return send(res,200,{ok:true,key:nk});
           }
           return send(res,400,{ok:false,error:'bad action'});
@@ -1969,8 +2007,9 @@ const server=http.createServer(async (req,res)=>{
         if(p==='/api/admin/hw'){ state.config=state.config||{hwOpen:false}; state.config.hwOpen=!!b.open; state.updatedAt=new Date().toISOString(); save(); return send(res,200,{ok:true,hwOpen:state.config.hwOpen}); }
         if(p==='/api/admin/delsub'){
           var sub=state.submissions[b.key];
-          if(sub&&(sub.files||[]).length){ var safeK=String(b.key.split('||')[0]).replace(/[^a-zA-Z0-9_.\-\u4e00-\u9fa5]/g,'_');
-            (sub.files||[]).forEach(function(f){ try{ fs.unlinkSync(path.join(DATA_DIR,'uploads',safeK,f.path)) }catch(e){} }); }
+          if(sub&&(sub.files||[]).length){
+            const dir=submissionDir(sub,b.key.split('||')[0]);
+            (sub.files||[]).forEach(function(f){ try{ fs.unlinkSync(path.join(dir,f.path)) }catch(e){} }); }
           delete state.submissions[b.key]; state.updatedAt=new Date().toISOString(); save(); return send(res,200,{ok:true});
         }
         if(p==='/api/admin/poll'){

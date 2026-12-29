@@ -46,7 +46,7 @@
         <select id="gradeFilter" aria-label="按作业完成情况筛选"><option value="all">全部学员</option><option value="done">全部提交</option><option value="some">部分提交</option><option value="none">尚未提交</option></select>
       </div>
     </div>
-    <div class="grade-help"><span id="gradeCount" role="status"></span><span>点击学员行可查看详情</span></div>
+    <div class="grade-help"><span id="gradeCount" role="status"></span><span>总分只统计已保存的评分，点击学员行可查看详情</span></div>
     <div class="table-scroll"><table id="tbl" aria-label="学员作业完成情况"></table></div>
     <div class="ys-empty" id="gradeEmpty" hidden>没有匹配的学员</div>
   </section>
@@ -56,9 +56,10 @@
   </dialog>
   <section class="card">
     <h2>全部提交 <span id="subCount"></span></h2>
+    <p class="grade-warning" id="attachmentNote" role="status" hidden></p>
     <div class="table-scroll"><table id="subs"></table></div>
   </section>
-  <details class="danger-zone">
+  <details class="danger-zone" id="room-reset">
     <summary>整场重置</summary>
     <p>将重置本场学员、分组、投票、答题、作业提交与评分，并恢复课堂默认设置。保留历史记录和模型配置。</p>
     <button class="btn danger" id="resetAll">重置整个场次</button>
@@ -96,7 +97,18 @@ var TASKS=[
   manual:[],crit:[['差异召回（10处）',10,'每处1分；漏报扣分'],['定位准确（方名+项目名）',3,'写清在哪一方的哪一行'],['金额核对',3,'差异金额与教师版一致'],['处理建议合理',4,'可执行、责任到方']]}
 ];
 var st=null, curKey='', hwOpen=false, reviewOpen=true, setupTasks=[], taskDirty=false;
-$('downloadAll').onclick=function(){location.href=API+roomPath('/api/admin/homework/zip')};
+$('downloadAll').onclick=function(){
+  if(!st){YS.notice('正在读取提交记录，请稍后再试');return}
+  var sizes=attachmentCounts(st.submissions);
+  if(!sizes.ready){YS.notice(sizes.missing?'附件未找到，提交记录仍保留':'还没有可下载的附件',true);return}
+  if(sizes.missing&&!confirm('有 '+sizes.missing+' 个附件未找到，继续下载其余 '+sizes.ready+' 个文件？'))return;
+  location.href=API+roomPath('/api/admin/homework/zip');
+};
+function attachmentCounts(rows){
+  var counts={ready:0,missing:0};
+  (rows||[]).forEach(row=>(row.files||[]).forEach(file=>{counts[file.available===false?'missing':'ready']++}));
+  return counts;
+}
 var ALL_TASKS=TASKS.slice(); var HWCOUNT=6;
 function buildTasks(d){
   d=d||{}; var src=(d.tasks||[]).filter(Boolean), rb=d.rubrics||{};
@@ -110,18 +122,23 @@ function buildTasks(d){
       var crit=texts.map(function(x,j){return [x,(j===texts.length-1?Math.max(1,pts-per*(texts.length-1)):per),'']});
       return {id:String(t.id||('HW'+(i+1))),name:String(t.title||('作业 '+(i+1))),pts:pts,product:pts,breakdown:0,auto:[],manual:crit.map(function(c){return {t:c[0],pts:c[1]}}),crit:crit,scenario:t.scenario||'',requirements:req,deliverable:t.deliverable||'',acceptance:t.acceptance||''};
     });
-    var known={}; out.forEach(function(t){known[t.id]=true});
-    (d.submissions||[]).forEach(function(s){ if(s.task&&!known[s.task]){ known[s.task]=true; out.push({id:s.task,name:'历史作业 '+s.task,pts:20,product:20,breakdown:0,auto:[],manual:[],crit:[['历史提交',20,'']]}); } });
   }else{
     out=ALL_TASKS.slice(0,Math.max(1,Math.min(6,Number(d.hwCount)||6)));
   }
+  var known=new Set(out.map(t=>t.id));
+  (d.submissions||[]).forEach(function(s){
+    if(!s.task||known.has(s.task))return;
+    known.add(s.task);
+    var old=ALL_TASKS.find(t=>t.id===s.task);
+    out.push({id:s.task,name:'历史作业 '+(old?.name||s.task),historical:true,pts:old?.pts||20,product:old?.product||20,breakdown:0,auto:[],manual:[],crit:[['历史提交',old?.pts||20,'']]});
+  });
   out.forEach(function(t){ if(rb[t.id]&&rb[t.id].length){ t.crit=rb[t.id].map(function(x){return [x.t,x.pts,x.desc||'']}); t.manual=t.crit.map(function(c){return {t:c[0],pts:Number(c[1])||0}}); } });
   return out;
 }
 
 function $(id){return document.getElementById(id)}
 function escH(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
-function taskNorm(t){ return {title:String(t.title||'').trim(),requirements:(t.requirements||[]).map(function(x){return String(x).trim()}).filter(Boolean),deliverable:String(t.deliverable||''),acceptance:String(t.acceptance||'')}; }
+function taskNorm(t){ return {id:t.id,scenario:String(t.scenario||''),title:String(t.title||'').trim(),requirements:(t.requirements||[]).map(function(x){return String(x).trim()}).filter(Boolean),deliverable:String(t.deliverable||''),acceptance:String(t.acceptance||'')}; }
 function setupFromState(tasks){ setupTasks=(tasks||[]).map(taskNorm); }
 function renderTaskEdit(){
   var box=$('taskEdit'); if(!box)return;
@@ -129,6 +146,7 @@ function renderTaskEdit(){
   box.innerHTML=setupTasks.map(function(t,i){
     return '<div class="task-card" data-ti="'+i+'"><div class="th"><span class="no">'+(i+1)+'</span><b>'+escH(t.title||'（未填题目）')+'</b><button class="btn sm danger" data-tdel="'+i+'" style="margin-left:auto">删除</button></div>'+
       '<label>题目</label><input data-tf="title" value="'+escH(t.title)+'" placeholder="学员看到的作业题目" />'+
+      '<label>任务场景（可选）</label><textarea data-tf="scenario">'+escH(t.scenario||'')+'</textarea>'+
       '<label>评价维度（每行一条）</label><textarea data-tf="requirements" placeholder="例：需求事实\n关键约束\n可执行性">'+escH((t.requirements||[]).join('\n'))+'</textarea>'+
       '<label>提交要求（可选）</label><textarea data-tf="deliverable" placeholder="学员看到的说明">'+escH(t.deliverable)+'</textarea>'+
       '<label>验收标准（可选）</label><input data-tf="acceptance" value="'+escH(t.acceptance)+'" placeholder="用于评分参考" />'+
@@ -179,8 +197,13 @@ function autoScore(t,text){
 }
 function breakScore(t,s){var n=0;['q1','q2','q3'].forEach(function(q){if((s[q]||'').trim().length>0)n++});return {score:n*2,n:n}}
 function manualScore(t,s){var m=0;(t.manual||[]).forEach(function(c,i){if((s.manual||[]).indexOf(c.t)>=0)m+=c.pts});return fmt(m)}
+function savedScore(s){
+  var value=s?.score?.total;
+  return value!=null&&Number.isFinite(Number(value))?Number(value):null;
+}
 function totalOf(t,s){
-  if(s.score&&s.score.override!=null) return {auto:s.score.auto||0,manual:s.score.manual||0,break:s.score.break||0,total:s.score.override,override:s.score.override,breakN:0};
+  var official=savedScore(s);
+  if(official!=null)return {auto:s.score.auto||0,manual:s.score.manual||0,break:s.score.break||0,total:official,override:s.score.override,breakN:breakScore(t,s).n};
   var a=autoScore(t,s.text), b=breakScore(t,s), m=manualScore(t,s);
   return {auto:a,break:b.score,manual:m,total:Math.min(t.pts,fmt(a+b.score+m)),breakN:b.n};
 }
@@ -199,7 +222,7 @@ async function post(p,b){return YS.json(API+roomPath(p),b)}
 var lastBody='',lastTasks='',version=0;
 async function refresh(){
   var id=++version, next;
-  try{next=await api('/api/admin/state')}
+  try{next=await api('/api/admin/state?view=grading')}
   catch(e){if(id===version){$('svc').textContent='连接中断';$('svc').className='pill offline'}return}
   if(id!==version)return;
   st=next;
@@ -232,20 +255,24 @@ function filterMatrix(){
 $('gradeQuery').oninput=filterMatrix;
 $('gradeFilter').onchange=filterMatrix;
 function renderMatrix(){
-  var mt=document.getElementById('matrixTitle'); if(mt)mt.textContent='作业完成度 · '+TASKS.length+' 项';
+  var current=TASKS.filter(t=>!t.historical);
+  var mt=document.getElementById('matrixTitle'); if(mt)mt.textContent='作业完成度 · '+current.length+' 项';
   var students=(st.students||[]).slice().sort(function(a,b){var ga=(a.group||'Z'),gb=(b.group||'Z');return ga===gb?(a.name>b.name?1:-1):(ga>gb?1:-1)});
   var html='<thead><tr><th>姓名</th><th>组</th>'+TASKS.map(function(t){return '<th class="taskcol" title="'+escH(t.id+' '+t.name)+'">'+escH(t.id)+'<div class="taskname">'+escH(t.name)+'</div></th>'}).join('')+'<th>总分</th><th>操作</th></tr></thead><tbody>';
   students.forEach(function(sd){
-    var key=sd.name+'|'+sd.tail; var tot=0;
-    var amount=TASKS.filter(function(t){return !!subOf(key,t.id)}).length;
-    var status=!amount?'none':amount===TASKS.length?'done':'some';
+    var key=sd.name+'|'+sd.tail; var tot=0,graded=0;
+    var amount=current.filter(function(t){return !!subOf(key,t.id)}).length;
+    var status=!amount?'none':amount===current.length?'done':'some';
     html+='<tr data-person="'+escH(key)+'" data-status="'+status+'"><td>'+escH(sd.name)+' <span class="muted">'+escH(sd.tail)+'</span></td><td>'+escH(sd.group||'-')+'</td>';
     TASKS.forEach(function(t){
       var s=subOf(key,t.id);
-      var done=s?totalOf(t,s):null; tot+=done?done.total:0;
-      html+='<td>'+(s?('<span class="dot '+(done.total>=t.pts*0.6?'ok':'part')+'"></span> '+done.total):'<span class="not-sent" aria-label="未交">—</span>')+'</td>';
+      var score=savedScore(s);
+      if(score!=null){tot+=score;graded++}
+      var cell=!s?'<span class="not-sent" aria-label="未交">—</span>':score==null?
+        '<span class="grade-pending">待评</span>':'<span class="dot '+(score>=t.pts*0.6?'ok':'part')+'"></span> '+score;
+      html+='<td>'+cell+'</td>';
     });
-    html+='<td><b>'+fmt(tot)+'</b></td><td><a href="#" data-open="'+escH(key)+'">详情</a></td></tr>';
+    html+='<td><b>'+(graded?fmt(tot):'—')+'</b></td><td><a href="#" data-open="'+escH(key)+'">详情</a></td></tr>';
   });
   html+='</tbody>';
   $('tbl').innerHTML=html;
@@ -255,11 +282,14 @@ function renderMatrix(){
 function renderSubs(){
   var rows=st.submissions||[];
   $('subCount').textContent=rows.length+' 份';
+  var missing=attachmentCounts(rows).missing;
+  $('attachmentNote').hidden=!missing;
+  $('attachmentNote').textContent=missing?'有 '+missing+' 个附件未在原目录找到。提交与分数仍保留，下载包会跳过这些文件。':'';
   if(!rows.length){$('subs').innerHTML='<tbody><tr><td class="muted">还没有提交。开启作业提交后，学员上传的作品会出现在这里。</td></tr></tbody>';return}
   var html='<thead><tr><th>姓名</th><th>任务</th><th>文件</th><th>总分</th><th>操作</th></tr></thead><tbody>';
   rows.forEach(function(x){
-    var t=taskOf(x.task)||{pts:20,name:x.task}; var r=totalOf(t,x);
-    html+='<tr><td>'+escH(x.name)+'</td><td>'+escH(x.task)+' '+escH(t.name)+'</td><td>'+((x.files||[]).length)+' 个</td><td>'+r.total+' / '+t.pts+'</td>'+
+    var t=taskOf(x.task)||{pts:20,name:x.task}; var score=savedScore(x);
+    html+='<tr><td>'+escH(x.name)+'</td><td>'+escH(x.task)+' '+escH(t.name)+'</td><td>'+((x.files||[]).length)+' 个</td><td>'+(score==null?'<span class="grade-pending">待评</span>':score+' / '+t.pts)+'</td>'+
       '<td class="rowflex"><a href="#" data-open="'+escH(x.studentKey||x.key.split('||')[0])+'">查看/评分</a> <button class="btn sm danger" data-del="'+escH(x.key)+'">删</button></td></tr>';
   });
   $('subs').innerHTML=html+'</tbody>';
@@ -274,12 +304,12 @@ function openSubmission(key){
   TASKS.forEach(function(t){
     var s=subOf(key,t.id); if(!s) return;
     var r=totalOf(t,s);
-    body+='<div class="card" style="background:rgba(255,255,255,.03);margin-bottom:10px"><div class="rowflex" style="justify-content:space-between"><b>'+escH(t.id)+' '+escH(t.name)+'</b><span class="pill">'+r.total+' / '+t.pts+' 分'+(s.score&&s.score.ai?' · AI 评分':s.score&&s.score.source==='json'?' · 导入分数':r.override!=null?' · 人工定分':'')+'</span></div>';
+    body+='<div class="card" style="background:rgba(255,255,255,.03);margin-bottom:10px"><div class="rowflex" style="justify-content:space-between"><b>'+escH(t.id)+' '+escH(t.name)+'</b><span class="pill">'+(savedScore(s)==null?'待评 · 试算 '+r.total:r.total)+' / '+t.pts+' 分'+(s.score&&s.score.ai?' · AI 评分':s.score&&s.score.source==='json'?' · 导入分数':r.override!=null?' · 人工定分':'')+'</span></div>';
     if((t.requirements||[]).length) body+='<div class="dims">评价维度：'+t.requirements.map(escH).join(' / ')+'</div>';
     body+='<div class="rowflex" style="margin:6px 0"><button class="btn sm ai" data-key="'+escH(s.key)+'" data-ai="'+escH(t.id)+'" style="padding:3px 10px;font-size:12px" '+(reviewOpen?'':'disabled')+'>AI 评分</button><span class="muted small">'+(reviewOpen?'模型按评分标准打分，可再人工改':'评审已关闭，仅保留已上传作业')+'</span></div>';
     body+='<div class="small muted" style="margin:6px 0">自动 '+r.auto+' · 人工 '+r.manual+' · 拆解 '+r.break+'（三问达标 '+r.breakN+'/3）</div>';
     if((s.files||[]).length){
-      body+='<div style="margin:6px 0">产物文件：'+s.files.map(function(f,i){return '<a href="'+API+roomPath('/api/file?key='+encodeURIComponent(s.studentKey||key)+'&task='+encodeURIComponent(s.task)+'&i='+i)+'" target="_blank">'+escH(f.name)+'（'+Math.round((f.size||0)/1024)+'KB）</a>'}).join('、')+'</div>';
+      body+='<div style="margin:6px 0">产物文件：'+s.files.map(function(f,i){if(f.available===false)return '<span class="grade-warning">'+escH(f.name)+'（附件未找到）</span>';return '<a href="'+API+roomPath('/api/file?key='+encodeURIComponent(s.studentKey||key)+'&task='+encodeURIComponent(s.task)+'&i='+i)+'" target="_blank">'+escH(f.name)+'（'+Math.round((f.size||0)/1024)+'KB）</a>'}).join('、')+'</div>';
     }else{ body+='<div class="muted" style="font-size:12px">未上传文件</div>'; }
     if(s.text){ body+='<details style="margin:6px 0"><summary class="muted" style="font-size:12px;cursor:pointer">查看提交内容</summary><div style="white-space:pre-wrap;font-size:12px;line-height:1.7;margin-top:6px;max-height:220px;overflow:auto">'+escH(s.text)+'</div></details>'; }
     if((t.manual||[]).length){
@@ -317,7 +347,7 @@ function openSubmission(key){
       var s=(st.submissions||[]).filter(function(z){return z.key===key})[0]; if(!s)return;
       var m=(s.manual||[]).slice(); var i=m.indexOf(item);
       if(cb.checked){ if(i<0)m.push(item);} else { if(i>=0)m.splice(i,1); }
-      var t=taskOf(s.task); var r=totalOf(t,{manual:m,text:s.text,score:null});
+      var t=taskOf(s.task); var r=totalOf(t,Object.assign({},s,{manual:m,score:null}));
       try{
         await post('/api/admin/score',{key:key,manual:m,score:{auto:r.auto,manual:r.manual,break:r.break,total:r.total}});
         await refresh();
@@ -386,10 +416,14 @@ $('resetAll').onclick=function(){
 $('exportBtn').addEventListener('click',function(){
   var rows=[['姓名','尾号','小组'].concat(TASKS.map(function(t){return t.id+'_'+t.name})).concat(['总分'])];
   (st.students||[]).forEach(function(sd){
-    var key=sd.name+'|'+sd.tail,tot=0;
+    var key=sd.name+'|'+sd.tail,tot=0,graded=0;
     var line=[sd.name,sd.tail,sd.group||''];
-    TASKS.forEach(function(t){var s=subOf(key,t.id);var v=s?totalOf(t,s).total:'';tot+=s?totalOf(t,s).total:0;line.push(v)});
-    line.push(fmt(tot)); rows.push(line);
+    TASKS.forEach(function(t){
+      var s=subOf(key,t.id), v=savedScore(s);
+      if(v!=null){tot+=v;graded++}
+      line.push(v==null?(s?'待评':''):v);
+    });
+    line.push(graded?fmt(tot):''); rows.push(line);
   });
   var csv=rows.map(function(r){return r.map(function(x){return '"'+String(x).replace(/"/g,'""')+'"'}).join(',')}).join('\n');
   var a=document.createElement('a');a.href='data:text/csv;charset=utf-8,'+encodeURIComponent('\ufeff'+csv);a.download='YSCOT-'+ROOM+'-scores.csv';a.click();
@@ -414,7 +448,14 @@ document.addEventListener('click',async function(e){
 });
 $('taskAdd').addEventListener('click',addTask);
 $('taskSave').addEventListener('click',saveTaskSetup);
-refresh();
+refresh().then(()=>{
+  if(location.hash==='#room-reset'){
+    const reset=$('room-reset');
+    reset.open=true;
+    reset.scrollIntoView({block:'center'});
+    reset.querySelector('summary').focus({preventScroll:true});
+  }
+});
 setInterval(function(){if(!document.hidden&&(!window.frameElement||window.frameElement.getClientRects().length))refresh()},5000);
 document.addEventListener('visibilitychange',function(){if(!document.hidden)refresh()});
 </script>

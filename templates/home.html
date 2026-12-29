@@ -174,7 +174,9 @@ function filteredRooms(){
   });
 }
 function when(x){
-  if(x.active) return ['互动中','live'];
+  if(x.hasMetadata===false&&x.code!=='ROOM0')return ['信息待核',''];
+  if(x.active&&x.date===todayISO()) return ['互动中','live'];
+  if(x.active&&x.date&&x.date<todayISO())return ['往期 · 未关闭',''];
   if(!x.date) return [x.code==='ROOM0'?'默认场次':'未排期',''];
   if(x.date===todayISO())return ['今天','today'];
   return x.date>todayISO()?['即将开始','future']:['往期',''];
@@ -182,19 +184,19 @@ function when(x){
 function locationText(x){return [...new Set([x.province,x.city].filter(Boolean))].join(' ')||'待定'}
 function roomTitle(x){return x.title||x.project||'未命名场次'}
 function renderFocus(){
-  const x=ROOMS.find(r=>r.active||r.date>=todayISO());
+  const x=ROOMS.find(r=>r.date>=todayISO()&&r.hasMetadata!==false);
   const panel=$('featured');
   panel.hidden=!x;
-  if(!x)return;
+  if(!x){panel.replaceChildren();return}
   const code=encodeURIComponent(x.code);
-  const label=x.active?'互动进行中':x.date===todayISO()?'今日课程':'下一场课';
+  const label=x.active&&x.date===todayISO()?'互动进行中':x.date===todayISO()?'今日课程':'下一场课';
   panel.innerHTML=`<div class="spot-body"><div class="spot-meta"><span class="ys-badge">${label}</span><b>${esc(x.code)}</b></div>
     <h2>${esc(roomTitle(x))}</h2>
     <div class="spot-facts"><span>${YS.icon('calendar')}${esc(x.date||'日期待定')}</span><span>${YS.icon('map')}${esc(locationText(x))}</span><span>${YS.icon('users')}${Number(x.students||0)} 名学员</span></div>
     <div class="spot-actions"><a class="btn primary" href="/room?code=${code}">进入场次 ${YS.icon('arrow')}</a><a class="ys-link" href="/ops?room=${code}">课堂后台 ${YS.icon('upRight')}</a>
     <a class="ys-link" href="/screen?room=${code}" target="_blank" rel="noopener">授课大屏 ${YS.icon('upRight')}</a></div></div>`;
   const art=document.createElement('canvas'); art.setAttribute('aria-hidden','true');panel.appendChild(art);
-  YSWave(art,x.active);
+  YSWave(art,x.active&&x.date===todayISO());
 }
 function renderRooms(){
   const list=filteredRooms(), el=$('roomTbl');
@@ -216,9 +218,9 @@ function renderRooms(){
       <span class="students">${Number(x.students||0)} 人</span><span class="phase ${kind}">${label}</span>
       <div class="row-actions"><a href="/room?code=${url}">进入</a><a href="/room-setup?code=${url}">课程内容</a>
       <details><summary aria-label="${code} 更多操作">${YS.icon('more')}</summary>
-        <div class="action-menu"><button data-edit="${code}">${YS.icon('edit')}编辑场次</button>
+        <div class="action-menu">${code!=='ROOM0'&&x.hasMetadata!==false?`<button data-edit="${code}">${YS.icon('edit')}编辑场次</button>`:''}
         <a href="/report?room=${url}" target="_blank" rel="noopener">${YS.icon('chart')}课堂报告</a>
-        <button class="remove" ${code==='ROOM0'?'data-clear':'data-del'}="${code}">${YS.icon('trash')}${code==='ROOM0'?'清空数据':'删除场次'}</button></div>
+        ${code==='ROOM0'?`<a href="/grader?room=ROOM0#room-reset">${YS.icon('refresh')}重置设置</a>`:x.hasMetadata===false?'':`<button class="remove" data-del="${code}">${YS.icon('trash')}删除场次</button>`}</div>
       </details></div></article>`;
   }).join('');
 }
@@ -237,21 +239,20 @@ document.addEventListener('keydown',event=>{
   }
 });
 $('roomTbl').onclick=event=>{
-  const b=event.target.closest('[data-edit],[data-clear],[data-del]');
+  const b=event.target.closest('[data-edit],[data-del]');
   if(!b)return;
   b.closest('details').querySelector('summary').focus();closeMenus();
   if(b.dataset.edit)editRoom(b.dataset.edit);
   else if(b.dataset.del)delRoom(b.dataset.del);
-  else clearRoom(b.dataset.clear);
 };
 async function loadRooms(){
   const today=todayISO();
   try{
     const d=await YS.json('/api/rooms');
-    const rank=x=>x.active?0:x.date===today?1:x.date>today?2:x.date?3:4;
+    const rank=x=>x.date===today?(x.active?0:1):x.date>today?2:x.date?3:4;
     ROOMS=(d.rooms||[]).sort((a,b)=>rank(a)-rank(b)||(rank(a)===2?1:-1)*String(a.date||'').localeCompare(b.date||''));
     roomFailed=false;renderFocus();
-  }catch{roomFailed=true}
+  }catch{roomFailed=true;$('featured').replaceChildren()}
   renderRooms();
 }
 function setRange(r){
@@ -315,18 +316,13 @@ function editRoom(code){
     submitText:'保存',
     onReady:bindCitySelect,
     onSubmit:function(v,close){
-      return YS.json('/api/rooms/update',{code:code,title:'',project:v.project,date:v.date,province:v.province,city:v.city}).then(d=>{close();loadRooms();YS.notice('场次已更新')});
+      return YS.json('/api/rooms/update',{code:code,project:v.project,date:v.date,province:v.province,city:v.city}).then(d=>{close();loadRooms();YS.notice('场次已更新')});
     }
   });
 }
 function delRoom(code){
   GTSC.confirm({title:'删除场次',message:'删除场次 '+code+'？该场次的学员、投票、作业、报告都会一并删除，不可恢复。',submitText:'删除',danger:true,onConfirm:function(){
     return YS.json('/api/rooms/delete',{code}).then(()=>loadRooms());
-  }});
-}
-function clearRoom(code){
-  GTSC.confirm({title:'清空默认场次',message:'清空 '+code+' 的学员、投票、作业、分组与课堂数据？场次本身和已上传文件保留。',submitText:'清空',danger:true,onConfirm:function(){
-    return YS.json('/api/rooms/clear',{code}).then(()=>loadRooms());
   }});
 }
 const loadTeachers=teacherDirectory($('pane-teachers'));

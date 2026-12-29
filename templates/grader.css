@@ -67,3 +67,6 @@ td a:hover{text-decoration:underline}
   #tbl tr th:first-child,#subs tr th:first-child{left:0;z-index:2}
   #tbl td:first-child .muted{display:block;font-size:12px}
 }
+.grade-pending{color:var(--ink2);font-weight:500;font-size:13px}
+.grade-warning{color:#ffce8a;line-height:1.6}
+#attachmentNote{margin:12px 0 16px;border-left:3px solid #ffb866;padding:6px 12px;background:#ffb8660d}

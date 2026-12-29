@@ -278,8 +278,9 @@ function fmt(n){return n==null?'—':n}
 function escHtml(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 async function api(p,opt){
   var r=await fetch(API+p,opt||{});
-  if(!r.ok) throw new Error('HTTP '+r.status);
-  return await r.json();
+  const result=await r.json().catch(()=>null);
+  if(!r.ok||!result||result.ok===false)throw new Error(result?.error||'课堂请求失败，请重试');
+  return result;
 }
 async function post(p,body){return api(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
 var state=null,editingKey=null,quizFormInit=false,quizFormDirty=false,matSelected={},historyData=null,hwDraft=[],hwDirty=false;
@@ -501,7 +502,7 @@ function bind(){
   });
   var btnClear=document.getElementById('clearStudents');
   if(btnClear)YSOps.listen(btnClear,'click',async function(){
-    if(!confirm('清空全部学员？姓名、投票、抢答记录与提交都会删除，用于下一场培训。'))return;
+    if(!confirm('清空本场名单并结束互动？当前投票、点名、抢答、答卷与作业将从课堂移除。保留题库、分组设置和已归档记录。'))return;
     await post('/api/admin/student',{action:'clear'});refresh();
   });
   [].slice.call(document.querySelectorAll('[data-group]')).forEach(function(sel){YSOps.listen(sel,'change',async function(){
@@ -523,7 +524,7 @@ function bind(){
   })});
   [].slice.call(document.querySelectorAll('[data-del]')).forEach(function(b){YSOps.listen(b,'click',async function(){
     var key=b.getAttribute('data-del');
-    if(!confirm('删除学员 '+key.split('|')[0]+'？其提交记录一并删除。'))return;
+    if(!confirm('删除学员 '+key.split('|')[0]+'？本场投票、抢答、答卷与作业会从当前记录移除，作业转入历史。'))return;
     await post('/api/admin/student',{action:'delete',key:key});refresh();
   })});
 }
