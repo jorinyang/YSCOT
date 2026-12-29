@@ -196,8 +196,8 @@ window.YSExam=(()=>{
     if(step==='review')reviewPanel.sync();
     if(step==='bank'&&bank)bankPanel.sync();
     if(previous!==step)YS.reveal($('exam-'+step),Math.sign(steps.indexOf(step)-steps.indexOf(previous)));
+    history.replaceState(null,'','#quiz/'+step);
     if(anchor){
-      history.replaceState(null,'','#quiz/'+step);
       if(!shell.closest('.hidden') && shell.getBoundingClientRect().top<-80)shell.scrollIntoView({block:'start',behavior:YS.reduce.matches?'auto':'smooth'});
     }
   }

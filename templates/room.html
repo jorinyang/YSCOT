@@ -20,6 +20,7 @@
     <section class="station">
       <h2>课堂入口</h2>
       <div class="station-grid" id="links"></div>
+      <nav id="quick" aria-label="教学工具"></nav>
       <div class="materials">
         <div><h2>本场文件</h2><a class="ys-link" id="contentLink">管理文件<i data-icon="arrow"></i></a></div>
         <div id="roomFiles" class="small muted"></div>
@@ -71,6 +72,10 @@ function renderRoom(data){
       '<b>'+label+'</b><span class="hint">'+hint+'</span></a>'+
       '<button class="copy-entry" data-copy="'+route+'" aria-label="复制'+label+'链接" title="复制'+label+'链接">'+YS.icon('copy')+'</button></div>'
   ).join('');
+  $('quick').innerHTML=[
+    ['布置作业','edit','ops','#tasks'],['作业评分','award','grader',''],['题库组卷','grid','ops','#quiz/bank'],
+    ['考试阅卷','check','ops','#quiz/review'],['协作流程','flow','flow','']
+  ].map(([title,icon,page,hash])=>'<a class="ys-link" href="'+entryUrl(page)+hash+'" target="_blank" rel="noopener">'+YS.icon(icon)+title+'</a>').join('');
   const files=(data.files||[]).slice();
   if(data.frameworkUrl)files.push({name:'课程大纲网页',url:data.frameworkUrl});
   $('roomFiles').textContent=files.length?'':'本场还没有课件，可在课程内容中上传 PPTX 或 HTML 文件。';

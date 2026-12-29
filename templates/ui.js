@@ -5,6 +5,7 @@
   const ease = 'cubic-bezier(.18,.80,.21,1)';
   const paths = {
     home: 'M3 11 12 3l9 8v10h-6v-6H9v6H3z',
+    flow: 'M3 4h7v6H3z M14 14h7v6h-7z M10 7h5a2 2 0 0 1 2 2v5 M7 10v5a2 2 0 0 0 2 2h5',
     grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
     screen: 'M5 4h14q2 0 2 2v10H3V6q0-2 2-2ZM12 16v4M8 20h8',
     remote: 'M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2ZM11 18h2M9.5 9a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0',

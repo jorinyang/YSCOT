@@ -415,6 +415,7 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
   var tabs=[].slice.call(document.querySelectorAll('.tabbtn'));
   var local=(location.port==='8899'||location.pathname.indexOf('/course')===0||location.pathname==='/admin'||location.pathname==='/grader');
   function show(t){
+    if(t==='class')t='interact';
     var destination=t;
     var examTab=t.split('/')[1];
     if(t.indexOf('quiz/')===0)t='quiz';
@@ -436,6 +437,10 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
     YSOps.present(t);
     if(t==='quiz')YSExam.enter(examTab);
     if(t==='history')YSHistory.load();
+    if(t==='quiz'&&!examTab){
+      var active=document.querySelector('[data-step][aria-pressed="true"]');
+      if(active)destination='quiz/'+active.dataset.step;
+    }
     try{history.replaceState(null,'','#'+destination)}catch(e){}
   }
   tabs.forEach(function(b){b.addEventListener('click',function(){show(b.getAttribute('data-tab'))})});

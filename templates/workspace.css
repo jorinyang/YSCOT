@@ -128,3 +128,4 @@ h1,h2,p,.k{margin:0}
 #pane-me dd{margin:4px 0 12px;color:var(--ink);overflow-wrap:anywhere}
 #pane-me .warn{margin-bottom:18px}
 @media(max-width:930px){#pane-model{grid-template-columns:1fr}}
+@media(max-width:358px){.work-title{flex-wrap:wrap;gap:10px}#courseActions{width:100%;justify-content:flex-end}#courseActions a:first-child{margin-right:auto}}
