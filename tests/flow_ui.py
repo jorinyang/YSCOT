@@ -85,7 +85,8 @@ def check_flow(browser):
         print('PASS  Six-step print, timed playback, pause, no-room fallback, narrow and large screens')
         p.goto('/demo')
         expect(p.locator('a[href="/flow"]')).to_be_visible()
-        expect(p.locator('video').first).to_have_attribute('src','/assets/assessment.mp4')
+        expect(p.locator('a.film').first).to_have_attribute('href','/assets/assessment.mp4')
+        expect(p.locator('a.film').last).to_have_attribute('href','/assets/demo.mp4')
         fits(p)
         r=c.request.get('/assets/assessment.mp4',headers={'Range':'bytes=0-39'})
         assert r.status==206 and len(r.body())==40 and r.body()[4:8]==b'ftyp'

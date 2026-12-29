@@ -1,6 +1,31 @@
 // A public, local-only question. No room selection or answer submission.
 (() => {
   'use strict';
+  // Do not attach media until play. Some engines fetch it even with preload="none".
+  for(const poster of document.querySelectorAll('a.film')){
+    poster.onclick=event=>{
+      if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+      const video=document.createElement('video');
+      if(!video.canPlayType('video/mp4'))return;
+      event.preventDefault();
+      video.controls=video.playsInline=video.muted=true;
+      video.poster=poster.querySelector('img').src;
+      video.setAttribute('aria-label',poster.getAttribute('aria-label'));
+      video.onerror=()=>{
+        poster.onclick=null;
+        poster.querySelector('span').textContent='直接打开视频';
+        video.replaceWith(poster);
+        poster.focus({preventScroll:true});
+        YS.notice('视频加载失败，可直接打开文件重试',true);
+      };
+      poster.replaceWith(video);
+      video.src=poster.href;
+      video.focus({preventScroll:true});
+      video.play().catch(()=>{
+        if(video.isConnected&&!video.error)YS.notice('请用视频控件开始播放');
+      });
+    };
+  }
   const root=document.getElementById('practice');
   const seats=root.querySelector('.seats');
   const result=document.getElementById('result');
