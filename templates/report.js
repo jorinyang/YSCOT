@@ -117,10 +117,17 @@
   async function load(){
     $('reload').disabled=true;$('error').hidden=true;
     try{
-      const data=await YS.json('/api/report?embed=1'+(requested?'&room='+encodeURIComponent(requested):''));
+      const data=await YS.json('/api/report'+(requested?'?room='+encodeURIComponent(requested):''));
       document.title=$('title').textContent='课堂报告 · '+data.room;
       $('stamp').textContent='统计截至 '+new Date(data.generatedAt).toLocaleString('zh-CN',{hour12:false});
-      links(data.room);content(data);
+      links(data.room);
+      $('csv').hidden=$('quizcsv').hidden=data.role!=='manager';
+      $('opsLink').hidden=data.role==='viewer';
+      if(data.role==='viewer'){
+        $('roomLink').href='/home';
+        $('roomLink').textContent='场次列表';
+      }
+      content(data);
     }catch(error){
       if(!rendered)$('stamp').textContent='尚未读取数据';
       $('error').hidden=false;

@@ -27,6 +27,14 @@
     </fieldset>
     <div class="commit"><button class="btn primary" id="rsave" disabled>保存修改</button><span class="small" id="rmsg" role="status"></span></div>
   </form>
+  <details class="card" id="team" hidden>
+    <summary><i data-icon="users"></i> 场次协作 <small id="memberCount"></small></summary>
+    <p class="small">助教可操作课堂和参与评分，观察员可查看大屏与课堂报告。导出、模型配置、场次管理由负责人处理。</p>
+    <div id="choices"></div>
+    <div class="commit"><button class="btn primary" id="teamSave" disabled>保存分工</button>
+      <button class="btn ghost" id="teamReload">重新读取</button>
+      <span class="small" role="status" id="teamMsg"></span></div>
+  </details>
   <div class="two">
     <section class="card" data-reveal>
       <div class="section-head"><h2><i data-icon="file"></i> 演示课件</h2><span id="pptxCount">PPTX / PPT</span></div>

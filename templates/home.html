@@ -91,6 +91,7 @@ var ME=null, ROOMS=[];
 var $=id=>document.getElementById(id), esc=YS.escape;
 var currentPane='', range='all', roomFailed=false;
 var titles={rooms:'课程场次',model:'模型与 MCP',me:'个人信息',teachers:'讲师管理'};
+function canManage(){return ME&&['admin','teacher'].includes(ME.role)}
 function show(t){
   if(!ME)return;
   if(!Object.hasOwn(titles,t)||(t==='teachers'&&ME.role!=='admin'))t='rooms';
@@ -105,7 +106,7 @@ function show(t){
   if(t!==currentPane)YS.reveal($('pane-'+t),currentPane?Math.sign(keys.indexOf(t)-from):0);
   currentPane=t;
   YS.slideMark(document.querySelector('.worknav'),document.querySelector('.worknav .on'));
-  if(t==='model'&&!$('pane-model').dataset.loaded){
+  if(t==='model'&&!$('pane-model').dataset.loaded&&canManage()){
     $('pane-model').dataset.loaded='true';modelRoom.load();
   }
   if(t==='teachers'&&ME.role==='admin')loadTeachers();
@@ -118,6 +119,13 @@ function loadMe(){
   return fetch('/api/me',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
     if(!d.ok||!d.teacher){location.href='/';return}
     ME=d.teacher;
+    if(!canManage()){
+      $('newRoom').hidden=true;
+      $('courseActions').querySelector('[href="/packages"]').hidden=true;
+      titles.model='MCP 接入';
+      document.querySelector('[data-t="model"]').textContent=titles.model;
+      $('pane-model').firstElementChild.hidden=true;
+    }
     const avatar=ME.avatar?'<img src="'+esc(ME.avatar)+'" alt="">':esc((ME.name||'讲师').slice(0,1));
     const role=({admin:'超级管理员',teacher:'讲师',assistant:'助教',viewer:'观察员'})[ME.role]||'讲师';
     $('ava').innerHTML=avatar;$('uname').textContent=ME.name||'讲师';$('urole').textContent=role;
@@ -182,6 +190,7 @@ function filteredRooms(){
   });
 }
 function when(x){
+  if(x.readError)return ['记录待核',''];
   if(x.hasMetadata===false&&x.code!=='ROOM0')return ['信息待核',''];
   if(x.active&&x.date===todayISO()) return ['互动中','live'];
   if(x.active&&x.date&&x.date<todayISO())return ['往期 · 未关闭',''];
@@ -192,7 +201,7 @@ function when(x){
 function locationText(x){return [...new Set([x.province,x.city].filter(Boolean))].join(' ')||'待定'}
 function roomTitle(x){return x.title||x.project||'未命名场次'}
 function renderFocus(){
-  const x=ROOMS.find(r=>r.date>=todayISO()&&r.hasMetadata!==false);
+  const x=ROOMS.find(r=>r.date>=todayISO()&&r.hasMetadata!==false&&!r.readError);
   const panel=$('featured');
   panel.hidden=!x;
   if(!x){panel.replaceChildren();return}
@@ -201,7 +210,7 @@ function renderFocus(){
   panel.innerHTML=`<div class="spot-body"><div class="spot-meta"><span class="ys-badge">${label}</span><b>${esc(x.code)}</b></div>
     <h2>${esc(roomTitle(x))}</h2>
     <div class="spot-facts"><span>${YS.icon('calendar')}${esc(x.date||'日期待定')}</span><span>${YS.icon('map')}${esc(locationText(x))}</span><span>${YS.icon('users')}${Number(x.students||0)} 名学员</span></div>
-    <div class="spot-actions"><a class="btn primary" href="/room?code=${code}">进入场次 ${YS.icon('arrow')}</a><a class="ys-link" href="/ops?room=${code}">课堂后台 ${YS.icon('upRight')}</a>
+    <div class="spot-actions"><a class="btn primary" href="/room?code=${code}">进入场次 ${YS.icon('arrow')}</a><a class="ys-link" href="/${x.role==='viewer'?'report':'ops'}?room=${code}">${x.role==='viewer'?'课堂报告':'课堂后台'} ${YS.icon('upRight')}</a>
     <a class="ys-link" href="/screen?room=${code}" target="_blank" rel="noopener">授课大屏 ${YS.icon('upRight')}</a></div></div>`;
   const art=document.createElement('canvas'); art.setAttribute('aria-hidden','true');panel.appendChild(art);
   YSWave(art,x.active&&x.date===todayISO());
@@ -224,11 +233,11 @@ function renderRooms(){
       <div class="room-name"><a href="/room?code=${url}">${desc}</a><code>${code}</code></div>
       <time>${esc(x.date||'待定')}</time><span class="place">${esc(locationText(x))}</span>
       <span class="students">${Number(x.students||0)} 人</span><span class="phase ${kind}">${label}</span>
-      <div class="row-actions"><a href="/room?code=${url}">进入</a><a href="/room-setup?code=${url}">课程内容</a>
+      <div class="row-actions"><a href="/room?code=${url}">进入</a>${x.role==='manager'?`<a href="/room-setup?code=${url}">课程内容</a>`:`<a href="/screen?room=${url}">授课大屏</a>`}
       <details><summary aria-label="${code} 更多操作">${YS.icon('more')}</summary>
-        <div class="action-menu">${code!=='ROOM0'&&x.hasMetadata!==false?`<button data-edit="${code}">${YS.icon('edit')}编辑场次</button>`:''}
+        <div class="action-menu">${x.role==='manager'&&code!=='ROOM0'&&x.hasMetadata!==false&&!x.readError?`<button data-edit="${code}">${YS.icon('edit')}编辑场次</button>`:''}
         <a href="/report?room=${url}" target="_blank" rel="noopener">${YS.icon('chart')}课堂报告</a>
-        ${code==='ROOM0'?`<a href="/grader?room=ROOM0#room-reset">${YS.icon('refresh')}重置设置</a>`:x.hasMetadata===false?'':`<button class="remove" data-del="${code}">${YS.icon('trash')}删除场次</button>`}</div>
+        ${code==='ROOM0'?`<a href="/grader?room=ROOM0#room-reset">${YS.icon('refresh')}重置设置</a>`:x.role!=='manager'||x.hasMetadata===false||x.readError?'':`<button class="remove" data-del="${code}">${YS.icon('trash')}删除场次</button>`}</div>
       </details></div></article>`;
   }).join('');
 }

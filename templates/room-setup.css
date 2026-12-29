@@ -39,3 +39,12 @@ h1,h2,h3,p{margin:0}
 #previewFrame{width:100%;height:calc(100% - 64px);border:none;border-radius:10px;background:#fff}
 @media(max-width:970px){#roomInfo{grid-template-columns:1fr 1fr}.two{grid-template-columns:1fr}}
 @media(max-width:620px){.ys-head .ys-brand .where{display:none}.card{overflow:visible}.headline{margin-bottom:18px}#roomInfo{gap:12px}#roomInfo label:nth-child(-n+2){grid-column:1/-1}#sceneTitle{font-size:13px}.section-head{gap:6px}.section-head h2{font-size:17px}.pick span{font-size:13px}}
+#team{margin-top:14px;padding-block:14px}
+#team summary{cursor:pointer;font-size:17px;line-height:44px;font-weight:650}
+#team summary i{color:var(--lime);margin-inline:6px}
+#team small{font-size:14px;color:var(--ink2);font-weight:400}
+#choices{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+#choices label{display:flex;align-items:center;gap:10px;padding:11px;background:var(--bg2);border:1px solid var(--line);border-radius:11px;cursor:pointer}
+#choices label:has(:checked){background:var(--active-bg);border-color:var(--active-line)}
+#choices input{width:20px;height:20px;min-height:20px;accent-color:var(--lime)}
+#choices small{display:block;margin-top:4px}

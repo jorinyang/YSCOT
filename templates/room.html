@@ -90,7 +90,10 @@ function renderRoom(data){
   });
   const join=location.origin+entryUrl('join');
   $('joinurl').href=join;$('joinurl').textContent=join;
-  $('roomBody').hidden=false;$('roomSettings').hidden=code==='ROOM0';
+  $('roomBody').hidden=false;
+  const manage=data.role==='manager';
+  $('roomSettings').hidden=!manage||code==='ROOM0'||data.hasMetadata===false;
+  $('setupLink').hidden=$('contentLink').hidden=!manage;
   $('inviteName').textContent=name;$('inviteFoot').textContent='场次码  '+code;
   YS.cascade(document.querySelectorAll('.station-item,#invite,.materials'));
   drawQR('qrcode',300);
@@ -120,7 +123,8 @@ async function init(){
   try{
     if(!/^(?:[A-Z0-9]{4}|ROOM0)$/.test(code))throw Error('场次码有误');
     const room=(await YS.json('/api/rooms')).rooms.find(r=>r.code===code);
-    if(!room)throw Error('场次不存在');
+    if(!room||room.readError)throw Error('场次暂不可用');
+    if(room.role==='viewer'){location.replace('/report?room='+key);return}
     renderRoom(room);
   }catch{
     $('roomBody').hidden=true;$('roomError').hidden=false;document.querySelector('.session-header').hidden=true;

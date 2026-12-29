@@ -49,6 +49,7 @@
           <button class="btn" data-g="${YS.escape(g.id)}" data-d="1" aria-label="${YS.escape(g.id)} 组加分">+</button>
         </div>`).join('');
     }
+    bar.querySelectorAll('button').forEach(b=>b.hidden=data.canOperate===false);
     bar.querySelectorAll('em').forEach((el,i)=>YS.change(el,data.groups[i].perf||0));
   }
   $('scorebar').onclick=async e=>{

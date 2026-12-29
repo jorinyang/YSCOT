@@ -137,6 +137,33 @@
   };
   $('closePreview').onclick=()=>$('previewWrap').close();
   $('previewWrap').onclose=()=>$('previewFrame').removeAttribute('src');
+  let teamDirty=false,teamVersion='',teamBusy=false;
+  async function team(save){
+    if(teamBusy)return;
+    const members=Array.from($('choices').querySelectorAll('input:checked'),x=>x.value);
+    teamBusy=true;
+    $('teamSave').disabled=$('teamReload').disabled=true;
+    $('choices').querySelectorAll('input').forEach(x=>x.disabled=true);
+    $('teamMsg').textContent=save?'正在保存…':'正在读取…';
+    try{
+      const result=await YS.json('/api/admin/team?room='+key,save?{members,revision:teamVersion}:undefined);
+      teamVersion=result.revision;teamDirty=false;
+      $('choices').innerHTML=result.choices.map(t=>`<label>
+        <input type="checkbox" value="${YS.escape(t.id)}" ${result.members.includes(t.id)?'checked':''}>
+        <span>${YS.escape(t.name)}<small>${t.role==='viewer'?'观察员':'助教'} ${YS.escape(t.dept)}</small></span>
+      </label>`).join('')||'<p class="small">暂无可选成员。管理员可以在讲师管理中添加助教或观察员。</p>';
+      $('memberCount').textContent=$('choices').querySelectorAll('input:checked').length+' 人';
+      $('teamMsg').textContent=save?'分工已保存':'';
+    }catch(e){$('teamMsg').textContent=e.message}
+    finally{
+      teamBusy=false;$('teamSave').disabled=!teamDirty;$('teamReload').disabled=false;
+      $('choices').querySelectorAll('input').forEach(x=>x.disabled=false);
+    }
+  }
+  $('team').ontoggle=()=>{if($('team').open&&!teamVersion)team(false)};
+  $('choices').onchange=()=>{teamDirty=true;$('teamSave').disabled=false;$('teamMsg').textContent='修改尚未保存'};
+  $('teamSave').onclick=()=>team(true);
+  $('teamReload').onclick=()=>teamDirty?GTSC.confirm({title:'重新读取场次分工？',message:'未保存的选择会丢失。',submitText:'重新读取',onConfirm:()=>team(false)}):team(false);
   async function load(){
     $('loadError').hidden=true;
     try{
@@ -144,6 +171,8 @@
       room=data.rooms.find(x=>x.code===code);
       if(!room)throw Error('没有找到场次 '+code+'，请返回工作台选择');
       room.files=room.files||[];
+      $('team').hidden=room.role!=='manager'||code==='ROOM0'||room.hasMetadata===false;
+      if(location.hash==='#team'&&!$('team').hidden)$('team').open=true;
       cities=places;
       heading();renderFiles();
       $('rpj').value=room.project||'';
@@ -162,7 +191,7 @@
     }
   }
   window.addEventListener('beforeunload',e=>{
-    if(!dirty&&!activeRequests)return;
+    if(!dirty&&!activeRequests&&!teamDirty&&!teamBusy)return;
     e.preventDefault();e.returnValue='';
   });
   Object.entries(kinds).forEach(([kind,exts])=>picker(kind,exts));

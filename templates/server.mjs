@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import Rules from './assessment-rules.js';
 import * as Assessment from './assessment.mjs';
 import { requireValid, checkVersion } from './assessment.mjs';
+import * as Roles from './roles.mjs';
 import { renderCoursePackage } from './course-render.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -37,7 +38,12 @@ function hwZipSig(room,exp,task,student){ return sign(['hwzip',String(room||''),
 function setTeacherCookie(res, teacher){ const v=Buffer.from(JSON.stringify({id:teacher.id,name:teacher.name,role:teacher.role,exp:Date.now()+7*864e5})).toString('base64url'); res.setHeader('Set-Cookie','gtsc_teacher='+v+'.'+sign(v)+'; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800'); }
 function getCookieTeacher(req){ const raw=String(req.headers.cookie||''); const m=raw.match(/(?:^|;\s*)gtsc_teacher=([^;]+)/); if(!m)return null; const [v,sig]=m[1].split('.'); if(!v||!sig||sign(v)!==sig)return null; try{ const t=JSON.parse(Buffer.from(v,'base64url').toString()); if(!t.exp||t.exp<Date.now())return null; return t; }catch(e){ return null; } }
 function bearerToken(req){ const h=String(req.headers.authorization||'').trim(); if(h.toLowerCase().indexOf('bearer ')===0)return h.slice(7).trim(); return String(req.headers['x-mcp-token']||'').trim(); }
-function getTeacher(req){ return getCookieTeacher(req) || teacherByMcpToken(bearerToken(req)); }
+function getTeacher(req){
+  if(Object.hasOwn(req,'ysTeacher'))return req.ysTeacher;
+  const t=getCookieTeacher(req);
+  const current=!t?teacherByMcpToken(bearerToken(req)):t.id==='local'?t:loadTeachers().find(row=>row.id===t.id);
+  return req.ysTeacher=current||null;
+}
 async function dingDept(unionId){
   const corp=process.env.DINGTALK_CORP_ID||'';
   if(!(corp&&DING_ID&&DING_SECRET&&unionId)) return '';
@@ -52,7 +58,12 @@ async function dingDept(unionId){
     return list.length?list.join('/'):'';
   }catch(e){ return ''; }
 }
-function loadTeachers(){ try{ return JSON.parse(fs.readFileSync(TEACHERS_FILE,'utf8')); }catch(e){ return []; } }
+function loadTeachers(){
+  if(!fs.existsSync(TEACHERS_FILE))return [];
+  const list=JSON.parse(fs.readFileSync(TEACHERS_FILE,'utf8'));
+  requireValid(Array.isArray(list),'无法读取讲师目录',503);
+  return list;
+}
 function freshTeacher(t){ if(!t) return t; try{ const list=loadTeachers(); const m=list.filter(function(x){return x.id===t.id||(t.dingUnionId&&x.dingUnionId===t.dingUnionId);})[0]; return m?Object.assign({},t,m):t; }catch(e){ return t; } }
 function saveTeachers(list){ fs.mkdirSync(path.dirname(TEACHERS_FILE),{recursive:true}); fs.writeFileSync(TEACHERS_FILE, JSON.stringify(list,null,1)); }
 
@@ -87,9 +98,10 @@ function teacherByMcpToken(token){
   }
   return null;
 }
-function canMcpRoom(t, code){
-  if(!t || t.role==='admin') return true;
-  try{ const meta=JSON.parse(fs.readFileSync(roomMetaFile(code),'utf8')); return !!(meta&&meta.owner&&String(meta.owner)===String(t.id)); }catch(e){ return false; }
+function access(t,code){
+  if(!t&&!AUTH_REQUIRED)return 'manager';
+  if(!validRoom(code)&&code!==DEFAULT_ROOM)return '';
+  return Roles.roomRole(t,code,cachedRoomMeta(code));
 }
 
 let legacyRoom = DEFAULT_ROOM;
@@ -105,7 +117,9 @@ function validRoom(c){ return /^[A-Z0-9]{4}$/.test(String(c||'')); }
 function loadRoom(code){
   const f=roomStateFile(code);
   if(!fs.existsSync(f)) return blank();
-  try{ return Object.assign(blank(), JSON.parse(fs.readFileSync(f,'utf8'))); }catch(e){ return blank(); }
+  const stored=JSON.parse(fs.readFileSync(f,'utf8'));
+  if(!stored||typeof stored!=='object'||Array.isArray(stored))throw Error('场次记录格式不正确');
+  return Object.assign(blank(),stored);
 }
 function saveRoom(code,st){
   const f=roomStateFile(code);
@@ -176,9 +190,11 @@ function listRooms(teacher){
   const out=[];
   const one=function(code){
     let meta={}; try{ meta=JSON.parse(fs.readFileSync(roomMetaFile(code),'utf8')); }catch(e){}
-    const st=loadRoom(code);
-    const _t=teacher||{}; if(_t.role!=='admin'){ if(code===DEFAULT_ROOM||!meta.owner||meta.owner!==_t.id) return; }
-    out.push({code,hasMetadata:fs.existsSync(roomMetaFile(code)),title:meta.title||('课堂 '+code),city:meta.city||'',date:meta.date||'',owner:meta.owner||'',province:meta.province||'',project:meta.project||'',files:(meta.files||[]).map(function(f){return Object.assign({},f,{url:'/api/room/file?name='+encodeURIComponent(f.stored)+'&room='+encodeURIComponent(code)})}),frameworkUrl:meta.frameworkUrl||'',createdAt:meta.createdAt||'',students:Object.keys(st.students||{}).length,active:!!(st.poll&&st.poll.active)||!!(st.quiz&&st.quiz.paper&&st.quiz.paper.active)});
+    const role=!AUTH_REQUIRED&&!teacher?'manager':Roles.roomRole(teacher,code,meta);
+    if(!role)return;
+    let st;
+    try{st=loadRoom(code);}catch{st={readError:true};}
+    out.push({code,role,readError:!!st.readError,hasMetadata:fs.existsSync(roomMetaFile(code)),title:meta.title||('课堂 '+code),city:meta.city||'',date:meta.date||'',owner:meta.owner||'',province:meta.province||'',project:meta.project||'',files:(meta.files||[]).map(function(f){return Object.assign({},f,{url:'/api/room/file?name='+encodeURIComponent(f.stored)+'&room='+encodeURIComponent(code)})}),frameworkUrl:meta.frameworkUrl||'',createdAt:meta.createdAt||'',students:Object.keys(st.students||{}).length,active:!!(st.poll&&st.poll.active)||!!(st.quiz&&st.quiz.paper&&st.quiz.paper.active)});
   };
   one(DEFAULT_ROOM);
   if(fs.existsSync(ROOMS_DIR)) fs.readdirSync(ROOMS_DIR).forEach(function(d){ if(validRoom(d)&&d!==DEFAULT_ROOM) one(d); });
@@ -186,12 +202,14 @@ function listRooms(teacher){
 }
 function createRoom(title, city, date, owner, province, project){
   let code='';
-  for(let i=0;i<50;i++){ code=Array.from({length:4},()=>ROOM_ALPHABET[Math.floor(Math.random()*ROOM_ALPHABET.length)]).join(''); if(!fs.existsSync(roomStateFile(code))) break; }
+  for(let i=0;i<50;i++){ code=Array.from({length:4},()=>ROOM_ALPHABET[Math.floor(Math.random()*ROOM_ALPHABET.length)]).join(''); if(!fs.existsSync(path.join(ROOMS_DIR,code))) break; }
   const d=String(date||new Date().toISOString().slice(0,10));
   const rawProv=String(province||'').trim(); const rawCity=String(city||'').trim(); const pj=String(project||'').trim();
   const prov=rawProv||'浙江省'; const c=rawCity||(rawProv?'':'杭州市');
   const t=String(title||'').trim()||(d+' '+(pj||'未命名客户/项目'));
-  fs.mkdirSync(path.join(ROOMS_DIR,code),{recursive:true});
+  fs.mkdirSync(ROOMS_DIR,{recursive:true});
+  fs.mkdirSync(path.join(ROOMS_DIR,code));
+  delete roomCache[code];clearRoomMetaCache(code);
   fs.writeFileSync(roomMetaFile(code), JSON.stringify({title:t,city:c,date:d,province:prov,project:pj,owner:owner||'',createdAt:new Date().toISOString()},null,1));
   saveRoom(code, blank());
   return code;
@@ -212,8 +230,6 @@ function blank(){
   const groups={}; GROUPS.forEach(g=>groups[g]={name:g+'组',perf:0});
   return {students:{},groups,poll:{active:false,question:'',options:[],votes:{},startedAt:''},submissions:{},config:{hwOpen:false,workshopOpen:false,materialOpen:false,screenView:'stats',slide:0,groupMax:3,groupsEnabled:true,reviewEnabled:true,hwCount:6,wsMinutes:90,activeCard:'',model:{baseUrl:'https://api.deepseek.com',model:'deepseek-flash',apiKey:''}},buzz:{enabled:false,running:false,winner:'',round:0,at:''},history:{polls:[],submissions:[],quizzes:[]},tasks:[],votePresets:[],cards:[],materials:[],rubrics:{},roll:{active:false,key:'',name:'',round:0,at:0},timer:{running:false,endAt:0,duration:0},quiz:{bank:{choice:[],judge:[],blank:[],short:[]},config:{mode:'random',counts:{choice:5,judge:3,blank:2,short:1},scores:{choice:2,judge:2,blank:3,short:10}},paper:null,answers:{}},updatedAt:new Date().toISOString()};
 }
-function load(){ ensureDir(); if(!fs.existsSync(STATE_FILE)) return blank();
-  try{ const s=JSON.parse(fs.readFileSync(STATE_FILE,'utf8')); return Object.assign(blank(),s); }catch(e){ return blank(); } }
 let legacyState = loadRoom(DEFAULT_ROOM);
 const state = new Proxy({}, {
   get:function(_t,p){ const st=ctxState(); return st?Reflect.get(st,p):undefined; },
@@ -223,7 +239,10 @@ const state = new Proxy({}, {
   getOwnPropertyDescriptor:function(_t,p){ const d=Object.getOwnPropertyDescriptor(ctxState(),p); return d||{configurable:true,enumerable:true,writable:true,value:ctxState()[p]}; },
   deleteProperty:function(_t,p){ return delete ctxState()[p]; }
 });
-function save(){ saveRoom(ctxRoom(),ctxState()); }
+function save(){
+  requireValid(roomCache[ctxRoom()]===ctxState(),'场次已变更，请重新载入',409);
+  saveRoom(ctxRoom(),ctxState());
+}
 function ensureHistory(){ state.history=state.history||{}; ['polls','submissions','quizzes'].forEach(function(k){ if(!Array.isArray(state.history[k])) state.history[k]=[]; }); return state.history; }
 function historyArchivePath(kind,id){
   const safe=String(id||'').replace(/[^a-zA-Z0-9_.-]/g,'_');
@@ -797,7 +816,7 @@ async function mcpHandle(msg, mcpTeacher, mcpBase){
       return reply({isError:true,content:[{type:'text',text:'请提供有效的场次码，先用 room.list 查看'}]});
     }
     setRoom(room);
-    if(scoped&&!canMcpRoom(mcpTeacher,room)) return reply({isError:true,content:[{type:'text',text:'无权操作该房间：该场次不属于当前令牌的讲师'}]});
+    if(!Roles.granted(mcpTeacher,Roles.mcpAction(name),()=>access(mcpTeacher,room))) return reply({isError:true,content:[{type:'text',text:'当前角色没有这项场次权限'}]});
     try{
       if(name==='room.create'){ const code=createRoom(a.title,a.city,a.date,mcpTeacher&&mcpTeacher.id,a.province,a.project); return reply({content:[{type:'text',text:JSON.stringify({code,urls:{ops:'/ops?room='+code,screen:'/screen?room='+code}})}]}); }
       if(name==='room.list') return reply({content:[{type:'text',text:JSON.stringify(listRooms(mcpTeacher))}]});
@@ -1306,7 +1325,7 @@ function readRaw(req, limit){
     req.on('data',c=>{ n+=c.length; if(n>max){ reject(new Error('too large')); req.destroy(); return; } chunks.push(c); });
     req.on('end',()=>resolve(Buffer.concat(chunks))); req.on('error',reject); });
 }
-function readBody(req,max){ req.setEncoding('utf8'); const limit=Number(max)||2e6; return new Promise((resolve,reject)=>{ let d=''; req.on('data',c=>{d+=c; if(d.length>limit){reject(new Error('too large'));req.destroy()}}); req.on('end',()=>{ try{resolve(d?JSON.parse(d):{})}catch(e){resolve({})} }); req.on('error',reject); }); }
+function readBody(req,max){ req.setEncoding('utf8'); const limit=Number(max)||2e6; return new Promise((resolve,reject)=>{ let d=''; req.on('data',c=>{d+=c; if(d.length>limit){reject(new Error('too large'));req.destroy()}}); req.on('end',()=>{ try{resolve(d?JSON.parse(d):{})}catch(e){reject(Object.assign(Error('无法解析提交内容，请重新检查'),{status:400}))} }); req.on('error',reject); }); }
 const MIME={'.xlsx':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.json':'application/json; charset=utf-8','.csv':'text/csv; charset=utf-8','.mp4':'video/mp4','.webm':'video/webm','.jpg':'image/jpeg'};
 const MAP=_IS_KIT
   ? {'/':'promo.html','/promo':'promo.html','/hw-setup':'hw-setup.html','/live':'live.html','/live.html':'live.html','/course':'course/course.html','/course.html':'course/course.html','/grader':'course/grader.html','/grader.html':'course/grader.html','/admin':'course/admin.html','/admin.html':'course/admin.html','/ops':'course/admin.html','/join':'live.html','/screen':'screen.html','/course-screen':'course-screen.html','/remote':'remote.html','/login':'login.html','/shell':'course-shell.html','/teachers':'teachers.html','/packages':'packages.html','/report':'report.html','/package-edit':'package-edit.html','/room':'room.html','/home':'home.html','/room-setup':'room-setup.html','/demo':'demo.html','/architecture':'architecture.html','/scene':'scene.html','/flow':'flow.html'}
@@ -1314,15 +1333,43 @@ const MAP=_IS_KIT
 function serveStatic(res,pathname){
   let rel=MAP[pathname] || decodeURIComponent(pathname).replace(/^\/+/,'');
   const abs=path.resolve(ROOT,rel);
-  if(!abs.startsWith(ROOT)) return send(res,403,{ok:false,error:'forbidden'});
+  const relPath=path.relative(ROOT,abs);
+  if(relPath.startsWith('..')||path.isAbsolute(relPath)||relPath.split(path.sep)[0].toLowerCase()==='data'||path.extname(abs)==='.mjs')
+    return send(res,404,'not found','text/plain');
   fs.readFile(abs,(err,buf)=>{ if(err) return send(res,404,'not found','text/plain; charset=utf-8'); send(res,200,buf,MIME[path.extname(abs).toLowerCase()]||'application/octet-stream'); });
 }
-const server=http.createServer(async (req,res)=>{
+function authorize(req,res,u){
+  if(!AUTH_REQUIRED)return true;
+  const p=u.pathname;
+  const page=p.replace(/^\/(?:course\/)?(admin|grader)\.html$/,'/$1').replace(/\.html$/,'');
+  const html=Roles.staffPages.has(page);
+  const action=html?Roles.pageAction(page):Roles.routeAction(p,u.searchParams.get('view'));
+  if(!action)return true;
+  if(p==='/api/admin/homework/zip'&&req.method==='GET'){
+    const exp=Number(u.searchParams.get('exp')||0),sig=u.searchParams.get('sig');
+    const task=u.searchParams.get('task')||'',student=u.searchParams.get('student')||'';
+    if(exp>Math.floor(Date.now()/1000)&&sig&&sig===hwZipSig(ctxRoom(),exp,task,student))return true;
+  }
+  const t=getTeacher(req);
+  const code=page==='/room-setup'?String(u.searchParams.get('code')||ctxRoom()).toUpperCase():ctxRoom();
+  if(t&&!getCookieTeacher(req)&&t.role!=='admin'&&!['account','instructor'].includes(action)&&!u.searchParams.get('room')){
+    send(res,403,{ok:false,error:'使用个人令牌操作场次时请带上场次码'});return false;
+  }
+  if(Roles.granted(t,action,()=>access(t,code)))return true;
+  if(html){res.writeHead(302,{Location:t?'/home':'/login'});res.end();}
+  else send(res,t?403:401,{ok:false,error:t?'当前角色未获此场次操作权限':'请先登录讲师账号'});
+  return false;
+}
+async function serve(req,res){
   const u=new URL(req.url,'http://x');
   const p=u.pathname;
   if(req.method==='OPTIONS') return send(res,204,'');
-  const roomQ=p==='/flow'?null:u.searchParams.get('room');
+  const roomQ=p==='/flow'?'':String(u.searchParams.get('room')||'').toUpperCase();
+  if(roomQ&&roomQ!==DEFAULT_ROOM&&!validRoom(roomQ)&&p.startsWith('/api/'))return send(res,400,{ok:false,error:'请核对场次码'});
+  if(roomQ&&roomQ!==DEFAULT_ROOM&&req.method==='POST'&&p.startsWith('/api/')&&
+    !fs.existsSync(roomStateFile(roomQ)))return send(res,404,{ok:false,error:'场次不存在或已删除，请重新选择'});
   setRoom(roomQ || cookieRoom(req) || DEFAULT_ROOM);
+  if(!authorize(req,res,u))return;
   if(roomQ && validRoom(roomQ)) res.setHeader('Set-Cookie','gtsc_room='+roomQ+'; Path=/; SameSite=Lax');
   if(p==='/embed.js'){
     const js="(function(){var s=document.currentScript;var room=(s.getAttribute('data-room')||'').toUpperCase();var w=s.getAttribute('data-widget')||'poll';var h=Number(s.getAttribute('data-height')||360);var f=document.createElement('iframe');f.src='/embed?room='+room+'&widget='+w;f.style.cssText='width:100%;height:'+h+'px;border:0;border-radius:12px;background:#081813';s.parentNode.insertBefore(f,s.nextSibling);})();";
@@ -1386,18 +1433,18 @@ const server=http.createServer(async (req,res)=>{
       if(corpInfo&&corpInfo.name&&!me.nick) me.nick=corpInfo.name;
       const uid=me.unionId||me.openId||'';
       if(corpInfo&&corpInfo.dept) me._dept=corpInfo.dept;
+      let changed=false;
       const teachers=loadTeachers();
       let t=teachers.filter(x=>(uid&&(x.dingUnionId===uid||x.dingOpenId===uid))||(!uid&&x.id==='t-bootstrap'))[0];
       if(!t && uid){ const orphans=teachers.filter(x=>!x.dingUnionId&&!x.dingOpenId); t=orphans.find(x=>x.id==='t-bootstrap')||orphans.find(x=>x.name===me.nick)||(orphans.length===1?orphans[0]:null); }
       if(!t && teachers.length===0){
         t={id:'t-bootstrap',name:me.nick||'首位讲师',role:'admin',dept:'',dingUnionId:me.unionId||'',dingOpenId:me.openId||'',avatar:me.avatarUrl||'',createdAt:new Date().toISOString()};
-        teachers.push(t);
+        teachers.push(t);changed=true;
       }
       if(!t){
         t={id:'t-'+Date.now().toString(36),name:me.nick||'钉钉讲师',role:'teacher',dept:'',dingUnionId:me.unionId||'',dingOpenId:me.openId||'',avatar:me.avatarUrl||'',createdAt:new Date().toISOString()};
-        teachers.push(t);
+        teachers.push(t);changed=true;
       }
-      let changed=false;
       if(me.unionId && !t.dingUnionId){ t.dingUnionId=me.unionId; changed=true; }
       if(me.openId && !t.dingOpenId){ t.dingOpenId=me.openId; changed=true; }
       if(me.avatarUrl && !t.avatar){ t.avatar=me.avatarUrl; changed=true; }
@@ -1475,12 +1522,18 @@ const server=http.createServer(async (req,res)=>{
   }
   if(p==='/api/teachers/update' && req.method==='POST'){
     const b=await readBody(req); const list=loadTeachers(); const t=list.filter(function(x){return x.id===b.id})[0];
+    if(b.role!==undefined&&!Roles.roles.includes(b.role))return send(res,400,{ok:false,error:'请核对账号角色'});
     if(!t) return send(res,404,{ok:false,error:'not found'});
     ['name','role','dept','dingUnionId','dingOpenId'].forEach(function(k){ if(b[k]!==undefined) t[k]=String(b[k]||''); });
     saveTeachers(list); return send(res,200,{ok:true,teacher:t});
   }
   if(p==='/api/teachers/delete' && req.method==='POST'){
-    const b=await readBody(req); const list=loadTeachers().filter(x=>x.id!==b.id); saveTeachers(list);
+    const b=await readBody(req);
+    const teachers=loadTeachers();
+    if(b.id===getTeacher(req)?.id)return send(res,400,{ok:false,error:'不能删除当前登录账号'});
+    const list=teachers.filter(x=>x.id!==b.id);
+    if(list.length===teachers.length)return send(res,404,{ok:false,error:'成员已变更，请刷新'});
+    saveTeachers(list);
     return send(res,200,{ok:true});
   }
   if(p==='/api/room/upload' && req.method==='POST'){
@@ -1556,8 +1609,6 @@ const server=http.createServer(async (req,res)=>{
       return send(res,200,{ok:true,filename:b.filename,chars:text.length,text:text.slice(0,200000)});
     }catch(e){ return send(res,400,{ok:false,error:String(e.message||e)}); }
   }
-  if(AUTH_REQUIRED && (p.startsWith('/api/generate/')||p==='/api/package'||p==='/api/packages'||p.startsWith('/api/package/')) && !getTeacher(req))
-    return send(res,401,{ok:false,error:'请先登录讲师账号'});
   if(p==='/api/generate/apply-homework' && req.method==='POST'){
     const b=await readBody(req); const id=String(b.pkg||'');
     if(!/^pkg-[a-z0-9]+$/.test(id)) return send(res,400,{ok:false,error:'bad package'});
@@ -1733,25 +1784,6 @@ const server=http.createServer(async (req,res)=>{
     const ct=ext==='html'?'text/html; charset=utf-8':ext==='css'?'text/css; charset=utf-8':ext==='js'?'text/javascript; charset=utf-8':ext==='svg'?'image/svg+xml':'application/octet-stream';
     return send(res,200,fs.readFileSync(file),ct);
   }
-  if(AUTH_REQUIRED){
-    const cookieTeacher=getCookieTeacher(req);
-    const tokenTeacher=cookieTeacher?null:teacherByMcpToken(bearerToken(req));
-    const teacher=cookieTeacher||tokenTeacher;
-    let htmlGuarded=(p==='/hw-setup'||p==='/ops'||p==='/admin'||p==='/grader'||p==='/shell'||p==='/teachers'||p==='/packages'||p==='/report'||p==='/remote'||p==='/package-edit'||p==='/room'||p==='/home'||p==='/room-setup');
-    let apiGuarded=(p.indexOf('/api/admin')===0)||(p.indexOf('/api/teachers')===0)||(p.indexOf('/api/rooms')===0)||(p==='/api/report')||(p==='/api/report.csv')||(p.indexOf('/api/packages')===0)||(p.indexOf('/api/generate')===0)||(p.indexOf('/api/package')===0)||(p==='/api/extract')||(p==='/api/dingtalk/diag')||(p==='/api/dingtalk/debug')||(p==='/api/dingtalk/refresh')||(p==='/api/room/upload')||(p==='/api/room/markdown')||(p==='/api/room/deletefile')||(p==='/api/room/renamefile')||(p==='/api/quiz-export.csv')||(p==='/api/admin/homework/zip');
-    if(p==='/report' && u.searchParams.get('embed')==='1') htmlGuarded=false;
-    if(p==='/api/screen/perf'||p==='/api/screen/tab') apiGuarded=false;
-    if(p==='/api/admin/homework/zip'&&req.method==='GET'){
-      const _exp=Number(u.searchParams.get('exp')||0), _sig=String(u.searchParams.get('sig')||'');
-      const _task=String(u.searchParams.get('task')||''), _student=String(u.searchParams.get('student')||'');
-      if(_exp>Math.floor(Date.now()/1000)&&_sig&&_sig===hwZipSig(ctxRoom(),_exp,_task,_student)) apiGuarded=false;
-    }
-    if(p==='/api/report' && u.searchParams.get('embed')==='1') apiGuarded=false;
-    if(p==='/api/quiz-export.csv' && u.searchParams.get('embed')==='1') apiGuarded=false;
-    if(htmlGuarded&&!teacher){ res.writeHead(302,{Location:'/login'}); return res.end(); }
-    if(apiGuarded&&!teacher) return send(res,401,{ok:false,error:'login required'});
-    if(apiGuarded&&tokenTeacher&&tokenTeacher.role!=='admin'){ const _rq=u.searchParams.get('room'); if(_rq){ if(!canMcpRoom(tokenTeacher,ctxRoom())) return send(res,403,{ok:false,error:'该 MCP 令牌无权访问这个场次'}); } else if(p!=='/api/rooms'&&p!=='/api/rooms/create'){ return send(res,403,{ok:false,error:'使用 MCP 令牌调用后台接口时必须带 ?room=场次码'}); } }
-  }
   if(p==='/api/rooms' && req.method==='GET') return send(res,200,{ok:true,rooms:listRooms(getTeacher(req)),current:ctxRoom()});
   if(p==='/api/rooms/create' && req.method==='POST'){
     const b=await readBody(req);
@@ -1762,6 +1794,7 @@ const server=http.createServer(async (req,res)=>{
     const b=await readBody(req); const code=String(b.code||'').toUpperCase();
     if(code===DEFAULT_ROOM) return send(res,400,{ok:false,error:'默认房间不可修改'});
     if(!validRoom(code)) return send(res,400,{ok:false,error:'房间码不对'});
+    if(AUTH_REQUIRED&&access(getTeacher(req),code)!=='manager')return send(res,403,{ok:false,error:'请由场次负责人处理'});
     let meta={}; try{ meta=JSON.parse(fs.readFileSync(roomMetaFile(code),'utf8')); }catch(e){ return send(res,404,{ok:false,error:'房间不存在'}); }
     const oldCity=meta.city||''; const oldDate=meta.date||''; const oldProject=meta.project||'';
     const oldAutoCity=oldDate+' '+(oldCity||'未设城市');
@@ -1781,32 +1814,35 @@ const server=http.createServer(async (req,res)=>{
     }else if(currentAuto){ nextTitle=autoTitle; }
     meta.title=nextTitle; meta.city=nextCity; meta.date=nextDate; meta.province=nextProvince; meta.project=nextProject;
     fs.writeFileSync(roomMetaFile(code), JSON.stringify(meta,null,1));
+    clearRoomMetaCache(code);
     return send(res,200,{ok:true,meta});
   }
   if(p==='/api/rooms/delete' && req.method==='POST'){
     const b=await readBody(req); const code=String(b.code||'').toUpperCase();
     if(code===DEFAULT_ROOM) return send(res,400,{ok:false,error:'默认房间不可删除'});
     if(!validRoom(code)) return send(res,400,{ok:false,error:'房间码不对'});
+    if(AUTH_REQUIRED&&access(getTeacher(req),code)!=='manager')return send(res,403,{ok:false,error:'请由场次负责人处理'});
     const dir=path.join(ROOMS_DIR,code);
     if(!fs.existsSync(dir)) return send(res,404,{ok:false,error:'房间不存在'});
     fs.rmSync(dir,{recursive:true,force:true});
+    delete roomCache[code];clearRoomMetaCache(code);
     return send(res,200,{ok:true,code});
   }
   if(p==='/api/rooms/clear' && req.method==='POST'){
     const b=await readBody(req); const code=String(b.code||'').toUpperCase();
     if(!validRoom(code)) return send(res,400,{ok:false,error:'房间码不对'});
+    if(AUTH_REQUIRED&&access(getTeacher(req),code)!=='manager')return send(res,403,{ok:false,error:'请由场次负责人处理'});
     const f=roomStateFile(code); if(!fs.existsSync(f)) return send(res,404,{ok:false,error:'房间不存在'});
     enterRoom(code); const _blankState=blank(); roomCache[code]=_blankState; const _ctx=requestCtx.getStore(); if(_ctx)_ctx.state=_blankState; saveRoom(code,_blankState);
     return send(res,200,{ok:true,code});
   }
   if(p==='/api/screen/perf' && req.method==='POST'){
     const b=await readBody(req); const g=String(b.group||''); const d=Math.max(-10,Math.min(10,Number(b.delta)||0));
-    if(!state.groups[g]) return send(res,400,{ok:false,error:'分组不存在'});
-    state.groups[g].perf=(state.groups[g].perf||0)+d; state.updatedAt=new Date().toISOString(); save();
-    return send(res,200,{ok:true,group:g,perf:state.groups[g].perf});
+    const perf=changeGroupScore(g,d);
+    return send(res,200,{ok:true,group:g,perf});
   }
   if(p==='/api/screen/tab' && req.method==='POST'){ const b=await readBody(req); const t=String(b.tab||''); if(['base','poll','groups','homework','quiz'].indexOf(t)<0) return send(res,400,{ok:false,error:'tab 不支持'}); state.config=state.config||{}; state.config.screenDataTab=t; state.config.screenView='data'; state.updatedAt=new Date().toISOString(); save(); return send(res,200,{ok:true,screenView:'data',screenDataTab:t}); }
-  if(p==='/api/screen') return send(res,200,screenView());
+  if(p==='/api/screen')return send(res,200,{...screenView(),canOperate:Roles.allows(access(getTeacher(req),ctxRoom()),'operate')});
   if(p==='/api/stream'){
     res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-cache','Connection':'keep-alive','Access-Control-Allow-Origin':'*'});
     res.write('retry: 3000\n\n');
@@ -1841,6 +1877,28 @@ const server=http.createServer(async (req,res)=>{
       return send(res,200,pack.buf,'application/zip');
     }catch(e){ return send(res,500,String(e.message||e),'text/plain; charset=utf-8'); }
   }
+  if(p==='/api/admin/team'&&['GET','POST'].includes(req.method)){
+    const room=ctxRoom(),file=roomMetaFile(room);
+    const body=req.method==='POST'?await readBody(req):null;
+    requireValid(room!==DEFAULT_ROOM&&fs.existsSync(file),'请选取有场次信息的课堂');
+    const meta=JSON.parse(fs.readFileSync(file,'utf8'));
+    const choices=loadTeachers().filter(t=>t.id!==meta.owner&&Roles.assignable.includes(t.role))
+      .map(({id,name,role,dept})=>({id,name,role,dept:dept||''}));
+    let members=Array.isArray(meta.collaborators)?meta.collaborators:[];
+    const revision=()=>Assessment.version([members,choices]);
+    if(body){
+      checkVersion(body.revision,revision(),true);
+      requireValid(Array.isArray(body.members)&&body.members.every(id=>choices.some(t=>t.id===id)),'成员信息已变化，请重新打开');
+      members=[...new Set(body.members)];
+      meta.collaborators=members;
+      const tmp=file+'.'+crypto.randomUUID()+'.tmp';
+      try{
+        fs.writeFileSync(tmp,JSON.stringify(meta,null,1),{mode:fs.statSync(file).mode & 0o777});
+        fs.renameSync(tmp,file);clearRoomMetaCache(room);
+      }finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp)}
+    }
+    return send(res,200,{ok:true,members,choices,revision:revision()});
+  }
   if(p==='/api/admin/package-impact'&&req.method==='GET'){
     const type=u.searchParams.get('type');
     if(!['quiz','homework'].includes(type))return send(res,400,{ok:false,error:'请选择题库或作业'});
@@ -1851,7 +1909,8 @@ const server=http.createServer(async (req,res)=>{
     if(view==='settings'){
       return send(res,200,{ok:true,room:ctxRoom(),model:publicModel()});
     }
-    return send(res,200,view==='remote'?controllerView():adminView(view==='grading'));
+    const role=access(getTeacher(req),ctxRoom());
+    return send(res,200,{...(view==='remote'?controllerView():adminView(view==='grading')),role});
   }
         if(p==='/api/report'){
           const students=Object.keys(state.students).map(k=>Object.assign({key:k},state.students[k]));
@@ -1859,7 +1918,7 @@ const server=http.createServer(async (req,res)=>{
           const byTask={}; subs.forEach(x=>{byTask[x.task]=(byTask[x.task]||0)+1});
           const quiz=state.quiz||{};
           const answers=Object.keys(quiz.answers||{}).map(k=>{const a=quiz.answers[k];return {key:k,score:a.pending?null:a.score,pending:!!a.pending,total:a.total,at:a.at}});
-          return send(res,200,{ok:true,room:ctxRoom(),generatedAt:new Date().toISOString(),students,groups:screenView().groups,poll:screenView().poll,quiz:{paper:screenView().quiz,answers},submissions:{count:subs.length,byTask,list:subs},timer:state.timer||null});
+          return send(res,200,{ok:true,room:ctxRoom(),role:access(getTeacher(req),ctxRoom()),generatedAt:new Date().toISOString(),students,groups:screenView().groups,poll:screenView().poll,quiz:{paper:screenView().quiz,answers},submissions:{count:subs.length,byTask,list:subs},timer:state.timer||null});
         }
         if(p==='/api/quiz-export.csv'){
           const q=state.quiz||{}; const ans=q.answers||{}; const pz=q.paper||{};
@@ -2274,6 +2333,13 @@ const server=http.createServer(async (req,res)=>{
     return send(res,200,fs.readFileSync(path.join(ROOT,'login.html')),'text/html; charset=utf-8');
   }
   serveStatic(res,p);
-});
+}
+const server=http.createServer((req,res)=>requestCtx.run({},()=>{
+  serve(req,res).catch(err=>{
+    if(res.headersSent||res.destroyed){if(!res.writableEnded)res.end();return;}
+    if(!err.status)console.error('Request failed',err.code||err.name);
+    send(res,err.status||500,{ok:false,error:err.status?err.message:'系统无法处理当前请求，请核对场次和服务状态'});
+  });
+}));
 function lanIPs(){ const out=[]; const nets=os.networkInterfaces(); for(const n of Object.keys(nets)){ for(const a of nets[n]||[]){ if(a.family==='IPv4'&&!a.internal) out.push(a.address); } } return out; }
 server.listen(PORT,'0.0.0.0',4096,()=>{ console.log('camp server on http://0.0.0.0:'+PORT); console.log('LAN: '+lanIPs().map(ip=>'http://'+ip+':'+PORT).join('  ')); console.log('ROOT='+ROOT); });

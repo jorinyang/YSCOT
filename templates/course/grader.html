@@ -125,7 +125,8 @@ async function refresh(){
   try{next=await api('/api/admin/state?view=grading')}
   catch(e){if(id===version){$('svc').textContent='连接中断';$('svc').className='pill offline'}return}
   if(id!==version)return;
-  st=next;
+      st=next;
+    ['exportBtn','downloadAll','room-reset'].forEach(id=>$(id).hidden=st.role==='assistant');
   $('svc').textContent='已连接';$('svc').className='pill on';
   TASKS=YSGrading.tasksFor(st);
   hwOpen=!!st.hwOpen;reviewOpen=st.reviewEnabled!==false;

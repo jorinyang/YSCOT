@@ -280,13 +280,18 @@ function render(){
   if(wsv)wsv.textContent=tm.running?('进行中 · '+Math.max(0,Math.round((tm.endAt-Date.now())/60000))+' 分钟'):'未开始';
   if(wss)wss.textContent=(state&&state.config&&state.config.workshopOpen)?'已推送':(state&&state.config?'未推送':'—');
   /* 模型管理 */
+  var manage=state.role!=='assistant';
+  ['mdSave','mdTest','mdKey','mdBase','mdModel'].forEach(function(id){
+    var node=document.getElementById(id);
+    if(!manage)node.disabled=true;
+  });
   var md=(state&&state.model)||{};
   var mk=document.getElementById('mdKey'),mb=document.getElementById('mdBase'),mm=document.getElementById('mdModel'),ms=document.getElementById('mdStat');
   if(!window.modelDirty){
     window.modelRevision=md.revision;
     if(mb&&document.activeElement!==mb)mb.value=md.baseUrl||'';
     if(mm&&document.activeElement!==mm)mm.value=md.model||'';
-    if(ms)ms.textContent=md.hasKey?'已配置 · '+md.model:'未配置 · 可手动评分';
+    if(ms)ms.textContent=!manage?'由场次负责人管理设置':md.hasKey?'已配置 · '+md.model:'未配置 · 可手动评分';
   }
   YSExam.sync(state);
   /* 抢答控制与结果显示在遥控器 */

@@ -183,11 +183,14 @@
     YS.reveal($('wsCard'));
   }
 
+  let localTab='',previousSource='';
   function render(d,replay=false){
+    if(d.canOperate!==false||d.screenView!=='data'||d.screenDataTab!==previousSource)localTab='';
+    previousSource=d.screenDataTab;
     lastData=d;
     const before=view,previous=tab;
     view=['course','workshop'].includes(d.screenView)?d.screenView:'data';
-    tab=tabs.includes(d.screenDataTab)?d.screenDataTab:'base';
+    tab=localTab||(tabs.includes(d.screenDataTab)?d.screenDataTab:'base');
     const changed=replay||before!==view||previous!==tab;
     if(previous!==tab){quizPage=0;quizMode='people'}
     if(view!=='course'&&before==='course'){
@@ -235,6 +238,9 @@
   }
   async function select(next){
     if(!tabs.includes(next))return;
+    if(lastData?.canOperate===false){
+      localTab=next;render(lastData);return;
+    }
     pending=next;epoch++;
     if(request){request.abort();request=null}
     document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-busy',String(b.dataset.tab===next)));
