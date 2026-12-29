@@ -3,7 +3,7 @@ window.YSGrading=(()=>{
   'use strict';
   const {R,$,e,icon,api,dialog,confirm,run,msg,reviewTools,reviewParams,recommend}=YSStudio;
   const suggestions=new Map();
-  let currentStudent='',work=[],saving=false;
+  let currentStudent='',work=[],saving=false,closeRequested=false;
   function tasksFor(d){
     const list=R.taskList(d), ids=new Set(list.map(t=>t.id));
     for(const sub of (d.submissions||[])){
@@ -186,21 +186,30 @@ window.YSGrading=(()=>{
       }
       if(!R.points(total.value,t.pts,true)){msg(status,'请输入 0 至 '+t.pts+' 的总分，最多一位小数。','error');return;}
       if(savedScore(s)!=null && !(await confirm('确认更新这份评分？','目前为 '+savedScore(s)+' 分，将更新到 '+total.value+' 分。上次记录将保留。','确认更新')))return;
-      saving=true;
+      saving=true;closeRequested=false;
+      let saved=false;
       try{
         await run(btn,async()=>{
           const score={total:Number(total.value),feedback:feedback.value.trim(),assisted,items:byItem?read():[]};
           const result=await api('score',{key:s.key,revision:s.revision,score});
           suggestions.delete(s.key);
           work[i]={...s,score:result.score,revision:result.revision,reviews:[...(s.reviews||[]),...(s.score?[{at:result.score.at,previous:s.score}]:[])]};
+          // The save response is authoritative. Allow reopening immediately even on a slow list refresh.
+          const index=st.submissions.findIndex(row=>row.key===s.key);
+          if(index!==-1&&st.submissions[index].revision===s.revision)st.submissions[index]=work[i];
           el.outerHTML=card(work[i],i);
           const fresh=$('detailBody').querySelector('[data-sub="'+i+'"]');
           wire(fresh,i);
           msg(fresh.querySelector('[data-grade-msg]'),'评分已保存 · 学员可查看反馈','good');
           YS.pop(fresh.querySelector('.grade-saved'));
-          await refresh();
+          void refresh();
+          saved=true;
         },status,'保存中');
-      }finally{saving=false;}
+      }finally{
+        saving=false;
+        if(saved&&closeRequested)void close();
+        closeRequested=false;
+      }
     };
   }
   function open(key,preferred){
@@ -217,7 +226,7 @@ window.YSGrading=(()=>{
     $('detailBody').scrollTop=0;YS.reveal(dlg);
   }
   async function close(){
-    if(saving)return;
+    if(saving){closeRequested=true;return;}
     if($('detailBody').querySelector('[data-dirty]') && !await confirm('放弃未保存的评分？','关闭后，本次没有保存的修改会丢失。','放弃',true))return;
     $('detailCard').close();
   }

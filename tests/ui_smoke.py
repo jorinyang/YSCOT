@@ -238,6 +238,9 @@ def check_grading(teacher):
     file = page.locator('#detailBody a').first
     href = file.get_attribute('href')
     assert 'room=K7P2' in href and teacher.request.get(href).body() == b'example'
+    # Hold the follow-up list refresh. A committed score must not lock the detail dialog.
+    refreshing=[]
+    page.route('**/api/admin/state?view=grading*',lambda route:refreshing.append(route),times=1)
     with page.expect_request('**/api/admin/score?*') as saving:
         page.locator('#detailBody input[type=number]').first.fill('13')
         page.locator('[data-ovr]').first.click()
@@ -245,6 +248,8 @@ def check_grading(teacher):
     expect(page.locator('#detailBody')).to_contain_text('13 / 20')
     page.keyboard.press('Escape')
     expect(page.locator('#detailCard')).not_to_be_visible()
+    assert refreshing
+    refreshing[0].continue_()
     page.evaluate('refresh()')
     page.locator('#subs [data-open]').last.click()
     expect(page.locator('#studentTitle')).to_contain_text('测试学员')
