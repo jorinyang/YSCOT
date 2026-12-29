@@ -373,7 +373,7 @@ def trial_materials(browser):
         guest=browser.new_context(base_url=base,locale='zh-CN',accept_downloads=True)
         demo=new_page(guest)
         calls=[]
-        demo.on('request',lambda r:calls.append(r.url) if '/api/' in r.url else None)
+        demo.on('request',lambda r:calls.append(r.url) if '/api/' in r.url or r.url.endswith('.mp4') else None)
         demo.goto('/demo#practice')
         expect(demo.locator('.seats i')).to_have_count(100)
         expect(demo.locator('.seats .attended')).to_have_count(81)
@@ -394,9 +394,17 @@ def trial_materials(browser):
             target=Path(tmp)/(key+'.json')
             dl.value.save_as(target)
             assert target.read_bytes()==(ROOT/'templates/assets'/('trial-'+key+'.json')).read_bytes()
-        assert not calls
+        assert not calls, calls
+        expect(demo.locator('video')).to_have_count(0)
+        if demo.evaluate("document.createElement('video').canPlayType('video/mp4; codecs=\"avc1.640028\"')"):
+            demo.locator('a.film').first.click()
+            clip=demo.locator('video').first
+            demo.wait_for_function("document.querySelector('video')?.currentTime > 0")
+            clip.evaluate("v=>v.pause()")
+            assert 76 <= clip.evaluate("v=>v.duration") < 77
+            assert clip.evaluate("v=>v.currentSrc.endsWith('/assets/assessment.mp4') && v.readyState>=2 && !v.error")
         guest.close()
-        print('PASS  Local trial feedback, sample answers and three direct downloads without classroom requests')
+        print('PASS  Local trial, answers and three downloads before any video transfer. Playback on demand')
         teacher=browser.new_context(base_url=base,locale='zh-CN')
         assert teacher.request.post('/auth/local',data={'password':'demo'}).ok
         p=new_page(teacher)
