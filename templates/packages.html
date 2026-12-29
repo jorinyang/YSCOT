@@ -12,7 +12,7 @@
   <nav class="ys-links">
     <a class="ys-link" href="/home"><i data-icon="back"></i>工作台</a>
     <a class="ys-link" href="/shell"><i data-icon="screen"></i>播放课程</a>
-    <a class="ys-link" href="/teachers"><i data-icon="users"></i>讲师管理</a>
+    <a class="ys-link" href="/flow#package/1" target="_blank" rel="noopener"><i data-icon="flow"></i>复用流程</a>
   </nav>
 </header>
 <main class="ys-wrap">
@@ -26,6 +26,15 @@
       <button data-kind="singleForm">AI 生成课程页</button>
       <button data-kind="seriesForm">AI 生成整套课程</button>
     </nav>
+    <div id="modelSource" hidden>
+      <div class="row">
+        <label>使用哪个场次的模型<select id="pkgScope" disabled></select></label>
+        <span class="small" role="status" id="pkgModel"></span>
+        <a id="pkgSettings" class="ys-link" href="/home#model" target="_blank" rel="noopener">模型设置<i data-icon="upRight"></i></a>
+        <button id="pkgRetry" class="btn sm ghost">重新读取</button>
+      </div>
+      <p class="small">只发送下方输入的课程素材，请先移除个人信息。生成结果保存到课程包，应用到场次前需另行确认。</p>
+    </div>
     <form id="uploadForm">
       <div class="row">
         <label>课程名称<input id="title" placeholder="留空时使用文件名"></label>
@@ -39,7 +48,7 @@
       <div class="row"><button class="btn primary" id="ai">生成课程页</button><span class="small" id="aimsg" role="status"></span></div>
     </form>
     <form id="seriesForm" hidden>
-      <p class="small">使用工作台配置的模型生成宣传页、课程页、题库、素材和作业。请提供课程大纲或课件内容。</p>
+      <p class="small">生成宣传页、课程页、题库、素材和作业。大纲和课件各限 8000 字，生成整套课程最多请求模型 4 次。</p>
       <div class="row">
         <label>课程名称<input id="genTitle" placeholder="课程名称"></label>
         <label>提取文件内容 · 最大 15 MB<input id="genFile" type="file" accept=".docx,.pptx,.pdf,.md,.txt,.html,.htm"></label>
@@ -61,5 +70,6 @@
 </main>
 <script src="/ui.js"></script>
 <script src="/dialog.js"></script>
+<script src="/model-room.js"></script>
 <script src="/packages.js"></script>
 </body></html>

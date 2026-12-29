@@ -60,6 +60,7 @@ export function prepareTasks(st,{tasks,revision},fromPackage=false) {
 export function prepareBank(st,{bank,action,revision}) {
   checkVersion(revision,bankVersion(st));
   requireValid(!st.quiz?.paper?.active,'请先收卷，避免后进入的学员抽到不同题库',409);
+  requireValid(action!=='replace'||!Object.values(st.quiz?.answers||{}).some(a=>a.pending),'上一场仍有待阅卷的答卷，请先完成复核',409);
   requireValid(['append','replace'].includes(action),'请选择追加或替换题库');
   requireValid(bank && typeof bank==='object' && Object.keys(bank).every(t=>types.includes(t)&&Array.isArray(bank[t])),'请使用标准题库格式');
   const next=Rules.byType(t=>action==='append'?[...(st.quiz?.bank?.[t]||[])]:[]);
@@ -176,9 +177,9 @@ async function ask(chat,kind,task,data,schema,tokens=3600) {
   requireValid(parsed&&typeof parsed==='object'&&!Array.isArray(parsed),'模型未返回完整 JSON，请缩小范围或改用手工填写',502);
   return {parsed,model:result.model,ms:result.ms};
 }
-function sourceData(b) {
+function sourceData(b,limit=12000) {
   const source=text(b.source);
-  requireValid(source&&source.length<=12000,'请输入 1 至 12000 字的课程素材');
+  requireValid(source&&source.length<=limit,'请输入 1 至 '+limit+' 字的课程素材');
   return {source,audience:text(b.audience).slice(0,150),level:text(b.level).slice(0,50),focus:text(b.focus).slice(0,500)};
 }
 function checkSuggestions(parsed,criteria) {
@@ -192,7 +193,7 @@ function checkSuggestions(parsed,criteria) {
     return {no:c.no,score:row.score,reason};
   });
 }
-export async function assist(st,b,chat) {
+export async function assist(st,b,chat,limit=12000) {
   const kind=b.kind;
   if(kind==='assignment'){
     const source=sourceData(b), preset=Rules.templates[Number(b.template)||0] || Rules.templates[0];
@@ -211,7 +212,7 @@ export async function assist(st,b,chat) {
     return {draft,model,ms};
   }
   if(kind==='questions'){
-    const source=sourceData(b);
+    const source=sourceData(b,limit);
     const plan=Rules.paperPlan({counts:b.counts,scores:Rules.byType(()=>1)});
     requireValid(!plan.errors.length && plan.count<=20,'单次生成 1 至 20 道题，每种题型数量应为非负整数');
     const {parsed,model,ms}=await ask(chat,kind,
@@ -286,4 +287,27 @@ export function quizInsights(quiz){
   }
   return {missing,items:Array.from(index.values(),x=>({...x,total:sum([x.total]),rate:x.max?Math.round(100*x.total/x.max):null}))
     .sort((a,b)=>(a.rate??101)-(b.rate??101)||b.shown-a.shown)};
+}
+
+// A course package is separate from any active class. Both use the same question rules.
+export async function bundleQuiz(source,chat) {
+  const {draft}=await assist({},{
+    kind:'questions',source,counts:{choice:6,judge:4,blank:4,short:2},level:'应用',focus:'检查课堂理解和迁移'
+  },chat,16500);
+  return Rules.byType(t=>draft.filter(x=>x.type===t));
+}
+
+export async function bundlePractice(source,chat) {
+  const {parsed}=await ask(chat,'practice','生成 4 条可直接发放的中文课堂素材和 6 份不同作业。每份有 2 至 4 个可操作要求、验收标准、具体交付物，标题不超过 80 字。',{source},{
+    materials:[{title:'素材名',content:'案例正文'}],
+    homework:[{title:'作业名',scenario:'情境',requirements:['任务要求'],deliverable:'交付物',acceptance:'验收标准'}]
+  },5200);
+  const {materials,homework}=parsed;
+  requireValid(Array.isArray(materials)&&materials.length&&materials.length<=12&&materials.every(x=>text(x?.title)&&text(x?.content)),
+    '素材内容不完整',502);
+  requireValid(Array.isArray(homework)&&homework.length&&homework.length<=6&&homework.every(x=>text(x?.title)&&text(x?.scenario)&&
+    Array.isArray(x.requirements)&&x.requirements.length&&text(x.deliverable)&&text(x.acceptance)),'作业要求不完整',502);
+  const tasks=prepareTasks({},{tasks:homework},true).tasks;
+  return {materials:materials.map(m=>({title:text(m.title).slice(0,64),content:text(m.content)})),
+    homework:tasks.map(({id,rubric,pts,...rest})=>rest)};
 }

@@ -2,8 +2,25 @@
   'use strict';
   const $=id=>document.getElementById(id),esc=YS.escape;
   let available=[];
+  const scope=YSModelRoom({select:$('pkgScope'),status:$('pkgModel'),refreshable:true,retry:$('pkgRetry'),
+    clear(){
+      $('pkgSettings').href='/home#model';
+      $('aimsg').textContent=$('genMsg').textContent='';
+    },
+    ready(m,code){$('pkgSettings').href='/home?room='+encodeURIComponent(code)+'#model'}
+  });
+  async function generate(path,body){
+    const route=scope.route(path),revision=scope.revision();
+    const lock=[$('pkgScope'),$('pkgRetry'),$('genFile'),...tabs];
+    const flags=lock.map(x=>x.disabled);
+    lock.forEach(x=>x.disabled=true);
+    try{return await YS.json(route,{...body,modelRevision:revision})}
+    finally{lock.forEach((x,i)=>x.disabled=flags[i])}
+  }
   const tabs=Array.from(document.querySelectorAll('[data-kind]'));
   function choose(kind){
+    $('modelSource').hidden=kind==='uploadForm';
+    if(kind!=='uploadForm'&&!scope.current())scope.load();
     tabs.forEach(b=>{
       const active=b.dataset.kind===kind;
       b.setAttribute('aria-pressed',String(active));
@@ -85,7 +102,7 @@
   submit('singleForm','ai','aimsg','正在生成课程页…',async()=>{
     const content=$('content').value.trim();
     if(!content)throw Error('请填写课程素材');
-    const d=await YS.json('/api/packages/ai',{content});
+    const d=await generate('/api/packages/ai',{content});
     $('aimsg').textContent='已生成 '+d.title;
   });
   $('genFile').onchange=async function(){
@@ -102,7 +119,7 @@
       });
       const result=await YS.json('/api/extract',{filename:file.name,data});
       $('genCourseware').value=[$('genCourseware').value,result.text].filter(Boolean).join('\n\n');
-      $('genFileMsg').textContent='已提取 '+file.name+' · '+result.chars+' 字';
+      $('genFileMsg').textContent='已提取 '+file.name+' · '+result.chars+' 字'+($('genCourseware').value.length>8000?' · 请删减到 8000 字以内':'');
     }catch(error){$('genFileMsg').textContent=error.message}
     finally{this.value='';this.disabled=$('genBtn').disabled=false}
   };
@@ -111,7 +128,8 @@
     const outline=$('genOutline').value.trim(),courseware=$('genCourseware').value.trim();
     if(!outline&&!courseware)throw Error('请填写课程大纲或课件内容');
     $('genResult').replaceChildren();
-    const d=await YS.json('/api/generate/course',{title,outline,courseware});
+    if(outline.length>8000||courseware.length>8000)throw Error('大纲和课件各限 8000 字，当前为 '+outline.length+' 和 '+courseware.length+' 字，请先删减。');
+    const d=await generate('/api/generate/course',{title,outline,courseware});
     const c=d.counts||{},q=c.quiz||{};
     $('genMsg').textContent='生成完成 · '+d.model;
     const links={course:'课程页',promo:'宣传页',quiz:'题库文件',homework:'作业文件'};

@@ -29,13 +29,21 @@ def model_fixture():
             assert self.path == '/v1/chat/completions'
             assert self.headers.get('Authorization') == 'Bearer local-test-only'
             assert data['model'] == 'studio-test'
+            self.server.calls.append(data['model'])
             content = 'OK'
+            if '讲课大纲' in data['messages'][-1]['content']:
+                content = '# 课堂示例\n## 热身\n- 目标\n- 成果'
+            if '宣传页文案' in data['messages'][-1]['content']:
+                content = '标题：课程示例\n介绍：开始演练\n模块：明确目标\n- 反馈'
             if 'response_format' in data:
                 request = json.loads(data['messages'][-1]['content'])
                 self.server.seen.append(request)
                 kind = request['kind']
                 if kind == 'assignment':
                     answer = ASSIGNMENT
+                elif kind == 'practice':
+                    answer = {'materials':[{'title':f'素材{i}', 'content':'课堂资料'} for i in range(4)],
+                              'homework':[dict(ASSIGNMENT, title=f'作业{i}') for i in range(6)]}
                 elif kind == 'questions':
                     answer = {t: [dict(x, q=x['q']+' '+str(i+1)) for i in range(request['counts'][t])]
                               for t,x in QUESTIONS.items()}
@@ -46,7 +54,7 @@ def model_fixture():
                     answer['items'].pop()
                 if self.server.mode == 'excess':
                     answer['items'][0]['score'] = 9999
-                if self.server.mode == 'wrong count':
+                if self.server.mode == 'wrong count' and kind == 'questions':
                     answer['choice'].pop()
                 if self.server.mode == 'delay':
                     self.server.waiting.set()
@@ -67,6 +75,7 @@ def model_fixture():
     with ThreadingHTTPServer(('127.0.0.1',0), Handler) as model:
         model.mode = 'good'
         model.seen = []
+        model.calls = []
         model.waiting = threading.Event()
         model.resume = threading.Event()
         model.config = {'baseUrl':'http://127.0.0.1:%d/v1' % model.server_port,

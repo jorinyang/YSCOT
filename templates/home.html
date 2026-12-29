@@ -58,7 +58,8 @@
   <div id="pane-model" class="hidden">
     <section class="card">
       <h2><i data-icon="sliders"></i>模型服务</h2>
-      <p class="small">用于课程生成、作业评分和主观题评分。</p>
+      <p class="small">按场次配置，供课程生成、作业设计、出题与助评使用。<a id="modelFlow" href="/flow#model/1" target="_blank" rel="noopener">查看协作流程</a></p>
+      <div class="row"><label for="mRoom">应用场次</label><select id="mRoom" disabled></select></div>
       <div class="row"><label for="mBase">服务地址</label><input id="mBase" type="url" inputmode="url" spellcheck="false" autocomplete="off"></div>
       <div class="row"><label for="mModel">模型名称</label><input id="mModel" spellcheck="false" autocomplete="off"></div>
       <div class="row"><label for="mKey">API Key</label><input id="mKey" type="password" autocomplete="new-password" placeholder="留空保留现有配置"></div>
@@ -84,6 +85,7 @@
 <script src="/wave.js"></script>
 <script src="/dialog.js"></script>
 <script src="/teachers.js"></script>
+<script src="/model-room.js"></script>
 <script>
 var ME=null, ROOMS=[];
 var $=id=>document.getElementById(id), esc=YS.escape;
@@ -104,7 +106,7 @@ function show(t){
   currentPane=t;
   YS.slideMark(document.querySelector('.worknav'),document.querySelector('.worknav .on'));
   if(t==='model'&&!$('pane-model').dataset.loaded){
-    $('pane-model').dataset.loaded='true';loadModel();
+    $('pane-model').dataset.loaded='true';modelRoom.load();
   }
   if(t==='teachers'&&ME.role==='admin')loadTeachers();
 }
@@ -138,16 +140,21 @@ function loadMe(){
 function modelBusy(busy){
   for(const id of ['mTest','mSave','mBase','mModel','mKey'])$(id).disabled=busy;
 }
-async function loadModel(){
-  modelBusy(true);
-  $('mRetry').hidden=true;$('mMsg').textContent='正在读取模型配置…';
-  try{
-    const m=(await YS.json('/api/admin/state?view=settings')).model||{};
+let modelChanged=false;
+const modelRoom=YSModelRoom({select:$('mRoom'),status:$('mMsg'),retry:$('mRetry'),dirty:()=>modelChanged,
+  clear(){
+    modelChanged=false;modelBusy(true);
+    for(const id of ['mBase','mModel','mKey'])$(id).value='';
+    $('modelFlow').href='/flow#model/1';
+  },
+  ready(m,code){
     $('mBase').value=m.baseUrl||'';$('mModel').value=m.model||'';
-    $('mMsg').textContent=m.hasKey?'已配置模型服务':'尚未配置，请填写服务信息';
+    $('modelFlow').href='/flow?room='+encodeURIComponent(code)+'#model/1';
     modelBusy(false);
-  }catch(error){$('mMsg').textContent=error.message;$('mRetry').hidden=false}
-}
+  }});
+for(const id of ['mBase','mModel','mKey'])$(id).oninput=()=>{
+  modelChanged=true;$('mMsg').textContent=modelRoom.current()+' · 修改尚未保存';
+};
 var CITY_DATA=[];
 let cityPending=null;
 function loadCityData(){ if(cityPending)return cityPending;return cityPending=fetch('/assets/china-cities.json',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){ CITY_DATA=d||[]; }).catch(function(){ CITY_DATA=[]; }).finally(()=>{cityPending=null}); }
@@ -327,20 +334,23 @@ function delRoom(code){
   }});
 }
 const loadTeachers=teacherDirectory($('pane-teachers'));
-$('mRetry').onclick=loadModel;
 async function modelAction(action){
   if(!$('mBase').reportValidity())return;
   const test=action==='test';
   const b=$(test?'mTest':'mSave');
   if(b.disabled)return;
-  b.setAttribute('aria-busy','true');modelBusy(true);
+  b.setAttribute('aria-busy','true');modelBusy(true);$('mRoom').disabled=true;
   $('mMsg').textContent=test?'正在连接…':'正在保存…';
   try{
-    const d=await YS.json('/api/admin/model',{action,baseUrl:$('mBase').value.trim(),model:$('mModel').value.trim(),apiKey:$('mKey').value});
-    if(!test)$('mKey').value='';
-    $('mMsg').textContent=test?'连接正常 · '+d.model+' · '+d.ms+' ms':'已保存模型设置';
-  }catch(error){$('mMsg').textContent=error.message}
-  finally{b.removeAttribute('aria-busy');modelBusy(false)}
+    const d=await YS.json(modelRoom.route('/api/admin/model'),{action,revision:modelRoom.revision(),baseUrl:$('mBase').value.trim(),model:$('mModel').value.trim(),apiKey:$('mKey').value});
+    if(!test){
+      $('mKey').value='';modelChanged=false;
+      $('mBase').value=d.model.baseUrl;$('mModel').value=d.model.model;
+      modelRoom.setRevision(d.model.revision);
+    }
+    $('mMsg').textContent=modelRoom.current()+' · '+(test?'连接正常 · '+d.model+' · '+d.ms+' 毫秒'+(modelChanged?' · 尚未保存':''):'已保存模型设置');
+  }catch(error){$('mMsg').textContent=error.message;if(error.status===409)$('mRetry').hidden=false}
+  finally{b.removeAttribute('aria-busy');modelBusy(false);$('mRoom').disabled=false}
 }
 $('mTest').onclick=()=>modelAction('test');
 $('mSave').onclick=()=>modelAction('save');

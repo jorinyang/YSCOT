@@ -129,3 +129,5 @@ h1,h2,p,.k{margin:0}
 #pane-me .warn{margin-bottom:18px}
 @media(max-width:930px){#pane-model{grid-template-columns:1fr}}
 @media(max-width:358px){.work-title{flex-wrap:wrap;gap:10px}#courseActions{width:100%;justify-content:flex-end}#courseActions a:first-child{margin-right:auto}}
+#mRoom{flex:1;max-width:100%;min-height:44px;text-overflow:ellipsis}
+@media(max-width:720px){#mRoom{flex:1 0 100%;width:100%}}

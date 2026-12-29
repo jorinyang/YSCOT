@@ -283,6 +283,7 @@ function render(){
   var md=(state&&state.model)||{};
   var mk=document.getElementById('mdKey'),mb=document.getElementById('mdBase'),mm=document.getElementById('mdModel'),ms=document.getElementById('mdStat');
   if(!window.modelDirty){
+    window.modelRevision=md.revision;
     if(mb&&document.activeElement!==mb)mb.value=md.baseUrl||'';
     if(mm&&document.activeElement!==mm)mm.value=md.model||'';
     if(ms)ms.textContent=md.hasKey?'已配置 · '+md.model:'未配置 · 可手动评分';
@@ -381,7 +382,7 @@ function bind(){
     const btn=document.getElementById('md'+which);
     btn.onclick=()=>YSStudio.run(btn,async()=>{
       const test=which==='Test';
-      const request={action:test?'test':'save',baseUrl:base.value.trim(),model:model.value.trim(),apiKey:key.value.trim()};
+      const request={action:test?'test':'save',revision:window.modelRevision,baseUrl:base.value.trim(),model:model.value.trim(),apiKey:key.value.trim()};
       const fields=[key,base,model,document.getElementById(test?'mdSave':'mdTest')];
       fields.forEach(el=>el.disabled=true);
       try{

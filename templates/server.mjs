@@ -293,6 +293,10 @@ function modelCfg(){
   return {base,model:(fallback?process.env.DEEPSEEK_MODEL:null)||c.model||process.env.DEEPSEEK_MODEL||'deepseek-flash',
     key:c.apiKey||(useEnv?process.env.DEEPSEEK_API_KEY:'')};
 }
+function publicModel(){
+  const m=modelCfg();
+  return {baseUrl:m.base,model:m.model,hasKey:!!m.key,revision:state.config?.model?.revision||'initial'};
+}
 function editedModel(b){
   const current=modelCfg();
   const base=(String(b.baseUrl||'').trim()||current.base).replace(/\/+$/,'');
@@ -585,8 +589,7 @@ function adminView(fileStatus=false){
   const results={};
   if(state.poll.options&&state.poll.options.length){ state.poll.options.forEach((o,i)=>{results[i]=0}); Object.values(state.poll.votes||{}).forEach(v=>{ if(results[v]!==undefined) results[v]++ }); }
   const subs=Object.keys(state.submissions).map(k=>{ const p=k.split('||'); const st=state.students[p[0]]||{}; const sub=state.submissions[k]; return {key:k,studentKey:p[0],name:st.name||p[0],tail:st.tail||'',task:p[1],text:sub.text||'',note:sub.note||'',reviews:fileStatus?(sub.reviews||[]).slice(-3).map(r=>({at:r.at,previous:{total:r.previous?.total,feedback:r.previous?.feedback}})):undefined,jsonScore:sub.jsonScore,partial:!!sub.partial,revision:fileStatus?Assessment.submissionVersion(ctxState(),k):undefined,fileName:sub.fileName||'',q1:sub.q1||'',q2:sub.q2||'',q3:sub.q3||'',files:fileStatus?gradingFiles(sub,p[0]):sub.files||[],at:sub.at,manual:sub.manual||[],score:sub.score||null}; });
-  const _mc=modelCfg();
-  return {ok:true,courseFiles:courseFiles(),timer:state.timer||null,workshopOpen:!!(state.config&&state.config.workshopOpen),quiz:quizInfo,model:{baseUrl:_mc.base,model:_mc.model,hasKey:!!_mc.key},config:{...state.config,model:undefined},taskRevision:Assessment.taskVersion(ctxState()),retiredTasks:state.retiredTasks||{},groupsEnabled:groupsOn(),reviewEnabled:reviewOn(),hwCount:hwCountOn(),votePresets:state.votePresets||[],cards:state.cards||[],materials:state.materials||[],rubrics:state.rubrics||{},activeCard:(state.config&&state.config.activeCard)||'',activeCardData:(function(){var c=(state.cards||[]).filter(function(x){return x.id===(state.config&&state.config.activeCard)})[0];return c?{theme:c.theme,type:c.type,content:c.content,attrs:c.attrs}:null;})(),tasks:state.tasks||[],hwOpen:!!(state.config&&state.config.hwOpen),buzz:state.buzz||{enabled:false,running:false,winner:''},students:Object.keys(state.students).map(function(k){const st=Object.assign({key:k},state.students[k]);st.hwScore=Object.keys(state.submissions||{}).filter(function(sk){return sk.indexOf(k+'||')===0}).reduce(function(a,sk){return a+(((state.submissions[sk]||{}).score||{}).total||0)},0);const _qa=((state.quiz&&state.quiz.answers&&state.quiz.answers[k])||null);st.quizAnswered=!!_qa;st.quizAt=_qa?(_qa.at||''):'';st.quizPending=!!_qa?.pending;st.quizScore=st.quizPending?null:_qa?.score||0;st.quizTotal=_qa?(_qa.total||0):0;st.individualScore=Math.round((st.hwScore+st.quizScore)*10)/10;return st}),groups:Object.keys(state.groups).map(g=>({id:g,name:state.groups[g].name,perf:state.groups[g].perf||0,count:counts[g]})),counts,roll:state.roll||{active:false},poll:{active:state.poll.active,question:state.poll.question,options:state.poll.options,votes:state.poll.votes,results,startedAt:state.poll.startedAt},submissions:subs,updatedAt:state.updatedAt};
+  return {ok:true,courseFiles:courseFiles(),timer:state.timer||null,workshopOpen:!!(state.config&&state.config.workshopOpen),quiz:quizInfo,model:publicModel(),config:{...state.config,model:undefined},taskRevision:Assessment.taskVersion(ctxState()),retiredTasks:state.retiredTasks||{},groupsEnabled:groupsOn(),reviewEnabled:reviewOn(),hwCount:hwCountOn(),votePresets:state.votePresets||[],cards:state.cards||[],materials:state.materials||[],rubrics:state.rubrics||{},activeCard:(state.config&&state.config.activeCard)||'',activeCardData:(function(){var c=(state.cards||[]).filter(function(x){return x.id===(state.config&&state.config.activeCard)})[0];return c?{theme:c.theme,type:c.type,content:c.content,attrs:c.attrs}:null;})(),tasks:state.tasks||[],hwOpen:!!(state.config&&state.config.hwOpen),buzz:state.buzz||{enabled:false,running:false,winner:''},students:Object.keys(state.students).map(function(k){const st=Object.assign({key:k},state.students[k]);st.hwScore=Object.keys(state.submissions||{}).filter(function(sk){return sk.indexOf(k+'||')===0}).reduce(function(a,sk){return a+(((state.submissions[sk]||{}).score||{}).total||0)},0);const _qa=((state.quiz&&state.quiz.answers&&state.quiz.answers[k])||null);st.quizAnswered=!!_qa;st.quizAt=_qa?(_qa.at||''):'';st.quizPending=!!_qa?.pending;st.quizScore=st.quizPending?null:_qa?.score||0;st.quizTotal=_qa?(_qa.total||0):0;st.individualScore=Math.round((st.hwScore+st.quizScore)*10)/10;return st}),groups:Object.keys(state.groups).map(g=>({id:g,name:state.groups[g].name,perf:state.groups[g].perf||0,count:counts[g]})),counts,roll:state.roll||{active:false},poll:{active:state.poll.active,question:state.poll.question,options:state.poll.options,votes:state.poll.votes,results,startedAt:state.poll.startedAt},submissions:subs,updatedAt:state.updatedAt};
 }
 /* 【JSON 解读模块·临时】解析考试结果 JSON，提取评分（总分/等级/姓名/提示次数/各题得分）。
    通用字段名匹配（中/英），兼容不同 JSON 结构；解析不出的字段留 null，raw 保留原始 JSON。
@@ -948,19 +951,9 @@ async function dingDeptNames(ids){
     return out.join(' / ');
   }catch(e){ return ''; }
 }
-async function genJSON(prompt,maxTokens){
-  const r=await modelChat([{role:'user',content:prompt}],maxTokens||2600,true);
-  if(!r.ok) return {err:r.error};
-  let s=String(r.content||'').replace(/^[\s\S]*?\{/,'{').replace(/\}[\s\S]*$/,'}');
-  try{ return {data:JSON.parse(s)}; }catch(e){ return {err:'模型返回无法解析'}; }
-}
-
-async function genText(prompt,maxTokens){
-  let r=await modelChat([{role:'user',content:prompt}],maxTokens||3000);
-  if(r.ok && String(r.content||'').trim()) return {text:String(r.content)};
-  r=await modelChat([{role:'user',content:prompt}],(maxTokens||3000)+2500);
-  if(!r.ok) return {err:r.error};
-  return {text:String(r.content||'')};
+async function genText(prompt,maxTokens,model){
+  const r=await modelChat([{role:'user',content:prompt}],maxTokens,false,model);
+  return r.ok ? {text:String(r.content)} : {err:r.error};
 }
 function cleanText(t){ return String(t||'').replace(/```[a-zA-Z]*\n?/g,'').replace(/^\s*markdown\s*$/gim,'').trim(); }
 function parseCourseText(t){
@@ -995,45 +988,30 @@ function parsePromoText(t){
   if(!o.headline)o.headline='课程';
   return o;
 }
-function parseQuizText(t){
-  const out={choice:[],judge:[],blank:[],short:[]};
-  String(t||'').split(/\r?\n/).forEach(function(l){
-    const s=l.trim(); if(!s)return;
-    const a=s.split('|').map(function(x){return x.trim()});
-    if(a[0]==='选择'&&a.length>=7&&a[1]) out.choice.push({q:a[1],options:[a[2],a[3],a[4],a[5]].filter(Boolean),answer:(a[6]||'A').toUpperCase().replace(/[^A-D]/g,'')||'A'});
-    else if(a[0]==='判断'&&a.length>=3&&a[1]) out.judge.push({q:a[1],answer:(a[2].indexOf('错')>=0?'错':'对')});
-    else if(a[0]==='填空'&&a.length>=3&&a[1]) out.blank.push({q:a[1],answer:a[2]});
-    else if(a[0]==='简答'&&a.length>=3&&a[1]) out.short.push({q:a[1],ref:a[2]});
-  });
-  return out;
+const sectionTypes=['course','promo','quiz','materials','homework'];
+function packageRevision(dir,type){
+  requireValid(sectionTypes.includes(type),'请选择课程包栏目');
+  const file=path.join(dir,type+'.json');
+  return fs.existsSync(file)?Assessment.version(fs.readFileSync(file,'utf8')):'initial';
 }
-function parseHomeworkText(t){
-  const out=[];
-  cleanText(t).split(/\r?\n/).forEach(function(l){
-    let s=l.trim().replace(/^[-*\d.、)\s]+/,''); if(!s)return;
-    if(s.indexOf('作业|')>0) s=s.slice(s.indexOf('作业|'));
-    const a=s.split('|').map(function(x){return x.trim()});
-    if(a[0]==='作业'&&a.length>=4&&a[1]) out.push({title:a[1],scenario:a[2]||'',requirements:(a[3]||'').split(/[;；]/).filter(Boolean),deliverable:a[4]||'',acceptance:a[5]||''});
-  });
-  return out;
+function packageImpact(type){
+  const st=ctxState();
+  if(type==='quiz'){
+    const q=st.quiz||{};
+    const pending=Object.values(q.answers||{}).filter(a=>a.pending).length;
+    const active=!!q.paper?.active;
+    return {revision:Assessment.version([Assessment.bankVersion(st),q.config,active,pending]),
+      count:Rules.rows(q.bank).length,active,pending};
+  }
+  const open=!!st.config?.hwOpen;
+  const ids=new Set(Rules.taskList(st).map(x=>x.id));
+  const submitted=Object.keys(st.submissions||{}).filter(k=>ids.has(k.split('||')[1])).length;
+  return {revision:Assessment.version([Assessment.taskVersion(st),open,submitted]),count:ids.size,open,submitted};
 }
-function parseMiscText(t){
-  const materials=[], homework=[];
-  String(t||'').split(/\r?\n/).forEach(function(l){
-    const s=l.trim(); if(!s)return;
-    const a=s.split('|').map(function(x){return x.trim()});
-    if(a[0]==='素材'&&a.length>=3&&a[1]) materials.push({title:a[1],content:a.slice(2).join('\n')});
-    else if(a[0]==='作业'&&a.length>=4&&a[1]) homework.push({title:a[1],scenario:a[2]||'',requirements:(a[3]||'').split(/[;；]/).filter(Boolean),deliverable:a[4]||'',acceptance:a[5]||''});
-  });
-  return {materials:materials,homework:homework};
-}
-function normalizeQuiz(q){
-  const out={choice:[],judge:[],blank:[],short:[]};
-  (q.choice||[]).forEach(function(x,i){ const o=(x.options||[]).map(String).filter(Boolean).slice(0,4); if(o.length>=2&&x.q) out.choice.push({id:'choice-gen-'+i,type:'choice',q:String(x.q),options:o,answer:String(x.answer||'A').toUpperCase().replace(/[^A-D]/g,'')||'A'}); });
-  (q.judge||[]).forEach(function(x,i){ if(x.q) out.judge.push({id:'judge-gen-'+i,type:'judge',q:String(x.q),answer:(String(x.answer).indexOf('错')>=0?'错':'对')}); });
-  (q.blank||[]).forEach(function(x,i){ if(x.q) out.blank.push({id:'blank-gen-'+i,type:'blank',q:String(x.q),answer:String(x.answer||'')}); });
-  (q.short||[]).forEach(function(x,i){ if(x.q) out.short.push({id:'short-gen-'+i,type:'short',q:String(x.q),ref:String(x.ref||'')}); });
-  return out;
+function validateApplication(type,dir,b){
+  requireValid(ctxRoom()===DEFAULT_ROOM||fs.existsSync(roomMetaFile(ctxRoom())),'场次资料不存在，请检查场次',404);
+  checkVersion(b.sourceRevision,packageRevision(dir,type));
+  checkVersion(b.revision,packageImpact(type).revision);
 }
 function newPackageDir(title){
   fs.mkdirSync(PACKAGES_DIR,{recursive:true});
@@ -1493,7 +1471,10 @@ const server=http.createServer(async (req,res)=>{
     if(!/^pkg-[a-z0-9]+$/.test(id)) return send(res,400,{ok:false,error:'bad package'});
     let hw=[]; try{ hw=JSON.parse(fs.readFileSync(path.join(PACKAGES_DIR,id,'homework.json'),'utf8')); }catch(e){}
     if(!Array.isArray(hw)||!hw.length) return send(res,400,{ok:false,error:'该课程包没有作业题'});
-    try{saveTaskPlan({tasks:hw},true);}catch(e){return send(res,e.status||500,{ok:false,error:e.status?e.message:'作业保存失败'});}
+    try{
+      validateApplication('homework',path.join(PACKAGES_DIR,id),b);
+      saveTaskPlan({tasks:hw},true);
+    }catch(e){return send(res,e.status||500,{ok:false,error:e.status?e.message:'作业保存失败'});}
     let _m={}; try{_m=JSON.parse(fs.readFileSync(roomMetaFile(ctxRoom()),'utf8'));}catch(e){} _m.packageId=id; fs.writeFileSync(roomMetaFile(ctxRoom()),JSON.stringify(_m,null,1));
     const ad=ensureRoomAssets(ctxRoom());
     fs.writeFileSync(path.join(ad,'quests.html'), renderQuestsPage(state.tasks));
@@ -1514,30 +1495,34 @@ const server=http.createServer(async (req,res)=>{
   }
   if(p==='/api/generate/course' && req.method==='POST'){
     const b=await readBody(req);
+    if(b.modelRevision!=null&&b.modelRevision!==publicModel().revision)return send(res,409,{ok:false,error:'模型设置已更新，请重新读取并核对'});
+    if(String(b.outline||'').length>8000||String(b.courseware||'').length>8000)return send(res,400,{ok:false,error:'大纲和课件各限 8000 字，请先删减'});
     const title=String(b.title||'').slice(0,80)||'课程';
     const outline=String(b.outline||'').slice(0,8000);
     const courseware=String(b.courseware||'').slice(0,8000);
     if(!outline.trim()&&!courseware.trim()) return send(res,400,{ok:false,error:'请提供课程大纲或课件内容'});
     const mc=modelCfg(); if(!mc.key) return send(res,400,{ok:false,error:'请先在「模型管理」里配置模型与 API Key'});
     const base='课程名称：'+title+'\n大纲：\n'+outline+'\n课件/素材：\n'+courseware+'\n';
-    const r1=await genText('你是企业 AI 培训课程设计助手。根据素材输出讲课大纲，只输出大纲本身，不要解释。格式：第一行“# 课程标题”，每个页用“## 页标题”，页下要点用“- ”开头。\n'+base,6000);
-    const r2=await genText('根据素材输出宣传页文案，逐行输出，不要解释。格式：\n标题：一句话主标题\n副标题：一句话副标题\n介绍：80 字以内介绍\n模块：模块名\n- 该模块要点\n收益：一条学员收益（可多行）\n安排：09:00|开场与分组\n行动：报名或咨询\n'+base,4000);
-    const r3=await genText('根据素材生成随堂题库，每行一条，用竖线分隔，不要解释。格式：\n选择|题目|选项A|选项B|选项C|选项D|正确答案字母\n判断|题目|对或错\n填空|题目|答案\n简答|题目|参考答案\n要求：选择 6 道、判断 4 道、填空 4 道、简答 2 道。\n'+base,2000);
-    const r4=await genText('根据素材生成课程过程素材与作业场景题，每行一条，用竖线分隔，不要解释。格式：\n素材|标题|正文（可含要点，用；分隔）\n作业|标题|场景描述|要求1;要求2|交付物|验收标准\n要求：素材至少 4 条，作业 6 条。\n'+base,2000);
-    const pk=newPackageDir(title); const id=pk.id, dir=pk.dir;
+    const call=(messages,n,json)=>modelChat(messages,n,json,mc);
+    const failed=err=>({err:err.status?err.message:'模型返回不完整'});
+    const [r1,r2,r3,r4]=await Promise.all([
+      genText('你是企业 AI 培训课程设计助手。根据素材输出讲课大纲，只输出大纲本身，不要解释。格式：第一行“# 课程标题”，每个页用“## 页标题”，页下要点用“- ”开头。\n'+base,6000,mc),
+      genText('根据素材输出宣传页文案，逐行输出，不要解释。格式：\n标题：一句话主标题\n副标题：一句话副标题\n介绍：80 字以内介绍\n模块：模块名\n- 该模块要点\n收益：一条学员收益（可多行）\n安排：09:00|开场与分组\n行动：报名或咨询\n'+base,4000,mc),
+      Assessment.bundleQuiz(base,call).catch(failed),
+      Assessment.bundlePractice(base,call).catch(failed)
+    ]);
+    const errors=[];
+    [r1,r2,r3,r4].forEach((r,i)=>{if(r.err)errors.push(['课程页','宣传页','题库','素材与作业'][i]+' · '+r.err)});
+    if(errors.length===4)return send(res,502,{ok:false,error:'课程包未生成。'+errors[0]});
     const course=parseCourseText(cleanText(r1.text));
     const promo=parsePromoText(cleanText(r2.text));
-    const quiz=normalizeQuiz(parseQuizText(cleanText(r3.text)));
-    const misc=parseMiscText(cleanText(r4.text));
-    const r5=await genText('根据素材生成 6 道作业场景题，每行一条，用竖线分隔，不要解释。格式：作业|标题|场景描述|要求1;要求2|交付物|验收标准\n'+base,4000);
-    let hw=parseHomeworkText(r5.text);
-    if(hw.length<6){ const r6=await genText('再补充 '+(6-hw.length)+' 道作业场景题，每行一条，用竖线分隔，不要编号、不要 markdown、不要解释。每行必须以 作业| 开头。格式：作业|标题|场景描述|要求1;要求2|交付物|验收标准\n'+base,6000); hw=hw.concat(parseHomeworkText(r6.text)); }
-    if(hw.length<1){ const r7=await genText('只输出 6 行作业场景题，不要任何解释或标题。每行严格按格式：作业|标题|场景|要求1;要求2|交付物|验收标准'+String.fromCharCode(10)+'课程主题：'+title+String.fromCharCode(10)+'大纲：'+outline,6000); hw=hw.concat(parseHomeworkText(r7.text)); }
-    fs.mkdirSync(path.join(dir,'raw'),{recursive:true});
-    fs.writeFileSync(path.join(dir,'raw','course.txt'),String(r1.text||''));
-    fs.writeFileSync(path.join(dir,'raw','promo.txt'),String(r2.text||''));
-    fs.writeFileSync(path.join(dir,'raw','quiz.txt'),String(r3.text||''));
-    fs.writeFileSync(path.join(dir,'raw','misc.txt'),String(r4.text||''));
+    const quiz=r3.err?Rules.empty():r3;
+    const misc=r4.err?{homework:[],materials:[]}:r4;
+    if(!r4.err&&misc.homework.length<6)errors.push('作业仅生成 '+misc.homework.length+' 份，请打开编辑页核对');
+    if(!r4.err&&misc.materials.length<4)errors.push('素材仅生成 '+misc.materials.length+' 份，请打开编辑页核对');
+    if(r1.err){course.title=title;course.sections=[{type:'cover',title,text:'课程内容待补充'}];}
+    if(r2.err)promo.headline=title;
+    const pk=newPackageDir(title); const id=pk.id, dir=pk.dir;
     if(!course.sections||!course.sections.length) course.sections=[{type:'cover',title:title,text:outline.slice(0,120)}];
     fs.writeFileSync(path.join(dir,'index.html'), renderCoursePackage({title:course.title||title,subtitle:promo.subline||'',date:''}, course));
     fs.writeFileSync(path.join(dir,'promo.html'), renderPromo({title:title}, promo));
@@ -1545,16 +1530,17 @@ const server=http.createServer(async (req,res)=>{
     fs.writeFileSync(path.join(dir,'promo.json'), JSON.stringify(promo,null,2));
     fs.writeFileSync(path.join(dir,'materials.json'), JSON.stringify(misc.materials||[],null,2));
     fs.writeFileSync(path.join(dir,'quiz.json'), JSON.stringify(quiz,null,2));
-    fs.writeFileSync(path.join(dir,'homework.json'), JSON.stringify(hw.length?hw:misc.homework,null,2));
+    fs.writeFileSync(path.join(dir,'homework.json'), JSON.stringify(misc.homework,null,2));
     misc.materials.forEach(function(m,i){ const name=String(i+1).padStart(2,'0')+'-'+String(m.title||'素材').replace(/[\\/:*?"<>|]/g,'_')+'.md'; fs.writeFileSync(path.join(dir,'materials',name), '# '+(m.title||'素材')+'\n\n'+(m.content||'')); });
-    fs.writeFileSync(path.join(dir,'meta.json'), JSON.stringify({id,title,createdAt:new Date().toISOString(),model:mc.model,quiz:{choice:quiz.choice.length,judge:quiz.judge.length,blank:quiz.blank.length,short:quiz.short.length},homework:(hw.length?hw.length:misc.homework.length),materials:misc.materials.length},null,1));
-    return send(res,200,{ok:true,id,title,model:mc.model,urls:{course:'/pkg/'+id+'/index.html',promo:'/pkg/'+id+'/promo.html',quiz:'/pkg/'+id+'/quiz.json',homework:'/pkg/'+id+'/homework.json'},counts:{quiz:{choice:quiz.choice.length,judge:quiz.judge.length,blank:quiz.blank.length,short:quiz.short.length},homework:(hw.length?hw.length:misc.homework.length),materials:misc.materials.length},errors:[r1.err,r2.err,r3.err,r4.err,r5.err].filter(Boolean)});
+    fs.writeFileSync(path.join(dir,'meta.json'), JSON.stringify({id,title,createdAt:new Date().toISOString(),model:mc.model,quiz:{choice:quiz.choice.length,judge:quiz.judge.length,blank:quiz.blank.length,short:quiz.short.length},homework:misc.homework.length,materials:misc.materials.length},null,1));
+    return send(res,200,{ok:true,id,title,model:mc.model,urls:{course:'/pkg/'+id+'/index.html',promo:'/pkg/'+id+'/promo.html',quiz:'/pkg/'+id+'/quiz.json',homework:'/pkg/'+id+'/homework.json'},counts:{quiz:{choice:quiz.choice.length,judge:quiz.judge.length,blank:quiz.blank.length,short:quiz.short.length},homework:misc.homework.length,materials:misc.materials.length},errors});
   }
   if(p==='/api/generate/apply-quiz' && req.method==='POST'){
     const b=await readBody(req); const id=String(b.pkg||'');
     if(!/^pkg-[a-z0-9]+$/.test(id)) return send(res,400,{ok:false,error:'bad package'});
     let q={}; try{ q=JSON.parse(fs.readFileSync(path.join(PACKAGES_DIR,id,'quiz.json'),'utf8')); }catch(e){ return send(res,404,{ok:false,error:'no quiz'}); }
     try{
+      validateApplication('quiz',path.join(PACKAGES_DIR,id),b);
       const bank=Assessment.prepareBank(ctxState(),{action:'replace',bank:q});
       const n=Rules.counts(bank);
       const cfg=Rules.examPresets[1];
@@ -1570,7 +1556,8 @@ const server=http.createServer(async (req,res)=>{
     const dir=path.join(PACKAGES_DIR,id);
     if(!fs.existsSync(dir)) return send(res,404,{ok:false,error:'not found'});
     const read=function(f,d){ try{ return JSON.parse(fs.readFileSync(path.join(dir,f),'utf8')); }catch(e){ return d; } };
-    return send(res,200,{ok:true,id,meta:read('meta.json',{}),course:read('course.json',null),promo:read('promo.json',null),quiz:read('quiz.json',{choice:[],judge:[],blank:[],short:[]}),homework:read('homework.json',[]),materials:read('materials.json',[]),urls:{course:'/pkg/'+id+'/index.html',promo:'/pkg/'+id+'/promo.html'}});
+    const revisions=Object.fromEntries(sectionTypes.map(type=>[type,packageRevision(dir,type)]));
+    return send(res,200,{ok:true,id,revisions,meta:read('meta.json',{}),course:read('course.json',null),promo:read('promo.json',null),quiz:read('quiz.json',{choice:[],judge:[],blank:[],short:[]}),homework:read('homework.json',[]),materials:read('materials.json',[]),urls:{course:'/pkg/'+id+'/index.html',promo:'/pkg/'+id+'/promo.html'}});
   }
   if(p==='/api/package/save' && req.method==='POST'){
     const b=await readBody(req); const id=String(b.pkg||''); const type=String(b.type||'');
@@ -1578,6 +1565,7 @@ const server=http.createServer(async (req,res)=>{
     const dir=path.join(PACKAGES_DIR,id); if(!fs.existsSync(dir)) return send(res,404,{ok:false,error:'not found'});
     let meta={}; try{ meta=JSON.parse(fs.readFileSync(path.join(dir,'meta.json'),'utf8')); }catch(e){}
     try{
+      checkVersion(b.revision,packageRevision(dir,type));
       if(type==='course'){
         const d=b.data||{}; if(!Array.isArray(d.sections)) return send(res,400,{ok:false,error:'课程页需要 sections 数组'});
         fs.writeFileSync(path.join(dir,'course.json'), JSON.stringify(d,null,2));
@@ -1586,9 +1574,10 @@ const server=http.createServer(async (req,res)=>{
         const d=b.data||{}; fs.writeFileSync(path.join(dir,'promo.json'), JSON.stringify(d,null,2));
         fs.writeFileSync(path.join(dir,'promo.html'), renderPromo({title:meta.title||d.headline||'课程'}, d));
       }else if(type==='quiz'){
-        const q=normalizeQuiz(b.data||{}); fs.writeFileSync(path.join(dir,'quiz.json'), JSON.stringify(q,null,2));
+        const q=Assessment.prepareBank({},{action:'replace',bank:b.data}); fs.writeFileSync(path.join(dir,'quiz.json'), JSON.stringify(q,null,2));
       }else if(type==='homework'){
         if(!Array.isArray(b.data)) return send(res,400,{ok:false,error:'作业需要数组'});
+        if(b.data.length)Assessment.prepareTasks({},{tasks:b.data},true);
         fs.writeFileSync(path.join(dir,'homework.json'), JSON.stringify(b.data,null,2));
       }else if(type==='materials'){
         const arr=Array.isArray(b.data)?b.data:[];
@@ -1599,7 +1588,7 @@ const server=http.createServer(async (req,res)=>{
       }else return send(res,400,{ok:false,error:'bad type'});
       meta.updatedAt=new Date().toISOString(); fs.writeFileSync(path.join(dir,'meta.json'), JSON.stringify(meta,null,1));
       return send(res,200,{ok:true,urls:{course:'/pkg/'+id+'/index.html',promo:'/pkg/'+id+'/promo.html'}});
-    }catch(e){ return send(res,500,{ok:false,error:String(e.message||e)}); }
+    }catch(e){ return send(res,e.status||500,{ok:false,error:e.status?e.message:'课程包未能保存'}); }
   }
   if(p==='/api/packages' && req.method==='GET') return send(res,200,{ok:true,packages:listPackages()});
   if(p==='/api/packages' && req.method==='POST'){
@@ -1618,6 +1607,7 @@ const server=http.createServer(async (req,res)=>{
   }
   if(p==='/api/packages/ai' && req.method==='POST'){
     const b=await readBody(req);
+    if(b.modelRevision!=null&&b.modelRevision!==publicModel().revision)return send(res,409,{ok:false,error:'模型设置已更新，请重新读取并核对'});
     const content=String(b.content||'').slice(0,6000);
     if(!content.trim()) return send(res,400,{ok:false,error:'缺少内容'});
     const prompt='你是课程设计助手。把下面素材整理成讲课大纲，只输出大纲，不要解释。\n格式：第一行以“# 课程标题”开头；之后每一页以“## 页标题”开头；每页要点用“- ”开头，每行一条。\n素材：\n'+content;
@@ -1759,11 +1749,15 @@ const server=http.createServer(async (req,res)=>{
       return send(res,200,pack.buf,'application/zip');
     }catch(e){ return send(res,500,String(e.message||e),'text/plain; charset=utf-8'); }
   }
+  if(p==='/api/admin/package-impact'&&req.method==='GET'){
+    const type=u.searchParams.get('type');
+    if(!['quiz','homework'].includes(type))return send(res,400,{ok:false,error:'请选择题库或作业'});
+    return send(res,200,{ok:true,room:ctxRoom(),...packageImpact(type)});
+  }
   if(p==='/api/admin/state'){
     const view=u.searchParams.get('view');
     if(view==='settings'){
-      const m=modelCfg();
-      return send(res,200,{ok:true,model:{baseUrl:m.base,model:m.model,hasKey:!!m.key}});
+      return send(res,200,{ok:true,room:ctxRoom(),model:publicModel()});
     }
     return send(res,200,view==='remote'?controllerView():adminView(view==='grading'));
   }
@@ -1888,6 +1882,7 @@ const server=http.createServer(async (req,res)=>{
           return send(res,200,{ok:true,counts:Rules.counts(bank),revision:Assessment.bankVersion(ctxState())});
         }
         if(p==='/api/admin/assist'){
+          checkVersion(b.modelRevision,publicModel().revision);
           const st=ctxState();
           const draft=await Assessment.assist(st,b,modelChat);
           requireValid(roomCache[ctxRoom()]===st,'课堂已更新，请重新打开',409);
@@ -2146,6 +2141,7 @@ const server=http.createServer(async (req,res)=>{
         if(p==='/api/admin/group'){ if(!groupsOn()) return send(res,400,{ok:false,error:'分组抽签已关闭'}); const k=keyOf(b.name,b.tail); const s=state.students[k]; if(!s) return send(res,404,{ok:false,error:'student not found'}); s.group=b.group||''; state.updatedAt=new Date().toISOString(); save(); return send(res,200,{ok:true}); }
         if(p==='/api/admin/perf'){ if(!groupsOn()) return send(res,400,{ok:false,error:'分组抽签已关闭'}); if(!state.groups[b.group]) return send(res,400,{ok:false,error:'bad group'}); state.groups[b.group].perf=(state.groups[b.group].perf||0)+Number(b.delta||0); state.updatedAt=new Date().toISOString(); save(); return send(res,200,{ok:true,perf:state.groups[b.group].perf}); }
         if(p==='/api/admin/model'){
+          checkVersion(b.revision,publicModel().revision);
           const cfg=editedModel(b);
           if(b.action==='test'){
             requireValid(cfg.key,'请先填写 API Key');
@@ -2154,8 +2150,10 @@ const server=http.createServer(async (req,res)=>{
             return send(res,200,{ok:true,reply:String(r.content).slice(0,40),ms:r.ms,model:r.model});
           }
           const existing=state.config?.model||{};
-          state.config={...state.config,model:{baseUrl:cfg.base,model:cfg.model,custom:true,apiKey:String(b.apiKey||'').trim()||existing.apiKey||''}};
-          save();return send(res,200,{ok:true});
+          const config={...state.config,model:{baseUrl:cfg.base,model:cfg.model,custom:true,apiKey:String(b.apiKey||'').trim()||existing.apiKey||'',revision:crypto.randomUUID()}};
+          saveRoom(ctxRoom(),{...ctxState(),config});
+          state.config=config;
+          return send(res,200,{ok:true,room:ctxRoom(),model:publicModel()});
         }
         if(p==='/api/admin/score'){
           requireValid(reviewOn(),'作业评审已关闭');

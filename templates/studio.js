@@ -88,7 +88,7 @@ window.YSStudio=(()=>{
     setTimeout(()=>URL.revokeObjectURL(url),3000);
   }
   function modelLink(model){
-    return `<a class="st-model" href="${route('/ops')}#model" target="_blank" rel="noopener" title="在新窗口设置本场模型">${icon('bolt')}${e(model?.hasKey?model.model:'设置课堂模型')}${icon('upRight')}</a>`;
+    return `<a class="st-model" data-revision="${e(model?.revision)}" href="${route('/ops')}#model" target="_blank" rel="noopener" title="在新窗口设置本场模型">${icon('bolt')}${e(model?.hasKey?model.model:'设置课堂模型')}${icon('upRight')}</a>`;
   }
   function sourceFields(){
     return `<div class="st-pair"><label>授课对象<input data-audience maxlength="150" placeholder="例如 新入职的项目经理"></label>
@@ -99,7 +99,7 @@ window.YSStudio=(()=>{
   function sourceData(dlg){
     const read=k=>dlg.q('[data-'+k+']').value.trim();
     if(!read('source')){dlg.q('[data-source]').focus();throw Error('请先填写课程素材');}
-    return {audience:read('audience'),level:read('level'),source:read('source'),focus:read('focus')};
+    return {modelRevision:dlg.q('.st-model')?.dataset.revision||undefined,audience:read('audience'),level:read('level'),source:read('source'),focus:read('focus')};
   }
   function reviewTools(model,what,label='生成评分建议'){
     return `<section class="st-assist"><div class="st-row"><strong>${icon('bolt')} 模型助评</strong>${modelLink(model)}</div>
@@ -109,7 +109,7 @@ window.YSStudio=(()=>{
       <div class="st-recommend" hidden></div></section>`;
   }
   function reviewParams(el){
-    return {style:el.querySelector('[data-style]').value,focus:el.querySelector('[data-focus]').value.trim()};
+    return {modelRevision:el.querySelector('.st-model')?.dataset.revision||undefined,style:el.querySelector('[data-style]').value,focus:el.querySelector('[data-focus]').value.trim()};
   }
   function recommend(el,result,apply){
     const area=el.querySelector('.st-recommend');

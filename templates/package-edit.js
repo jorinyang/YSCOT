@@ -12,10 +12,10 @@
     course:[['sections','页面',[['type','版式',kinds],['title','页面标题'],['text','正文','paragraph'],['items','要点','list'],['src','图片地址'],['eyebrow','封面眉题'],['meta','封面备注']]]],
     promo:[['modules','模块',[['title','模块名称'],['points','模块要点','list']]],['schedule','日程',[['time','时间'],['text','安排']]]],
     quiz:[
-      ['choice','选择题',[['q','题目','paragraph'],['options','选项（2 至 4 个）','list'],['answer','正确选项（A 至 D）']]],
-      ['judge','判断题',[['q','题目','paragraph'],['answer','正确答案',{'对':'对','错':'错'}]]],
-      ['blank','填空题',[['q','题目','paragraph'],['answer','参考答案']]],
-      ['short','简答题',[['q','题目','paragraph'],['ref','参考答案','paragraph']]]
+      ['choice','选择题',[['q','题目','paragraph'],['options','选项（2 至 4 个）','list'],['answer','正确选项（A 至 D）'],['explanation','答案解析','paragraph']]],
+      ['judge','判断题',[['q','题目','paragraph'],['answer','正确答案',{'对':'对','错':'错'}],['explanation','答案解析','paragraph']]],
+      ['blank','填空题',[['q','题目','paragraph'],['answer','参考答案'],['explanation','答案解析','paragraph']]],
+      ['short','简答题',[['q','题目','paragraph'],['ref','参考答案','paragraph'],['explanation','评分要点','paragraph']]]
     ],
     materials:[['','素材',[['title','素材名'],['content','正文','paragraph']]]],
     homework:[['','作业',[['title','作业名'],['scenario','场景','paragraph'],['requirements','具体要求','list'],['deliverable','交付物'],['acceptance','验收标准']]]]
@@ -27,7 +27,7 @@
     materials:[{title:'素材名',content:'正文'}],
     homework:[{title:'作业名',scenario:'场景',requirements:['要求'],deliverable:'交付物',acceptance:'验收标准'}]
   };
-  const saved={},draft={},raw={},format=d=>JSON.stringify(d,null,2);
+  const saved={},draft={},raw={},revisions={},format=d=>JSON.stringify(d,null,2);
   const queryType=params.get('type');
   let type=tabs.some(b=>b.dataset.type===queryType)?queryType:'course';
   let model,htmlOnly=false,working=false,previewUrls={};
@@ -68,7 +68,7 @@
           const options=item.options||[];
           if(options.length<2||options.length>4||options.some(x=>!String(x||'').trim()))fail('请填写 2 至 4 个选项');
           const answer=String(item.answer||'').trim().toUpperCase();
-          if(!answer||Array.from(answer).some(x=>!'ABCD'.slice(0,options.length).includes(x)))fail('请用对应选项的字母填写答案');
+          if(answer.length!==1||!'ABCD'.slice(0,options.length).includes(answer))fail('请用对应选项的字母填写答案');
         }
         if(key==='judge'&&!['对','错'].includes(item.answer))fail('答案应为对或错');
       });
@@ -221,6 +221,7 @@
     $('sub').textContent=data.id+' · 分页保存，切换时保留草稿';
     for(const key of keys){
       const blank=key==='course'?{title:data.meta.title||'',sections:[]}:{};
+      revisions[key]=data.revisions?.[key];
       saved[key]=draft[key]=format(data[key]??blank);
     }
   }
@@ -260,7 +261,7 @@
   async function commit(data){
     lock(true);message('保存中…');
     try{
-      await YS.json('/api/package/save',{pkg,type,data});
+      await YS.json('/api/package/save',{pkg,type,data,revision:revisions[type]});
       saved[type]=draft[type];
       if(type==='course')htmlOnly=false;
       try{populate(await get(),[type])}
@@ -276,17 +277,28 @@
       GTSC.confirm({title:'替换原始课程页面',message:'这会用当前分页内容覆盖上传的 HTML，原页面无法在此恢复。请确认已保留原文件。',submitText:'替换页面',danger:true,onConfirm:()=>commit(data)});
     }else commit(data).catch(()=>{});
   };
-  function apply(){
+  async function apply(){
     if(!['quiz','homework'].includes(type)||dirty(type)||!$('room').value)return;
     const quiz=type==='quiz',label=quiz?'题库':'作业';
     const room=$('room').value,destination=$('room').selectedOptions[0].text;
     const data=JSON.parse(saved[type]);
     const count=quiz?lists.quiz.reduce((n,[key])=>n+(data[key]?.length||0),0):data.length;
     if(!count){$('applyMsg').textContent='请先添加并保存'+label;return}
-    const detail=quiz?'会替换原题库，并恢复默认抽题和分值设置。':'会替换学员页中的作业要求。';
-    GTSC.confirm({title:'应用'+label+'到课堂',message:'将 '+count+' 道题应用到「'+destination+'」。'+detail,submitText:'确认应用',
+    let before;
+    lock(true);
+    try{
+      before=await YS.json('/api/admin/package-impact?room='+encodeURIComponent(room)+'&type='+type);
+      if(before.room!==room)throw Error('场次已变化，请重新选择');
+      if(before.active)throw Error('考试进行中，请先在目标场次收卷');
+      if(before.pending)throw Error('有 '+before.pending+' 份待阅卷，请先在目标场次复核');
+    }catch(e){$('applyMsg').textContent=e.message;return}
+    finally{lock(false)}
+    const detail=quiz?'将覆盖 '+before.count+' 道题，按新题库调整抽题数并恢复预设分值，不会发卷。':
+      '将替换 '+before.count+' 份作业。'+(before.submitted?'已有 '+before.submitted+' 份提交保留在历史作业中。':'')+
+      (before.open?'当前提交已开放，更新后学员会立即看到新要求。':'提交仍然关闭。');
+    GTSC.confirm({title:'应用'+label+'到课堂',message:'将 '+count+(quiz?' 道试题':' 份作业')+'应用到「'+destination+'」。'+detail,submitText:'确认应用',
       onConfirm:async()=>{
-        const result=await YS.json('/api/generate/apply-'+type+'?room='+encodeURIComponent(room),{pkg});
+        const result=await YS.json('/api/generate/apply-'+type+'?room='+encodeURIComponent(room),{pkg,revision:before.revision,sourceRevision:revisions[type]});
         const n=quiz?Object.values(result.counts).reduce((a,b)=>a+b,0):result.count;
         $('applyMsg').textContent=room+' · 已应用 '+n+' 道'+(quiz?'试题':'作业题');
         YS.notice($('applyMsg').textContent);
@@ -296,7 +308,7 @@
   $('applyQuiz').onclick=$('applyHw').onclick=apply;
   $('room').onchange=()=>{$('applyMsg').textContent='';status()};
   YS.json('/api/rooms').then(data=>{
-    data.rooms.forEach(r=>$('room').add(new Option(r.code+' · '+r.title,r.code)));
+    data.rooms.filter(r=>r.code==='ROOM0'||r.hasMetadata!==false).forEach(r=>$('room').add(new Option(r.code+' · '+r.title,r.code)));
     const room=params.get('room');
     if(room&&data.rooms.some(r=>r.code===room))$('room').value=room;
     status();
