@@ -1,0 +1,356 @@
+window.YSBank=(()=>{
+  'use strict';
+  const {R,$,e,icon,api,dialog,confirm,run,update,msg,modelLink,exportJson,sourceFields,sourceData}=YSStudio;
+  const {types,names}=R;
+  const required={
+    choice:[/^(题目|题干|问题)$/,/^(答案|选项)?A$/,/^(答案|选项)?B$/,/^(答案|选项)?C$/,/^(答案|选项)?D$/,/^(正确答案|答案|标准答案)(字母)?$/],
+    judge:[/^(题目|题干|问题)$/, /^(正确答案|答案|标准答案)(\(对\/错\))?$/],
+    blank:[/^(题目|题干|问题)$/, /^(正确答案|答案|标准答案)$/],
+    short:[/^(题目|题干|问题)$/, /^(参考答案|答案|标准答案)$/]
+  };
+  function fromSheet(workbook){
+    const list=[],warnings=[];
+    for(const title of workbook.SheetNames){
+      if(/^(填写说明|模板说明|说明)$/.test(title.trim()))continue;
+      const type=types.find(t=>title.trim().startsWith(names[t]));
+      const sheet=workbook.Sheets[title];
+      if(!type){warnings.push('未读取工作表「'+title+'」');continue;}
+      if(!sheet?.['!ref'])continue;
+      const range=XLSX.utils.decode_range(sheet['!fullref']||sheet['!ref']);
+      if(range.e.r>3000||range.e.c>99)throw Error('「'+title+'」范围过大，请移除多余空行和空列后重试');
+      const data=XLSX.utils.sheet_to_json(sheet,{header:1,range:0,blankrows:true,defval:'',raw:false});
+      const headers=(data[0]||[]).map(v=>String(v).normalize('NFKC').trim().replace(/\s/g,'').toUpperCase());
+      const mismatch=required[type].findIndex((match,i)=>!match.test(headers[i]||''));
+      if(mismatch!==-1)throw Error('「'+title+'」第 '+String.fromCharCode(65+mismatch)+' 列表头不匹配，请对照导入模板');
+      const extra=required[type].length;
+      const hasExtra=/^(解析|答案解析|评分要点|评分标准|说明)$/.test(headers[extra]||'');
+      for(let i=1;i<data.length;i++){
+        const fields=(data[i]||[]).map(v=>String(v).trim());
+        if(!fields.some(Boolean))continue;
+        const source=title+' · 第 '+(i+1)+' 行';
+        if(fields.slice(extra+(hasExtra?1:0)).some(Boolean))throw Error(source+' 有未识别的列，请核对解析或评分要点表头');
+        for(let c=0;c<=extra;c++)if(sheet[XLSX.utils.encode_cell({r:i,c})]?.f)throw Error(source+' 含公式，请先粘贴为值');
+        const q={type,q:fields[0],explanation:hasExtra?fields[extra]:'',source};
+        if(type==='choice'){q.options=fields.slice(1,5);q.answer=fields[5]?.replace(/^答案\s*/,'');}
+        else if(type==='short')q.ref=fields[1];
+        else q.answer=fields[1];
+        list.push(q);
+      }
+    }
+    if(!list.length)throw Error('没有读到题目。请在四个题型工作表的第二行起填写内容。');
+    if(list.length>2000)throw Error('每次最多导入 2000 道题，请缩小文件范围');
+    return {list,warnings};
+  }
+  async function parse(file){
+    if(file.size>8*1024*1024)throw Error('文件超过 8 MB，请拆分后导入');
+    if(/\.json$/i.test(file.name)){
+      let data;
+      try{data=JSON.parse(await file.text());}catch{throw Error('JSON 结构不完整，请检查题库文件');}
+      const bank=data?.bank||data;
+      if(!bank||Object.keys(bank).some(t=>!types.includes(t)||!Array.isArray(bank[t])))throw Error('请选择导出的题库 JSON 文件');
+      const list=R.rows(bank).map((x,i)=>({...x,source:'JSON · 第 '+(i+1)+' 题'}));
+      if(!list.length||list.length>2000)throw Error('请导入 1 至 2000 道题');
+      return {list,warnings:[]};
+    }
+    if(!/\.xlsx?$/i.test(file.name))throw Error('请选择 .xlsx、.xls 或导出的题库 JSON 文件');
+    await ensureXLSX();
+    let wb;
+    try{wb=XLSX.read(await file.arrayBuffer(),{type:'array',sheetRows:3002,cellFormula:true});}
+    catch{throw Error('无法打开工作簿，请另存为未加密的 .xlsx 后重试');}
+    return fromSheet(wb);
+  }
+  function describe(q){
+    const answers=q.type==='choice'?(q.options||[]).map((v,i)=>`<span><b>${String.fromCharCode(65+i)}</b> ${e(v)}</span>`).join(''):'';
+    return `<div class="exam-question"><p>${e(q.q||'（题干为空）')}</p>
+     ${answers?'<div class="exam-choices">'+answers+'</div>':''}
+     <p class="exam-answer"><b>${q.type==='short'?'参考答案':'答案'}</b> ${e(q.type==='short'?q.ref:q.answer)}</p>
+     ${q.explanation?`<p class="st-hint">${q.type==='short'?'评分要点':'解析'}　${e(q.explanation)}</p>`:''}</div>`;
+  }
+  function editor(original,save){
+    const existing=original||{type:'choice'};
+    let type=existing.type,dirty=false;
+    const dlg=dialog({title:original?'编辑题目':'手工录题',kicker:existing.source||'题库草稿',confirmClose:()=>dirty,
+      html:`<div class="st-button-row">${types.map(t=>`<button data-type="${t}">${names[t]}</button>`).join('')}</div>
+        <label>题干<textarea rows="3" data-question maxlength="1500" placeholder="输入一道完整、清晰的问题">${e(existing.q||'')}</textarea></label>
+        <div class="st-stack" data-answer-fields></div>
+        <label><span data-reason-label></span><textarea data-explanation rows="3" maxlength="1600" placeholder="写下正确依据，简答题建议按要点列出分值">${e(existing.explanation)}</textarea></label>`,
+      foot:`<button class="btn ghost" data-dismiss>取消</button><button class="btn primary" data-apply>${original?'确认修改':'加入草稿'}</button>`});
+    const values={choice:[],judge:'',blank:'',short:'',answer:''};
+    const clean=R.question(existing);
+    if(type==='choice'){values.choice=clean.options;values.answer=clean.answer;}
+    else values[type]=clean.ref||clean.answer||'';
+    function select(t){
+      type=t;
+      dlg.node.querySelectorAll('[data-type]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.type===t)));
+      const choice=t==='choice',short=t==='short',opts=choice?['A','B','C','D']:['对','错'];
+      dlg.q('[data-answer-fields]').innerHTML=choice||t==='judge'?`
+        ${choice?`<div class="st-pair">${opts.map((v,i)=>`<label>选项 ${v}${i>1?'（可选）':''}<input data-option="${i}" value="${e(values.choice[i]||'')}" maxlength="500"></label>`).join('')}</div>`:''}
+        <label>正确答案<select data-answer><option value="">请选择</option>${opts.map(v=>`<option ${v===(choice?values.answer:values.judge)?'selected':''}>${v}</option>`).join('')}</select></label>`:
+        short?`<label>参考答案<textarea data-answer rows="4" maxlength="3000">${e(values.short)}</textarea></label>`:
+          `<label>标准答案<input data-answer maxlength="500" value="${e(values.blank)}" placeholder="填写单个标准答案"></label>`;
+      dlg.q('[data-reason-label]').textContent=short?'评分要点':'解析（可选）';
+      YS.reveal(dlg.q('[data-answer-fields]'));
+    }
+    select(type);
+    function read(){
+      if(type==='choice'){
+        values.choice=Array.from(dlg.node.querySelectorAll('[data-option]')).map(el=>el.value);
+        values.answer=dlg.q('[data-answer]').value;
+      }else values[type]=dlg.q('[data-answer]').value;
+    }
+    dlg.node.oninput=()=>{dirty=true;};
+    dlg.node.querySelectorAll('[data-type]').forEach(el=>el.onclick=()=>{read();dirty=true;select(el.dataset.type);});
+    dlg.q('[data-apply]').onclick=()=>{
+      read();
+      const q=R.question({type,q:dlg.q('[data-question]').value,options:values.choice,
+        answer:type==='choice'?values.answer:values[type],ref:values.short,explanation:dlg.q('[data-explanation]').value});
+      const issue=R.questionIssue(q);
+      if(issue){msg(dlg.status,issue,'error');return;}
+      dlg.close();save({...q,source:existing.source||'手工录入'});
+    };
+  }
+  function generate(model,onSuccess){
+    let preset=0,dirty=false;
+    const dlg=dialog({title:'从课程素材生成试题',kicker:'AI 助教 · 先生成，再校对',wide:true,confirmClose:()=>dirty,
+      html:`<div class="st-row"><div class="st-button-row">${R.examPresets.map((p,i)=>`<button data-preset="${i}">${e(p.name)}</button>`).join('')}</div>${modelLink(model)}</div>
+        ${sourceFields()}
+        <div class="exam-counts">${types.map(t=>`<label>${names[t]}<input data-count="${t}" type="number" min="0" max="20" step="1"></label>`).join('')}</div>
+        <p class="st-hint">最多 20 道。仅将上方输入的课程素材和要求发送至所选模型，先检查并移除敏感信息。生成后可逐题编辑。</p>`,
+      foot:`<span class="st-hint" id="generateCount"></span><button class="btn ghost" data-dismiss>取消</button><button class="btn primary" data-generate>${icon('bolt')} 生成题目草稿</button>`});
+    const n=t=>dlg.q('[data-count="'+t+'"]');
+    const getCounts=()=>R.byType(t=>Number(n(t).value));
+    function recount(){
+      const counts=getCounts(), sum=R.sum(Object.values(counts));
+      const invalid=sum<1||sum>20||Object.values(counts).some(v=>v<0||!Number.isInteger(v));
+      msg(dlg.q('#generateCount'),invalid?'请设置 1 至 20 道题':'共 '+sum+' 道 · 生成后不自动入库',invalid?'error':'');
+      dlg.q('[data-generate]').disabled=invalid;
+    }
+    function choose(i){
+      preset=i;
+      const p=R.examPresets[i];
+      dlg.node.querySelectorAll('[data-preset]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.preset===i)));
+      dlg.q('[data-focus]').value=p.focus;dlg.q('[data-level]').value=p.level;
+      types.forEach(t=>n(t).value=p.counts[t]);
+      recount();YS.pop(dlg.q('#generateCount'));
+    }
+    dlg.node.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>choose(+b.dataset.preset));
+    dlg.node.oninput=()=>{dirty=true;recount();};
+    choose(0);
+    dlg.q('[data-generate]').onclick=ev=>run(ev.currentTarget,async()=>{
+      const payload={kind:'questions',...sourceData(dlg),counts:getCounts()};
+      const controls=Array.from(dlg.body.querySelectorAll('input,select,textarea,button'));
+      controls.forEach(el=>el.disabled=true);
+      try{
+        const result=await api('assist',payload);
+        if(!dlg.node.open)return;
+        dlg.close();
+        onSuccess(result.draft.map((q,i)=>({...q,source:'AI · 第 '+(i+1)+' 题'})),preset);
+      }finally{controls.forEach(el=>el.disabled=false);}
+    },dlg.status,'正在生成');
+  }
+  function group(list){
+    const bank=R.empty();
+    for(const q of list)bank[q.type].push(R.question(q));
+    return bank;
+  }
+  function listHtml(rows,{prefix,page,limit=8,preview=false,editable=false}){
+    const start=(page-1)*limit;
+    const body=rows.slice(start,start+limit).map(({q,error,source,i})=>`<article class="exam-bank-row" data-issue="${!!error}">
+      <div class="exam-number">${String(i+1).padStart(2,'0')}</div><div class="st-stack">
+        <div class="st-actions"><span class="st-chip">${names[q.type]}</span>${source?`<span class="st-hint">${e(source)}</span>`:''}
+          ${error?`<b class="st-danger">${e(error)}</b>`:''}</div>
+        ${describe(q)}</div>
+      ${editable?`<div class="st-actions"><button class="btn sm ghost" data-${prefix}-edit="${i}">编辑</button>
+      ${preview?`<button class="btn sm ghost st-icon" aria-label="移除第 ${i+1} 题" data-${prefix}-remove="${i}">${icon('trash')}</button>`:''}</div>`:''}
+      </article>`).join('');
+    const pages=Math.ceil(rows.length/limit);
+    return (body||'<div class="st-empty">没有匹配的题目</div>')+(pages>1?`<div class="st-end exam-pages">
+      <button class="btn sm ghost" data-${prefix}-page="${page-1}" ${page<=1?'disabled':''}>上一页</button>
+      <span>${page} / ${pages}</span><button class="btn sm" data-${prefix}-page="${page+1}" ${page>=pages?'disabled':''}>下一页</button></div>`:'');
+  }
+  function mount(root,{getState,getBank,reload,toPlan,setPlan}){
+    let bank=[],revision='',draft=null,checked=[],onlyIssues=false,query='',type='',page=1,previewPage=1;
+    const storageKey='exam-draft-v1';
+    const remembered=YSStudio.storage(storageKey);
+    if(remembered?.list?.length && remembered.list.every(x=>x&&types.includes(x.type)))draft=remembered;
+    root.innerHTML=`<div class="exam-origins">
+      <div class="st-block exam-origin from-model"><div class="st-row"><span class="exam-symbol">${icon('bolt')}</span><span id="quizModel"></span></div><div><h3>AI 生成</h3><p class="st-hint">选择考核模板，按素材设计题目和评分要点。</p></div>
+        <button class="btn st-glow" id="quizGen">从素材出题 ${icon('arrow')}</button></div>
+      <div class="st-block exam-origin from-sheet"><div class="st-row"><span class="exam-symbol">${icon('grid')}</span><a class="st-inline st-hint" id="quizTpl" href="/assets/yscot-quiz.xlsx" download="弈策-题库导入模板.xlsx">${icon('download')} Excel 模板</a></div>
+        <div><h3>导入题库</h3><p class="st-hint">支持 Excel 和题库 JSON，在本机预览并校验。</p></div>
+        <button class="btn" id="pickQuizFile">选择题库文件 ${icon('folder')}</button>
+        <input id="quizFile" type="file" hidden aria-label="选择题库" accept=".xlsx,.xls,.json"></div>
+      <div class="st-block exam-origin"><div class="st-row"><span class="exam-symbol">${icon('edit')}</span><a class="st-inline st-hint" href="${YSStudio.route('/flow')}#exam/1" target="_blank" rel="noopener">考试流程 ${icon('upRight')}</a></div>
+        <div><h3>手工录题</h3><p class="st-hint">逐道编辑题干、选项、标准答案与解析。</p></div>
+        <button class="btn" id="quizManual">新增题目 ${icon('plus')}</button></div>
+      </div>
+      <div id="bankNotice" class="st-feedback" role="status" hidden></div>
+      <section class="st-block exam-preview" id="examPreview" hidden>
+        <div class="st-title"><div><div class="st-tag" id="quizSource"></div><h3 id="examPreviewTitle" tabindex="-1">题目草稿</h3></div>
+          <div class="st-actions"><button class="btn ghost sm" id="quizExportDraft">导出草稿</button><button class="btn ghost sm" id="quizDiscard">放弃草稿</button></div></div>
+        <div class="st-row"><div class="st-button-row"><button data-mode="append">追加到题库</button><button data-mode="replace">替换整库</button></div>
+          <div class="st-actions"><button class="btn ghost sm" id="examIssues">只看问题</button><button class="btn ghost sm" id="examDedupe">移除重复题</button></div></div>
+        <div class="st-feedback" id="examWarning" hidden></div>
+        <div id="examPreviewList"></div>
+        <div class="st-dock" data-dirty="true"><span id="examDecision" class="st-hint" role="status"></span><div class="st-actions">
+          <button class="btn sm ghost" id="moreManual">${icon('plus')} 再添一题</button>
+          <button class="btn primary" id="quizCommit">确认入库</button></div></div>
+        <div class="st-feedback" id="examCommitMessage" role="status" hidden></div>
+      </section>
+      <section class="st-block" id="savedBank">
+        <div class="st-title"><h3 id="savedBankTitle">本场题库</h3>
+          <div class="st-actions"><button id="exportBank" class="btn ghost sm">${icon('download')} 导出 JSON</button><button class="btn primary sm" id="toPlan">组卷 ${icon('arrow')}</button></div>
+        </div>
+        <div id="bankTools" class="st-row"><div class="st-button-row" id="bankFilters"></div>
+          <input type="search" id="bankSearch" aria-label="搜索题干" placeholder="搜索题干"></div>
+        <div id="savedQuestions"></div>
+      </section>`;
+    function remember(){
+      const ok=YSStudio.storage(storageKey,draft);
+      if(!ok)msg($('bankNotice'),'当前标签页无法暂存题库，请离开前导出草稿','warn');
+    }
+    function drawBank(){
+      const state=getState();
+      update($('quizModel'),modelLink(state.model));
+      $('exportBank').disabled=$('toPlan').disabled=!bank.length;
+      $('savedBankTitle').textContent='本场题库 · '+bank.length+' 道';
+      $('bankTools').hidden=!bank.length;
+      if(!bank.length){
+        update($('savedQuestions'),'<div class="st-empty"><b>还没有试题</b>从上方选择一种方式备题，校对后再组卷。</div>');return;
+      }
+      update($('bankFilters'),['',...types].map(t=>`<button data-filter="${t}" aria-pressed="${t===type}">${names[t]||'全部'} ${t?bank.filter(x=>x.type===t).length:bank.length}</button>`).join(''));
+      const display=bank.map((q,i)=>({q,i})).filter(({q})=>(!type||q.type===type)&&q.q.toLowerCase().includes(query));
+      page=Math.min(page,Math.max(1,Math.ceil(display.length/8)));
+      update($('savedQuestions'),listHtml(display,{prefix:'saved',page,editable:!state.quiz.paper?.active&&!draft}));
+    }
+    function drawDraft(scroll=false){
+      const pane=$('examPreview');
+      pane.hidden=!draft;
+      $('quizGen').disabled=$('pickQuizFile').disabled=!!draft;
+      if(!draft){drawBank();return;}
+      checked=R.inspect(draft.list,draft.mode==='append'?bank:[]).map((row,i)=>({...row,i,source:draft.list[i].source}));
+      const invalid=checked.filter(row=>row.error), duplicates=checked.filter(row=>row.duplicate);
+      $('quizSource').textContent=draft.title;
+      $('examPreviewTitle').textContent='待校对 '+checked.length+' 道 · '+invalid.length+' 道需处理';
+      pane.querySelectorAll('[data-mode]').forEach(el=>{
+        el.setAttribute('aria-pressed',String(el.dataset.mode===draft.mode));
+        el.disabled=draft.editing&&el.dataset.mode==='append';
+      });
+      $('examIssues').hidden=!invalid.length;
+      if(!invalid.length)onlyIssues=false;
+      $('examIssues').textContent=onlyIssues?'看全部':'只看问题';
+      $('examDedupe').hidden=!duplicates.length;
+      const display=onlyIssues?invalid:checked;
+      previewPage=Math.max(1,Math.min(previewPage,Math.ceil(display.length/8)));
+      update($('examPreviewList'),listHtml(display,{prefix:'draft',page:previewPage,preview:true,editable:true}));
+      const stale=draft.revision!==revision;
+      const active=getState().quiz.paper?.active;
+      const size=draft.list.length+(draft.mode==='append'?bank.length:0);
+      const warn=[...(draft.warnings||[])];
+      if(active)warn.push('考试中，收卷后才可入库。');
+      if(stale)warn.push('本场题库已更新，请导出草稿后放弃编辑，再按当前题库重新导入。');
+      if(size>2000)warn.push('题库将超过 2000 道，请减少题数。');
+      if(!size)warn.push('至少保留一道题。');
+      msg($('examWarning'),warn.join('\n'),'warn');
+      $('quizCommit').disabled=!!invalid.length||stale||!!active||size>2000||!checked.length;
+      $('quizCommit').textContent=draft.mode==='replace'?'确认替换':'确认追加';
+      $('examDecision').textContent=invalid.length?'请先处理 '+invalid.length+' 道问题题目':bank.length+' 道 → '+size+' 道 · '+(draft.mode==='replace'?'将替换本场题库':'原有试题保留');
+      drawBank();
+      if(scroll){
+        $('examPreviewTitle').focus({preventScroll:true});
+        pane.scrollIntoView({block:'start',behavior:YS.reduce.matches?'auto':'smooth'});YS.reveal(pane);
+      }
+    }
+    function start(title,list,warnings=[],preset,editing=false){
+      draft={title,list,warnings,preset,editing,revision,mode:editing?'replace':'append'};
+      onlyIssues=false;previewPage=1;remember();msg($('bankNotice'));msg($('examCommitMessage'));drawDraft(true);
+    }
+    function add(){
+      editor(null,q=>{
+        if(!draft){start('手工录入',[q]);return;}
+        draft.list.push(q);onlyIssues=false;previewPage=Math.ceil(draft.list.length/8);remember();drawDraft();
+        $('examPreviewList').querySelector('.exam-bank-row:last-of-type')?.scrollIntoView({block:'center'});
+      });
+    }
+    $('quizManual').onclick=$('moreManual').onclick=add;
+    $('quizGen').onclick=()=>generate(getState().model,(list,i)=>start(R.examPresets[i].name+' · 模型草稿',list,[],i));
+    $('pickQuizFile').onclick=()=>$('quizFile').click();
+    $('quizFile').onchange=async ev=>{
+      const file=ev.target.files?.[0];ev.target.value='';
+      if(!file)return;
+      const parsed=await run($('pickQuizFile'),()=>parse(file),$('bankNotice'),'正在读取');
+      if(parsed&&!draft)start(file.name,parsed.list,parsed.warnings);
+      else if(parsed)msg($('bankNotice'),'请先处理当前草稿，再导入文件','warn');
+    };
+    $('examIssues').onclick=()=>{onlyIssues=!onlyIssues;previewPage=1;drawDraft();};
+    $('examDedupe').onclick=async()=>{
+      const duplicates=checked.filter(x=>x.duplicate).length;
+      if(!await confirm('移除 '+duplicates+' 道重复题？','保留题库或草稿中先出现的同题干题目。','从草稿移除'))return;
+      draft.list=draft.list.filter((x,i)=>!checked[i].duplicate);
+      remember();drawDraft();
+    };
+    $('quizDiscard').onclick=async()=>{
+      if(!await confirm('放弃整份题库草稿？','已保存题库与考试结果不会改变。','放弃草稿',true))return;
+      draft=null;remember();drawDraft();
+    };
+    $('quizExportDraft').onclick=()=>exportJson('弈策-题库草稿-'+YSStudio.room(),group(draft.list));
+    $('exportBank').onclick=()=>exportJson('弈策-题库-'+YSStudio.room(),group(bank));
+    $('toPlan').onclick=toPlan;
+    $('quizCommit').onclick=async ev=>{
+      const btn=ev.currentTarget;
+      let applied;
+      if(!draft || checked.some(x=>x.error))return;
+      const overwrite=draft.mode==='replace'&&bank.length;
+      if(overwrite&&!await confirm('替换当前 '+bank.length+' 道试题？','将保存 '+draft.list.length+' 道题。已经结束的考试仍可查看原卷。可先取消并导出原题库。','确认替换',true))return;
+      const payload={bank:group(draft.list),action:draft.mode,revision:draft.revision};
+      const preset=draft.preset;
+      root.inert=true;
+      try{applied=await run(btn,()=>api('quizbank',payload),$('examCommitMessage'),'保存中');}
+      finally{root.inert=false;}
+      if(!applied)return;
+      draft=null;remember();drawDraft();
+      query='';type='';page=1;$('bankSearch').value='';
+      await reload();
+      if(preset!==undefined)setPlan(preset);
+      msg($('bankNotice'),'已保存 '+R.rows(payload.bank).length+' 道题，可继续备题或前往组卷。','good');
+      YS.notice('题库已更新');
+    };
+    $('bankSearch').oninput=ev=>{query=ev.target.value.trim().toLowerCase();page=1;drawBank();};
+    root.addEventListener('click',ev=>{
+      const ds=ev.target.closest('button')?.dataset;
+      if(!ds)return;
+      if(ds.mode){draft.mode=ds.mode;remember();drawDraft();}
+      if(ds.filter!==undefined){type=ds.filter;page=1;drawBank();}
+      if(ds.savedPage){page=+ds.savedPage;drawBank();$('savedBank').scrollIntoView();}
+      if(ds.draftPage){previewPage=+ds.draftPage;drawDraft(true);}
+      if(ds.draftEdit!==undefined){
+        const idx=+ds.draftEdit;
+        editor(draft.list[idx],q=>{draft.list[idx]=q;remember();drawDraft();});
+      }
+      if(ds.draftRemove!==undefined){
+        draft.list.splice(+ds.draftRemove,1);remember();drawDraft();
+      }
+      if(ds.savedEdit!==undefined){
+        const idx=+ds.savedEdit;
+        editor(bank[idx],q=>{
+          const list=bank.slice();list[idx]=q;start('编辑本场题库',list,[],undefined,true);
+          previewPage=Math.floor(idx/8)+1;drawDraft();
+        });
+      }
+    });
+    root.inert=true;
+    return {
+      sync(){
+        root.inert=false;
+        const latest=getBank();
+        if(latest?.revision!==revision){
+          revision=latest?.revision||'';bank=R.rows(latest?.bank);
+          if(!draft)msg($('bankNotice'));
+        }
+        drawBank();drawDraft();
+      },
+      hasDraft:()=>!!draft
+    };
+  }
+  return {mount,describe,fromSheet};
+})();

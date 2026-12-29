@@ -45,6 +45,7 @@ window.YSAssignments=(()=>{
     $('reviewBtn').onclick=ev=>toggle(ev.currentTarget,'review',state.reviewEnabled===false);
     root.addEventListener('click',handle);
     root.addEventListener('input',input);
+    window.addEventListener('resize',()=>{if(tasks.length)rail();});
   }
   async function toggle(btn,endpoint,open){
     if(endpoint==='hw'&&open&&dirty){msg($('hwMessage'),'有未保存的更改，请先保存或放弃草稿，再开放提交。','warn');$('hwDock').scrollIntoView({block:'nearest'});return;}
@@ -134,7 +135,7 @@ window.YSAssignments=(()=>{
       <div id="hwWeights"></div><div id="hwCrit">${t.rubric.map(row).join('')}</div>
       <div class="st-row"><button class="btn ghost sm" data-do="criterion" id="hwAddCriterion">${icon('plus')} 评分项</button><span class="st-hint">满分按分项相加，学员可见名称与分值。</span></div>`;
     rail();status();total();
-    if(direction)YS.reveal($('hwEditor'),direction);
+    if(direction)YS.animate($('hwEditor'),[{opacity:0,transform:'translateX('+(direction*12)+'px)'},{opacity:1,transform:'none'}],285);
   }
   function input(ev){
     const el=ev.target,t=current();

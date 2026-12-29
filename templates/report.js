@@ -8,13 +8,13 @@
   const names=tabs.map(b=>b.dataset.report);
   const headers={
     stu:['学员姓名','尾号','小组','投票次数','抢答次数','已交作业','作业累计分','在线答题'],
-    grp:['小组','组名','人数','表现分','答题人数','已答均分','组内均分'],
+    grp:['小组','组名','人数','表现分','答题人数','已评均分','组内均分'],
     quiz:['学员姓名','尾号','小组','得分','满分','得分率']
   };
   const notes={
     stu:'作业累计分只统计已有评分的作业，未出分显示为 —。',
-    grp:'已答均分按答题人数计算，组内均分按全组人数计算。',
-    quiz:'只显示已提交的答卷，按得分从高到低排列。'
+    grp:'已评均分按已评分人数计算。全组试卷批完后，组内均分按全组人数计算。',
+    quiz:'成绩按已评分的分数排列。待阅卷单独标注，暂不计入均分。'
   };
   const round=n=>Math.round(n*10)/10;
   let active='stu',rendered=false;
@@ -61,7 +61,7 @@
   function content(d){
     const people=d.students||[], quiz=d.quiz||{}, answers=quiz.answers||[], subs=d.submissions?.list||[];
     const users=new Map(people.map(s=>[s.key||s.name+'|'+s.tail,s]));
-    const scores=new Map(answers.map(a=>[a.key,a.score]));
+    const scores=new Map(answers.map(a=>[a.key,a.pending?'待阅卷':a.score]));
     const work=new Map();
     for(const sub of subs){
       const key=sub.name+'|'+sub.tail;
@@ -92,14 +92,14 @@
     const byGroup=new Map((quiz.paper?.groups||[]).map(g=>[g.id,g]));
     const groups=(d.groups||[]).filter(g=>g.count>0).map(g=>{
       const m=byGroup.get(g.id);
-      return [g.id,g.name,g.count,g.perf||0,m?.answered??'—',m?.answered?m.avg:'—',m?.avgAll??'—'];
+      return [g.id,g.name,g.count,g.perf||0,m?.answered??'—',m?.avg??'—',m?.avgAll??'—'];
     });
     const free=byGroup.get('');
-    if(free)groups.push(['—','未分组',free.members,'—',free.answered,free.answered?free.avg:'—',free.avgAll]);
+    if(free)groups.push(['—','未分组',free.members,'—',free.answered,free.avg??'—',free.avgAll??'—']);
     table('grp',groups);
-    table('quiz',answers.slice().sort((a,b)=>b.score-a.score).map(a=>{
+    table('quiz',answers.slice().sort((a,b)=>(b.score??-1)-(a.score??-1)).map(a=>{
       const s=users.get(a.key)||{};
-      return [s.name||a.key.split('|')[0],s.tail||'—',s.group||'—',a.score??0,a.total||0,a.total?round(100*(a.score||0)/a.total)+'%':'—'];
+      return [s.name||a.key.split('|')[0],s.tail||'—',s.group||'—',a.pending?'待阅卷':a.score??0,a.total||0,!a.pending&&a.total?round(100*(a.score||0)/a.total)+'%':'—'];
     }));
     if(!rendered){YSWave($('wave'),true);YS.cascade([$('sum'),$('results')]);rendered=true}
     $('charts').querySelectorAll('i').forEach((bar,i)=>YS.animate(bar,[{transform:'scaleX(0)'},{transform:bar.style.transform}],520,i*60));

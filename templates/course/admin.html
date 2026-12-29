@@ -42,20 +42,11 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .tabbtn:hover{border-color:rgba(233,180,92,.35)}
 .tabbtn.on{background:rgba(217,138,43,.16);border-color:rgba(233,180,92,.55);color:#F6E4C6}
 #hwFrame{width:100%;height:calc(100vh - 215px);border:0;border-radius:14px;background:#081813}
-#quizDetailDialog{width:min(960px,94vw);max-height:88vh;border:1px solid rgba(244,239,226,.18);border-radius:16px;background:#0B241C;color:#F4EFE2;padding:18px 20px;box-shadow:0 24px 80px rgba(0,0,0,.55)}
-#quizDetailDialog::backdrop{background:rgba(0,0,0,.68)}
-#quizDetailDialog .qdc-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
-#quizDetailDialog .qdc-body{max-height:66vh;overflow:auto;padding-right:6px}
-#quizDetailDialog .qdc-item{border:1px solid rgba(244,239,226,.12);border-radius:12px;padding:10px 12px;margin-bottom:9px;background:rgba(255,255,255,.025)}
-#quizDetailDialog .qdc-q{font-size:13.5px;font-weight:600;line-height:1.65;margin-bottom:6px}
-#quizDetailDialog .qdc-meta{font-size:11.5px;color:#9DB3A6;margin:3px 0;line-height:1.6}
-#quizDetailDialog .qdc-ans{white-space:pre-wrap;word-break:break-word}
-#quizDetailDialog .qdc-score{color:#E9B45C;font-weight:700}
-#quizStudents table{min-width:720px}
 </style><link rel="stylesheet" href="/ui.css" />
 <link rel="stylesheet" href="/dialog.css" />
 <link rel="stylesheet" href="/ops.css">
 <link rel="stylesheet" href="/studio.css">
+<link rel="stylesheet" href="/exams.css">
 </head><body data-page="ops">
 <header class="ys-head">
   <a href="/home" class="ys-brand"><span class="ys-logo">弈</span><strong>YSCOT</strong><span class="where">课堂管理</span></a>
@@ -187,49 +178,10 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
       </div>
     </section>
     </div>
-</div><div id="pane-quiz" class="hidden"><div class="card" style="margin-top:14px">
-    <div class="k">在线答题</div>
-      <div class="muted small" style="margin:-2px 0 10px">先下载模板并导入题库。在线答题与课堂投票分别管理。</div>
-    <div class="rowflex" style="gap:8px;flex-wrap:wrap;align-items:center">
-      <button class="btn sm ghost" id="quizTpl">下载导入模板</button>
-      <label class="btn sm" style="cursor:pointer">导入题库（.xlsx）<input type="file" id="quizFile" accept=".xlsx,.xls" style="display:none" /></label>
-      <span class="muted small" id="quizBank">题库：0 / 0 / 0 / 0</span>
-      <button class="btn sm danger" id="quizResetBank">清空题库</button>
-    </div>
-    <div class="rowflex" style="margin-top:8px"><textarea id="quizGenSrc" rows="2" placeholder="粘贴课程大纲/素材，AI 生成 15 道随堂题（选择8/判断4/填空2/简答1）" style="width:100%"></textarea></div>
-    <div class="rowflex" style="margin-top:6px;align-items:center"><button class="btn sm" id="quizGen">AI 生成题库</button><span class="muted small" id="quizGenMsg"></span></div>
-    <div class="rowflex" style="gap:10px;flex-wrap:wrap;margin-top:10px;align-items:center">
-      <span class="muted small">出题方式</span>
-      <select id="quizMode" style="padding:4px 8px"><option value="random">随机（每人不同）</option><option value="seq">顺序（统一卷）</option></select>
-      <span class="muted small">随机模式下每个学员独立抽题</span>
-      <span class="muted small">选择题</span><input id="qc-choice" type="number" min="0" value="5" style="width:56px;padding:4px 6px" />
-      <span class="muted small">判断题</span><input id="qc-judge" type="number" min="0" value="3" style="width:56px;padding:4px 6px" />
-      <span class="muted small">填空题</span><input id="qc-blank" type="number" min="0" value="2" style="width:56px;padding:4px 6px" />
-      <span class="muted small">简答题</span><input id="qc-short" type="number" min="0" value="1" style="width:56px;padding:4px 6px" />
-    </div>
-    <div class="rowflex" style="gap:10px;flex-wrap:wrap;margin-top:8px;align-items:center">
-      <span class="muted small">每题分值</span>
-      <span class="muted small">选</span><input id="qs-choice" type="number" min="0" value="2" style="width:56px;padding:4px 6px" />
-      <span class="muted small">判</span><input id="qs-judge" type="number" min="0" value="2" style="width:56px;padding:4px 6px" />
-      <span class="muted small">填</span><input id="qs-blank" type="number" min="0" value="3" style="width:56px;padding:4px 6px" />
-      <span class="muted small">简</span><input id="qs-short" type="number" min="0" value="10" style="width:56px;padding:4px 6px" />
-      <button class="btn primary" id="quizPublish">发布答题</button>
-      <button class="btn ghost" id="quizClose">结束答题</button>
-      <button class="btn ghost" id="quizClear">清空本次结果</button>
-      <span class="muted small" id="quizStat">未发布</span>
-    </div>
-    <div class="k" style="margin-top:14px">按小组答题平均分</div>
-    <div id="quizGroups" class="small" style="overflow:auto"></div>
-    <div class="k" style="margin-top:16px">学员答题明细</div>
-    <div id="quizStudents" class="small" style="overflow:auto"></div>
-  </div>
-
+</div><div id="pane-quiz" class="hidden">
+    <div id="examStudio" class="studio st-stack"></div>
   </div><div id="pane-history" class="hidden">
-    <div class="card" style="margin-top:14px">
-      <div class="k">历史记录</div>
-      <div class="muted small" style="margin:-2px 0 12px">查看往期投票、作业和答题记录。</div>
-      <div id="historyBox"></div>
-    </div>
+    <div id="historyBox" class="studio st-block"></div>
   </div><div id="pane-model" class="hidden">
     <div class="card">
       <div class="st-row"><h2>本课堂的模型设置</h2><a class="st-hint" id="modelGuide" target="_blank" rel="noopener" href="/flow#model/1">查看复核流程 ↗</a></div>
@@ -249,17 +201,16 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
     </div>
   </div>
 <div id="pane-hw" class="hidden"><iframe id="hwFrame" title="作业评分"></iframe></div></div>
-<dialog id="quizDetailDialog">
-  <div class="qdc-head"><b id="quizDetailTitle">答题详情</b><button class="btn sm ghost" id="quizDetailClose">关闭</button></div>
-  <div class="muted small" id="quizDetailMeta"></div>
-  <div class="qdc-body" id="quizDetailBody"></div>
-</dialog>
 <script src="/ui.js"></script>
 <script src="/dialog.js"></script>
 <script src="/ops.js"></script>
 <script src="/assessment-rules.js"></script>
 <script src="/studio.js"></script>
 <script src="/assignments.js"></script>
+<script src="/question-bank.js"></script>
+<script src="/exam-review.js"></script>
+<script src="/exams.js"></script>
+<script src="/history.js"></script>
 <script>
 var API=(window.YSCOT_API||'');
 var _xlsxPromise=null;
@@ -270,7 +221,7 @@ function ensureXLSX(){
     var s=document.createElement('script');
     s.src='../xlsx.full.min.js';
     s.onload=function(){ window.XLSX?resolve():reject(new Error('XLSX 未初始化')) };
-    s.onerror=function(){ reject(new Error('XLSX 加载失败')) };
+    s.onerror=function(){_xlsxPromise=null; s.remove(); reject(new Error('表格组件读取失败，请重试')) };
     document.head.appendChild(s);
   });
   return _xlsxPromise;
@@ -284,7 +235,7 @@ async function api(p,opt){
   return result;
 }
 async function post(p,body){return api(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
-var state=null,editingKey=null,quizFormInit=false,quizFormDirty=false,matSelected={},historyData=null;
+var state=null,editingKey=null,matSelected={};
 var _rm=(document.cookie.match(/(?:^|;\s*)gtsc_room=([A-Z0-9]{4})/)||[])[1];
 var ROOM=(new URLSearchParams(location.search).get('room')||_rm||'ROOM0').toUpperCase();
 (function(){var f=window.fetch.bind(window);window.fetch=function(u,o){if(typeof u==='string'&&u.indexOf('/api/')===0&&u.indexOf('room=')<0)u+=(u.indexOf('?')>=0?'&':'?')+'room='+encodeURIComponent(ROOM);return f(u,o)}})();
@@ -336,29 +287,7 @@ function render(){
     if(mm&&document.activeElement!==mm)mm.value=md.model||'';
     if(ms)ms.textContent=md.hasKey?'已配置 · '+md.model:'未配置 · 可手动评分';
   }
-  /* 在线答题 */
-  var qz=state.quiz||{bank:{},config:{},paper:null,answered:0,avg:0};
-  document.getElementById('quizBank').textContent='题库：'+(qz.bank.choice||0)+' / '+(qz.bank.judge||0)+' / '+(qz.bank.blank||0)+' / '+(qz.bank.short||0);
-  document.getElementById('quizStat').textContent=qz.paper&&qz.paper.active?('进行中 · '+qz.paper.count+' 题 / '+qz.paper.points+' 分 · 已答 '+qz.answered+' 人 · 均分 '+qz.avg):(qz.paper?('已结束 · 参与 '+qz.answered+' 人 · 均分 '+qz.avg):'未发布');
-  var qg=qz.groups||[]; var qgEl=document.getElementById('quizGroups');
-  if(qgEl){ qgEl.innerHTML=qg.length?('<table><tr><th>小组</th><th class="num">人数</th><th class="num">已答</th><th class="num">参与率</th><th class="num">已答均分</th><th class="num">组内均分</th></tr>'+qg.map(function(g){return '<tr><td>'+escHtml(g.name||g.id||'未分组')+'</td><td class="num">'+g.members+'</td><td class="num">'+g.answered+'</td><td class="num">'+g.completion+'%</td><td class="num"><b>'+g.avg+'</b></td><td class="num">'+g.avgAll+'</td></tr>'}).join('')+'</table>'):'<span class="muted">还没有分组数据</span>'; }
-  var qsEl=document.getElementById('quizStudents');
-  if(qsEl){
-    var _qss=(state.students||[]).slice().sort(function(a,b){if(!!a.quizAnswered!==!!b.quizAnswered)return a.quizAnswered?-1:1;return (b.quizScore||0)-(a.quizScore||0)||String(a.name||'').localeCompare(String(b.name||''),'zh-CN')});
-    qsEl.innerHTML=_qss.length?('<table><tr><th>姓名</th><th>尾号</th><th>分组</th><th>提交时间</th><th class="num">答题分</th><th>操作</th></tr>'+_qss.map(function(s){var answered=!!s.quizAnswered;return '<tr><td>'+escHtml(s.name)+'</td><td class="muted">'+escHtml(s.tail||'')+'</td><td>'+escHtml(s.group||'未分')+'</td><td class="muted small">'+escHtml(answered?(s.quizAt||''):'未提交')+'</td><td class="num">'+(answered?(s.quizScore||0):'—')+'</td><td>'+(answered?'<button class="btn sm ghost" data-quiz-detail="'+escHtml(s.key)+'">查看详情</button>':'<span class="muted small">未提交</span>')+'</td></tr>'}).join('')+'</table>'):'<span class="muted">还没有学员</span>';
-    qsEl.onclick=function(e){var b=e.target.closest('[data-quiz-detail]');if(b)openQuizDetail(b.getAttribute('data-quiz-detail'))};
-  }
-    var qcfg=qz.config||{};
-  /* 题量/分值是讲师草稿，不能被 4 秒轮询覆盖；发布后才同步（峰林版同类修复） */
-  if(!quizFormInit||!quizFormDirty){
-    document.getElementById('quizMode').value=qcfg.mode||'random';
-    ['choice','judge','blank','short'].forEach(function(t){
-      var c=document.getElementById('qc-'+t), sc=document.getElementById('qs-'+t);
-      if(c)c.value=(qcfg.counts&&qcfg.counts[t]!==undefined)?qcfg.counts[t]:c.value;
-      if(sc)sc.value=(qcfg.scores&&qcfg.scores[t]!==undefined)?qcfg.scores[t]:sc.value;
-    });
-    quizFormInit=true;
-  }
+  YSExam.sync(state);
   /* 抢答控制与结果显示在遥控器 */
   /* 学员管理 */
   var gopts=function(cur){return [''].concat(gs.map(function(g){return g.id})).map(function(g){return '<option value="'+g+'" '+(cur===g?'selected':'')+'>'+(g||'未分')+'</option>'}).join('')};
@@ -406,77 +335,6 @@ function bind(){
     if(!confirm('删除分组 '+id+'？该组学员会变为未分组。'))return;
     await post('/api/admin/groupdel',{id:id}); refresh();
   })});
-  var tf=document.getElementById('quizTpl');
-  if(tf)YSOps.listen(tf,'click',async function(){
-    try{ await ensureXLSX(); }catch(e){ alert('表格组件加载失败，请刷新页面后重试'); return; }
-  var wb=XLSX.utils.book_new();
-    function add(name,header,sample){XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([header,sample]),name)}
-    add('选择题',['题目','答案A','答案B','答案C','答案D','正确答案'],['例如：中华人民共和国成立于哪一年？','1949 年','1950 年','1948 年','1951 年','A']);
-    add('判断题',['题目','正确答案（对/错）'],['例如：AI 可以直接替代公司做对外的承诺。','错']);
-    add('填空题',['题目','答案'],['例如：RAG 的中文全称是____增强生成。','检索']);
-    add('简答题',['题目','参考答案'],['例如：说说你会把哪类工作先交给 AI，为什么？','先交重复、可校验的活，比如整理表格、起草初稿；保留需要担责与判断的部分。']);
-    XLSX.writeFile(wb,'答题题库模板.xlsx');
-  });
-  var qf=document.getElementById('quizFile');
-  if(qf)YSOps.listen(qf,'change',async function(){
-    var f=qf.files&&qf.files[0]; if(!f)return;
-    try{
-      await ensureXLSX();
-      var buf=await f.arrayBuffer();
-  var wb=XLSX.read(buf,{type:'array'});
-      function rows(name){
-        var sh=wb.Sheets[name]||wb.Sheets[(wb.SheetNames||[]).filter(function(n){return n.indexOf(name)===0})[0]];
-        if(!sh)return [];
-        var a=XLSX.utils.sheet_to_json(sh,{header:1,blankrows:false});
-        return a.slice(1).filter(function(r){return r&&String(r[0]||'').trim()});
-      }
-      function letter(v){return String(v||'').trim().toUpperCase().replace(/^答案/,'').replace(/[^A-D]/g,'')}
-      function yn(v){var s=String(v||'').trim();return (s==='对'||s==='正确'||s==='true'||s==='TRUE'||s==='√'||s==='是')?'对':'错'}
-      var bank={choice:[],judge:[],blank:[],short:[]};
-      rows('选择题').forEach(function(r){var o=[r[1],r[2],r[3],r[4]].map(function(x){return String(x==null?'':x).trim()}).filter(Boolean); if(o.length>=2)bank.choice.push({q:String(r[0]).trim(),options:o,answer:letter(r[5])||'A'})});
-      rows('判断题').forEach(function(r){if(r[0])bank.judge.push({q:String(r[0]).trim(),answer:yn(r[1])})});
-      rows('填空题').forEach(function(r){if(r[0])bank.blank.push({q:String(r[0]).trim(),answer:String(r[1]==null?'':r[1]).trim()})});
-      rows('简答题').forEach(function(r){if(r[0])bank.short.push({q:String(r[0]).trim(),ref:String(r[1]==null?'':r[1]).trim()})});
-      var total=bank.choice.length+bank.judge.length+bank.blank.length+bank.short.length;
-      if(!total){alert('没有读到题目，请确认 sheet 名为 选择题/判断题/填空题/简答题');return}
-      await post('/api/admin/quizbank',{action:'replace',bank:bank});
-      alert('已导入 '+total+' 题（选 '+bank.choice.length+' / 判 '+bank.judge.length+' / 填 '+bank.blank.length+' / 简 '+bank.short.length+'）');
-      refresh();
-    }catch(e){alert('导入失败：'+(e.message||e))}
-    qf.value='';
-  });
-  var qg=document.getElementById('quizGen');
-  if(qg)YSOps.listen(qg,'click',async function(){
-    var src=(document.getElementById('quizGenSrc').value||'').trim();
-    if(!src){alert('先粘贴课程大纲或素材');return}
-    if(!confirm('根据这段内容生成 15 道题并追加到题库？'))return;
-    var btn=qg;btn.disabled=true;btn.textContent='生成中…';
-    document.getElementById('quizGenMsg').textContent='模型生成中，请稍候…';
-    try{
-      var d=await post('/api/admin/quizgen',{source:src});
-      document.getElementById('quizGenMsg').textContent='已追加：选 '+d.added.choice+' / 判 '+d.added.judge+' / 填 '+d.added.blank+' / 简 '+d.added.short;
-      await refresh();
-    }catch(e){alert('生成失败：'+(e.message||e));document.getElementById('quizGenMsg').textContent=''}
-    finally{btn.disabled=false;btn.textContent='AI 生成题库'}
-  });
-  ['quizMode','qc-choice','qc-judge','qc-blank','qc-short','qs-choice','qs-judge','qs-blank','qs-short'].forEach(function(id){
-    var el=document.getElementById(id); if(!el)return;
-    YSOps.listen(el,el.tagName==='SELECT'?'change':'input',function(){quizFormDirty=true;});
-  });
-  var qp=document.getElementById('quizPublish');
-  if(qp)YSOps.listen(qp,'click',async function(){
-    var counts={},scores={};
-    ['choice','judge','blank','short'].forEach(function(t){counts[t]=Number(document.getElementById('qc-'+t).value)||0;scores[t]=Number(document.getElementById('qs-'+t).value)||0});
-    if(!counts.choice&&!counts.judge&&!counts.blank&&!counts.short){alert('至少设置一类题数量');return}
-    await post('/api/admin/quiz',{action:'publish',mode:document.getElementById('quizMode').value,counts:counts,scores:scores});
-    quizFormDirty=false; refresh();
-  });
-  var qc=document.getElementById('quizClose');
-  if(qc)YSOps.listen(qc,'click',async function(){await post('/api/admin/quiz',{action:'close'});refresh()});
-  var qcl=document.getElementById('quizClear');
-  if(qcl)YSOps.listen(qcl,'click',async function(){if(!confirm('清空本次答题结果？'))return;await post('/api/admin/quiz',{action:'clear'});refresh()});
-  var qrb=document.getElementById('quizResetBank');
-  if(qrb)YSOps.listen(qrb,'click',async function(){if(!confirm('清空整个题库？'))return;await post('/api/admin/quiz',{action:'resetbank'});refresh()});
   var wsStart=document.getElementById('wsStart'), wsPause=document.getElementById('wsPause'), wsReset=document.getElementById('wsReset'), wsPush=document.getElementById('wsPush');
   if(wsStart)YSOps.listen(wsStart,'click',async function(){ await post('/api/admin/timer',{action:'start',minutes:Number(document.getElementById('wsMin').value)||90}); refresh(); });
   if(wsPause)YSOps.listen(wsPause,'click',async function(){ await post('/api/admin/timer',{action:'pause'}); refresh(); });
@@ -513,56 +371,6 @@ function bind(){
     if(!confirm('删除学员 '+key.split('|')[0]+'？本场投票、抢答、答卷与作业会从当前记录移除，作业转入历史。'))return;
     await post('/api/admin/student',{action:'delete',key:key});refresh();
   })});
-}
-function renderHistory(){
-  var box=document.getElementById('historyBox'); if(!box)return;
-  var h=historyData; if(!h){ box.innerHTML='<div class="muted small">正在加载历史记录…</div>'; return; } var out='';
-  out+='<div class="k">投票记录</div>';
-  if(!h.polls||!h.polls.length){ out+='<div class="muted small" style="margin-bottom:14px">暂无已归档投票</div>'; }
-  else { out+=h.polls.slice().reverse().map(function(p){
-    var opts=(p.options||[]).map(function(o,i){return '<div class="small"><b>'+escHtml(o)+'</b>：'+(p.results&&p.results[i]||0)+' 票</div>'}).join('');
-    return '<div style="border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px"><div class="small" style="color:var(--amber-l)">'+escHtml(p.question||'')+'</div><div class="muted small">'+escHtml(p.at||'')+' · 共 '+p.total+' 票</div><div style="margin-top:6px">'+opts+'</div></div>';
-  }).join(''); }
-  out+='<div class="k" style="margin-top:16px">作业提交记录</div>';
-  if(!h.submissions||!h.submissions.length){ out+='<div class="muted small" style="margin-bottom:14px">暂无已归档作业</div>'; }
-  else { out+='<div style="overflow:auto"><table><tr><th>时间</th><th>学员</th><th>作业</th><th>文件</th><th>分数</th></tr>'; h.submissions.slice().reverse().forEach(function(s){
-    var files=(s.files||[]).map(function(f,i){return '<a href="/api/file?record='+encodeURIComponent(s.id)+'&i='+i+'&room='+encodeURIComponent(ROOM)+'" target="_blank">'+escHtml(f.name)+'</a>'}).join('、')||'—';
-    var score=s.score&&s.score.total!=null?s.score.total:'—';
-    out+='<tr><td class="small muted">'+escHtml(s.archivedAt||s.at||'')+'</td><td>'+escHtml(s.name||'')+' <span class="muted small">'+escHtml(s.tail||'')+'</span></td><td>'+escHtml(s.task||'')+'</td><td class="small">'+files+'</td><td>'+score+'</td></tr>';
-  }); out+='</table></div>'; }
-  out+='<div class="k" style="margin-top:16px">在线答题记录</div>';
-  if(!h.quizzes||!h.quizzes.length){ out+='<div class="muted small" style="margin-bottom:14px">暂无已归档答题</div>'; }
-  else { h.quizzes.slice().reverse().forEach(function(q){
-    var ans=q.answers||{}; var keys=Object.keys(ans); var avg=keys.length?Math.round(keys.reduce(function(a,k){return a+((ans[k]||{}).score||0)},0)/keys.length*10)/10:0;
-    var rows=keys.slice(0,30).map(function(k){var st=(state.students||[]).filter(function(x){return x.key===k})[0]||{};return '<div class="small">'+escHtml(st.name||k)+'：'+((ans[k]||{}).score||0)+' / '+((ans[k]||{}).total||0)+'</div>'}).join('');
-    out+='<div class="card" style="background:rgba(255,255,255,.03);margin-bottom:10px"><div class="rowflex" style="justify-content:space-between"><b>'+escHtml(q.publishedAt||q.at||'')+' · '+escHtml(q.mode||'')+'</b><span class="pill">已答 '+q.answered+' · 均分 '+avg+'</span></div><div class="muted small" style="margin:6px 0">'+(q.questionCount||0)+' 题 · 归档 '+escHtml(q.at||'')+'</div><details><summary class="muted small" style="cursor:pointer">查看学员得分</summary>'+rows+(keys.length>30?'<div class="muted small">仅显示前 30 人</div>':'')+'</details></div>';
-  }); }
-  box.innerHTML=out;
-}
-async function loadHistory(){ try{ historyData=await api('/api/admin/history'); renderHistory(); }catch(e){ var box=document.getElementById('historyBox'); if(box)box.innerHTML='<div class="muted small">历史记录加载失败：'+escHtml(e.message||'网络错误')+'</div>'; } }
-document.getElementById('quizDetailClose').onclick=function(){var d=document.getElementById('quizDetailDialog');if(d)d.close()};
-async function openQuizDetail(key){
-  var dlg=document.getElementById('quizDetailDialog');
-  if(!dlg)return;
-  try{
-    var d=await post('/api/admin/quiz/student',{key:key});
-    var typeName={choice:'选择题',judge:'判断题',blank:'填空题',short:'简答题'};
-    var items=d.items||[];
-    document.getElementById('quizDetailTitle').textContent='答题详情 · '+(d.student&&d.student.name||'')+' · '+(d.score||0)+' / '+(d.total||0)+' 分';
-    document.getElementById('quizDetailMeta').textContent=(d.student&&d.student.tail?('尾号 '+d.student.tail+' · '):'')+(d.at||'')+(d.mode?(' · '+d.mode):'');
-    document.getElementById('quizDetailBody').innerHTML=items.length?items.map(function(it){
-      var opts=(it.options||[]).map(function(o,i){return String.fromCharCode(65+i)+'. '+escHtml(o)}).join(' / ');
-      var ua=it.userAnswer===''||it.userAnswer==null?'（未作答）':escHtml(it.userAnswer);
-      var ref=it.reference===''||it.reference==null?'—':escHtml(it.reference);
-      var pct=Math.round((Number(it.ratio)||0)*100);
-      return '<div class="qdc-item"><div class="qdc-q">'+(it.no||'')+'. ['+(typeName[it.type]||it.type)+'] '+escHtml(it.question||'')+'</div>'+
-        '<div class="qdc-meta">得分 <span class="qdc-score">'+(it.score||0)+' / '+(it.max||0)+'</span> · 匹配 '+pct+'% · 评分 '+escHtml(it.via==='model'?'模型':'规则')+'</div>'+
-        (opts?'<div class="qdc-meta">选项：'+opts+'</div>':'')+
-        '<div class="qdc-meta">学员答案：<span class="qdc-ans">'+ua+'</span></div>'+
-        '<div class="qdc-meta">参考答案：<span class="qdc-ans">'+ref+'</span></div></div>';
-    }).join(''):'<div class="muted small">没有逐题明细</div>';
-    if(dlg.open)dlg.close(); dlg.showModal();
-  }catch(e){ alert('加载答题详情失败：'+(e.message||e)); }
 }
 (function(){
   const key=document.getElementById('mdKey'),base=document.getElementById('mdBase'),model=document.getElementById('mdModel');
@@ -608,6 +416,8 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
   var local=(location.port==='8899'||location.pathname.indexOf('/course')===0||location.pathname==='/admin'||location.pathname==='/grader');
   function show(t){
     var destination=t;
+    var examTab=t.split('/')[1];
+    if(t.indexOf('quiz/')===0)t='quiz';
     if(['interact','groups','students','tasks','workshop'].includes(t)){
       document.querySelector('[data-zone="'+t+'"]').click();
       t='class';
@@ -624,14 +434,15 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
       else if(f.contentWindow&&f.contentWindow.refresh)f.contentWindow.refresh();
     }
     YSOps.present(t);
-    if(t==='history')loadHistory();
+    if(t==='quiz')YSExam.enter(examTab);
+    if(t==='history')YSHistory.load();
     try{history.replaceState(null,'','#'+destination)}catch(e){}
   }
   tabs.forEach(function(b){b.addEventListener('click',function(){show(b.getAttribute('data-tab'))})});
   window.YSCOT_showTab=show;
-  window.addEventListener('hashchange',function(){var x=(location.hash||'').replace('#','');if(['class','hw','quiz','history','model','interact','groups','students','tasks','workshop'].indexOf(x)>=0)show(x)});
+  window.addEventListener('hashchange',function(){var x=(location.hash||'').replace('#','');if(['class','hw','quiz','history','model','interact','groups','students','tasks','workshop','quiz/bank','quiz/plan','quiz/review'].indexOf(x)>=0)show(x)});
   var h=(location.hash||'').replace('#','');
-  show(['class','hw','quiz','history','model','interact','groups','students','tasks','workshop'].indexOf(h)>=0?h:'class');
+  show(['class','hw','quiz','history','model','interact','groups','students','tasks','workshop','quiz/bank','quiz/plan','quiz/review'].indexOf(h)>=0?h:'class');
 })();
 
 </script>

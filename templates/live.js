@@ -241,10 +241,15 @@ $('hwList').addEventListener('change',ev=>{
   if(!files.length)return;
   if(files.some(x=>!x.size||x.size>25*1024*1024))return showHwToast('请选择非空文件，每个不超过 25 MB',true);
   const prev=workFiles(task);
-  const fresh=files.filter(x=>!prev.some(({file:f})=>f.name===x.name&&f.lastModified===x.lastModified&&f.size===x.size));
-  if(!fresh.length)return showHwToast('文件已在待交列表');
-  if(fresh.length+prev.length>12)return showHwToast('每份作业最多 12 个附件',true);
-  for(const file of fresh)pending.push({task,file});
+  const selected=new Map(files.map(x=>[x.name,x]));
+  if(selected.size!==files.length)return showHwToast('所选文件有重名，请更名后再添加',true);
+  const replacing=prev.filter(x=>selected.has(x.file.name));
+  if(files.length+prev.length-replacing.length>12)return showHwToast('每份作业最多 12 个附件',true);
+  if(replacing.length){
+    pending=pending.filter(x=>!replacing.includes(x));
+    showHwToast('已用新选择的文件更新 '+replacing.length+' 个同名待交附件');
+  }
+  for(const file of files)pending.push({task,file});
   renderHw();YS.pop($('hwPendingN'));
 });
 $('hwList').addEventListener('click',ev=>{
@@ -387,6 +392,8 @@ function render(){
   if(!qz.active||qz.submitted)$('quizProgress').hidden=true;
   if(showQuiz&&qz.submitted){
     $('quizMeta').textContent=qz.active?'已提交':'考试已结束';
+    if(!qz.pending&&$('hwToast').classList.contains('show')&&$('hwToast').textContent.includes('简答题待讲师复核'))
+      showHwToast('评分已确认 · '+qz.myScore+' / '+qz.total+' 分');
     $('quizSubmit').style.display='none';
     if(updated($('quizList'),[qz.id,qz.pending,qz.active,qz.myScore,qz.feedback])){
       const mark=qz.pending?'待阅卷':`${qz.myScore}<small> / ${qz.total}</small>`;
@@ -468,7 +475,7 @@ function syncNav(){
   var names={buzzCard:'抢答',rollCard:'点名',pollCard:'投票',groupCard:'积分',quizCard:'答题',matCard:'素材',wsCard:'工作坊',hwCard:'交作业'};
   var visible=Object.keys(names).filter(function(id){return $(id).getClientRects().length});
   var nav=$('quick');
-  if(!updated(nav,visible))return;
+  if(!updated(nav,visible)){activityChanged();return;}
   nav.hidden=visible.length<3;
   nav.innerHTML=visible.map(function(id){return '<a href="#'+id+'">'+names[id]+'</a>'}).join('');
   visible.forEach(function(id){
@@ -498,6 +505,7 @@ function markActivity(){
 function activityChanged(){if(!activityFrame)activityFrame=requestAnimationFrame(markActivity)}
 addEventListener('scroll',activityChanged,{passive:true});
 addEventListener('resize',activityChanged);
+if(window.ResizeObserver)new ResizeObserver(activityChanged).observe($('main'));
 function syncVote(){
   var busy=$('voteBtn').hasAttribute('aria-busy');
   Array.from($('pollOptions').children).forEach(function(item,i){

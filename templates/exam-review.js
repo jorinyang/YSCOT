@@ -1,0 +1,167 @@
+window.YSExamReview=(()=>{
+  'use strict';
+  const {R,e,icon,api,run,dialog,confirm,msg,update,reviewTools,reviewParams,recommend}=YSStudio;
+  const date=s=>s&&/^\d{4}-\d{2}-\d{2}T/.test(s)?new Date(s).toLocaleString('zh-CN'):s||'—';
+  const modeName=m=>m==='random'?'随机组卷':'统一试卷';
+  const method={rule:'客观判分',model:'历史模型分',pending:'待讲师复核',teacher:'讲师核定',assisted:'模型建议经讲师确认'};
+  function renderItem(q,readOnly){
+    const description=YSBank.describe({type:q.type,q:q.question,options:q.options,answer:q.reference,ref:q.reference,explanation:q.explanation});
+    const via=q.via==='rule'&&q.type==='short'?'空答或历史判分':method[q.via]||'历史记录';
+    return `<article class="exam-item" data-exam-index="${q.no-1}" data-open="${q.score==null}">
+      <div class="st-row"><b>${q.no} · ${R.names[q.type]||'试题'}</b><span class="st-chip ${q.score==null?'warn':''}">${e(via)}</span></div>
+      ${description}
+      <div class="exam-response"><span>学员作答</span><p>${e(q.userAnswer||'未作答')}</p></div>
+      ${readOnly?`<p>得分　<b>${q.score??'—'} / ${q.max}</b>　${e(q.feedback)}</p>`:`<div class="exam-score-fields">
+        <label>得分 / ${q.max}<input data-quiz-score type="number" step=".1" min="0" max="${q.max}" aria-label="第 ${q.no} 题得分" inputmode="decimal" placeholder="待评" value="${q.score??''}"></label>
+        <label>给学员的反馈<textarea data-quiz-feedback rows="1" placeholder="评分依据或改进建议（可选）" maxlength="1000">${e(q.feedback)}</textarea></label></div>`}
+    </article>`;
+  }
+  async function open(key,archive,model,after,owner){
+    const data=await api('quiz/student',{key,archive});
+    if(owner&&!owner.open)return;
+    const {student,items,revision}=data;
+    const readOnly=!!archive||!items.length;
+    const short=items.filter(q=>q.type==='short'&&String(q.userAnswer||'').trim());
+    const canAssist=short.length&&!readOnly;
+    let dirty=false;
+    const dlg=dialog({title:student.name+' · '+student.tail,kicker:(archive?'历史答卷 · 只读':'答卷复核')+' / '+modeName(data.mode),wide:true,
+      confirmClose:()=>dirty,
+      html:`<div class="st-row"><span class="st-hint">${e(date(data.at))} · ${items.length} 道题</span>
+        <b>${data.pending?'待阅卷':(archive?'原始成绩 ':'已保存 ')+data.score+' / '+data.total+' 分'}</b></div>
+        ${data.reviews?.length?`<details><summary>评分调整记录 · ${data.reviews.length} 次</summary>
+        ${data.reviews.map(x=>`<p class="st-hint">${e(date(x.at))}　调整前 ${x.previous==null?'待评':x.previous+' 分'}</p>`).join('')}</details>`:''}
+        ${canAssist?reviewTools(model,'已作答的简答题题干、参考答案、评分要点及相应作答','建议简答题得分'):''}
+        ${items.length?`<div class="st-row"><div class="st-button-row" data-scope><button data-part="all" aria-pressed="true">全部试题</button>${items.some(q=>q.type==='short')?'<button data-part="short" aria-pressed="false">只看简答</button>':''}</div>
+        <span class="st-hint">${readOnly?'已归档，不修改原成绩':'可逐题调整，收卷后学员可查看反馈。'}</span></div>`:''}
+        ${items.length?items.map(q=>renderItem(q,readOnly)).join(''):'<div class="st-empty">这份历史记录只有成绩汇总，未保留对应试卷。</div>'}`,
+      foot:`<b id="reviewSum" class="st-hint" role="status"></b><button class="btn ghost" data-dismiss>${readOnly?'关闭':'取消'}</button>
+        ${readOnly?'':'<button class="btn primary" id="reviewSave">确认成绩</button>'}`});
+    const cards=Array.from(dlg.node.querySelectorAll('[data-exam-index]'));
+    dlg.node.querySelectorAll('[data-part]').forEach(b=>b.onclick=()=>{
+      const part=b.dataset.part;
+      dlg.node.querySelectorAll('[data-part]').forEach(el=>el.setAttribute('aria-pressed',String(el===b)));
+      cards.forEach((el,i)=>el.hidden=part!=='all'&&items[i].type!==part);
+      YS.cascade(cards.filter(x=>!x.hidden));
+    });
+    if(readOnly)return;
+    const read=()=>cards.map((el,i)=>({id:items[i].id,score:el.querySelector('[data-quiz-score]').value,
+      feedback:el.querySelector('[data-quiz-feedback]').value.trim(),assisted:el.dataset.assisted==='true'}));
+    function totals(){
+      const rows=read(), blanks=rows.filter((x,i)=>!R.points(x.score,items[i].max,true));
+      const sum=R.sum(rows.filter((x,i)=>R.points(x.score,items[i].max,true)).map(x=>x.score));
+      dlg.q('#reviewSum').textContent=blanks.length?'还有 '+blanks.length+' 道待核对 · 暂计 '+sum+' 分':'合计 '+sum+' / '+data.total+' 分';
+      dlg.q('#reviewSave').disabled=!!blanks.length||(!dirty&&!data.pending);
+      for(const [i,row] of rows.entries())cards[i].dataset.open=String(!R.points(row.score,items[i].max,true));
+    }
+    totals();
+    dlg.node.oninput=ev=>{
+      if(!ev.target.closest('[data-exam-index]'))return;
+      dirty=true;totals();
+    };
+    if(canAssist){
+      const button=dlg.q('[data-assist]');
+      button.onclick=()=>run(button,async()=>{
+        const result=await api('assist',{key,kind:'quiz-grade',revision,...reviewParams(dlg.node)});
+        if(!dlg.node.open)return;
+        recommend(dlg.node,result,draft=>{
+          for(const row of draft.items){
+            const el=cards[row.no-1];
+            el.dataset.assisted='true';
+            el.querySelector('[data-quiz-score]').value=row.score;
+            el.querySelector('[data-quiz-feedback]').value=row.reason;
+          }
+          dirty=true;totals();
+          dlg.q('[data-part=short]').click();
+          cards[draft.items[0].no-1].scrollIntoView({block:'nearest'});
+        });
+      },dlg.status,'正在核对');
+    }
+    const save=dlg.q('#reviewSave');
+    save.onclick=async()=>{
+      const rows=read(), total=R.sum(rows.map(x=>x.score));
+      if(!data.pending && !await confirm('更新这份成绩？','原成绩 '+data.score+' 分，本次确认 '+total+' 分。上次分数会保留在调整记录。','确认更新'))return;
+      dlg.body.inert=true;
+      try{
+        await dlg.act(save,async()=>{
+          const saved=await api('quiz/review',{key,revision,items:rows});
+          dirty=false;dlg.close();YS.notice('已确认 '+student.name+' 的成绩 · '+saved.score+' / '+saved.total+' 分');
+          if(after)await after();
+        },'正在保存');
+      }finally{dlg.body.inert=false;}
+    };
+  }
+  async function insights(archive,owner){
+    const {items,missing}=await api('quiz/insights',{archive});
+    if(owner&&!owner.open)return;
+    const dlg=dialog({title:'逐题分析',kicker:(archive?'历史试卷':'本次考试')+' / '+items.length+' 道已发试题',wide:true,
+      html:`<p class="st-hint">按各题已评分的得分率从低到高排列。随机卷只统计抽到这道题的答卷。空答记零分，待评项暂不计入。</p>
+        ${missing?`<div class="st-feedback" data-tone="warn">${missing} 份答卷缺少原卷，保留成绩汇总。</div>`:''}
+        <div class="st-button-row">${['',...R.types].map(t=>`<button data-insight="${t}" aria-pressed="${!t}">${R.names[t]||'全部'}</button>`).join('')}</div>
+        <div class="st-stack" data-analysis></div>`,
+      foot:'<button class="btn primary" data-dismiss>完成</button>'});
+    function show(type){
+      const group=items.filter(q=>!type||type===q.type);
+      dlg.node.querySelectorAll('[data-insight]').forEach(b=>b.setAttribute('aria-pressed',String(type===b.dataset.insight)));
+      dlg.q('[data-analysis]').innerHTML=group.map(x=>`<article class="exam-insight">
+        <div class="st-row"><span class="st-tag">${e(R.names[x.type])}</span><strong>${x.rate==null?'未出分':x.rate+'%'}</strong></div>
+        <b>${e(x.q)}</b><div class="exam-track"><i style="--pct:${Math.min(100,Math.max(0,x.rate||0))}%"></i></div>
+        <p class="st-hint">发出 ${x.shown}　空答 ${x.blank}　已评 ${x.graded}　待评 ${x.pending}</p>
+        ${x.explanation?`<p class="st-hint">讲解提示　${e(x.explanation)}</p>`:''}</article>`).join('')||'<div class="st-empty">还没有该题型的作答数据。</div>';
+      YS.cascade(dlg.node.querySelectorAll('.exam-insight'));
+    }
+    dlg.node.querySelectorAll('[data-insight]').forEach(b=>b.onclick=()=>show(b.dataset.insight));
+    show('');
+  }
+  function mount(root,getState,refresh){
+    let filter='all',query='',page=1;
+    root.innerHTML=`<section class="st-block" id="examRoster">
+        <div class="st-title"><div><div class="st-tag">答卷与成绩</div><h3 id="reviewProgress">本次考试</h3></div>
+          <div class="st-actions"><button class="btn sm" id="quizInsights">${icon('chart')} 逐题分析</button>
+            <a class="btn sm ghost" id="quizCsv" href="${YSStudio.route('/api/quiz-export.csv')}">${icon('download')} 导出成绩</a>
+            <button class="btn sm primary" id="nextQuiz">复核下一份 ${icon('arrow')}</button></div>
+        </div>
+        <div class="st-row"><div id="examFilters" class="st-button-row"></div>
+          <input type="search" id="quizSearch" aria-label="搜索姓名、尾号或分组" placeholder="姓名、尾号或分组"></div>
+        <div id="quizStudents" class="exam-list"></div>
+        <details><summary>分组得分与完成情况</summary><div id="quizGroups"></div></details>
+      </section>`;
+    const id=k=>document.getElementById(k);
+    function sync(){
+      const state=getState(),q=state.quiz, students=state.students;
+      const n={all:students.length,pending:q.pending,graded:q.graded,missing:students.length-q.answered};
+      const labels={all:'全班',pending:'待阅',graded:'已评',missing:'未交'};
+      update(id('examFilters'),Object.keys(n).map(k=>`<button data-qfilter="${k}" aria-pressed="${filter===k}">${labels[k]} ${n[k]}</button>`).join(''));
+      id('nextQuiz').disabled=!q.pending;
+      id('quizInsights').disabled=!q.answered;
+      id('quizCsv').hidden=!q.answered;
+      id('reviewProgress').textContent=q.paper?modeName(q.paper.mode||q.config.mode)+' · '+q.answered+' 份答卷 · 已评均分 '+(q.avg??'—'):'尚未发卷';
+      const matches=s=>[s.name,s.tail,s.group].join(' ').toLowerCase().includes(query);
+      const rows=students.filter(s=>matches(s) && (filter==='all'||filter===(s.quizPending?'pending':s.quizAnswered?'graded':'missing')))
+        .sort((a,b)=>Number(b.quizPending)-Number(a.quizPending)||Number(b.quizAnswered)-Number(a.quizAnswered)||b.quizScore-a.quizScore);
+      const pages=Math.max(1,Math.ceil(rows.length/30));
+      page=Math.min(page,pages);
+      const list=rows.slice((page-1)*30,page*30).map(s=>`<div class="exam-person">
+        <div><b>${e(s.name)}</b><span class="st-hint">${e(s.tail)}　${s.group?e(s.group)+' 组':'未分组'}</span></div>
+        <span class="st-hint">${e(date(s.quizAt))}</span>
+        <span class="st-chip ${s.quizPending?'warn':s.quizAnswered?'good':''}">${s.quizPending?'待阅卷':s.quizAnswered?s.quizScore+' / '+s.quizTotal:'未提交'}</span>
+        <button class="btn sm ${s.quizPending?'primary':'ghost'}" data-quiz-detail="${e(s.key)}" ${s.quizAnswered?'':'disabled'}>${s.quizPending?'复核':'查看'}</button>
+      </div>`).join('')||'<div class="st-empty">没有匹配的学员</div>';
+      update(id('quizStudents'),list+(pages>1?`<div class="st-end exam-pages"><button class="btn sm" data-qpage="-1" ${page===1?'disabled':''}>上一页</button><span>${page} / ${pages}</span><button class="btn sm" data-qpage="1" ${page===pages?'disabled':''}>下一页</button></div>`:''));
+      update(id('quizGroups'),q.groups.map(g=>`<div class="exam-person">
+        <b>${e(g.name||g.id||'未分组')}</b><span class="st-hint">已交 ${g.answered} / ${g.members}</span>
+        <span class="st-hint">待阅 ${g.pending}</span><span>均分 ${g.avg??'—'}</span></div>`).join('')||'<p class="st-hint">还没有分组数据</p>');
+    }
+    id('quizSearch').oninput=ev=>{query=ev.target.value.trim().toLowerCase();page=1;sync();};
+    root.onclick=ev=>{
+      const b=ev.target.closest('button');
+      if(!b)return;
+      if(b.id==='quizInsights'){run(b,()=>insights());return;}
+      if(b.dataset.qfilter){filter=b.dataset.qfilter;page=1;sync();return;}
+      if(b.dataset.qpage){page+=Number(b.dataset.qpage);sync();id('examRoster').scrollIntoView();return;}
+      const key=b.id==='nextQuiz'?getState().students.find(x=>x.quizPending)?.key:b.dataset.quizDetail;
+      if(key)run(b,()=>open(key,null,getState().model,refresh));
+    };
+    return {sync};
+  }
+  return {open,insights,mount,modeName,date};
+})();

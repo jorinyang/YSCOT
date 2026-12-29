@@ -71,14 +71,14 @@
   function homeworkPanel(d){
     const hw=d.homework||{byTask:[]};
     const cards=stats([['提交份数',hw.count||0],['作业评审',d.reviewEnabled?'开启':'关闭'],['启用作业数',d.hwCount],['当前总分',hw.total||0]]);
-    const rows=(hw.byTask||[]).map(t=>`<div class="data-row"><span class="name">${esc(t.id+' '+t.title)}</span>${tag(t.count+' 份　已评 '+t.scored+'　均分 '+t.avg)}</div>`).join('');
+    const rows=(hw.byTask||[]).map(t=>`<div class="data-row"><span class="name">${esc(t.id+' '+t.title)}</span>${tag(t.count+' 份　已评 '+t.scored+'　均分 '+(t.scored?t.avg:'—'))}</div>`).join('');
     return title('作业提交与分数',d.reviewEnabled?'按评分标准统计':'评审已关闭，仅保存提交')+cards+'<div class="data-list">'+(rows||'<div class="data-note">还没有提交</div>')+'</div>';
   }
   let quizPage=0,quizMode='people';
   function quizPanel(d){
     const q=d.quiz;
     if(!q)return '<div class="screen-empty"><b>在线答题</b><span>暂未发布答题</span></div>';
-    const cards=stats([['已答人数',q.answered],['平均分',q.avg],['题目数',q.count],['满分',q.points]]);
+    const cards=stats([['已答人数',q.answered],['已评均分',q.avg??'—'],['题目数',q.count],['满分',q.points]]);
     const groups=q.groups||[];
     if(!groups.length)quizMode='people';
     const personal=quizMode==='people', top=personal?q.top||[]:groups;
@@ -95,12 +95,12 @@
     function column(a,b){
       const rows=top.slice(a,b).map((s,i)=>{
         if(personal)return `<div class="data-row"><span class="num"${a+i===0?' data-first':''}>${a+i+1}</span><span class="name">${esc(s.name)} ${tag(s.tail||'')}</span>${tag((s.score||0)+' / '+(s.total||0))}</div>`;
-        return `<div class="data-row"><span class="name">${esc(s.name||s.id||'未分组')}</span>${tag((s.answered||0)+' / '+s.members+' 人作答')}${tag('均分 '+(s.avg||0))}</div>`;
+        return `<div class="data-row"><span class="name">${esc(s.name||s.id||'未分组')}</span>${tag((s.answered||0)+' / '+s.members+' 人作答')}${tag(s.graded?'已评均分 '+s.avg:s.pending?'待阅卷':'暂无成绩')}</div>`;
       }).join('');
       return '<div class="quiz-rank-col">'+rows+'</div>';
     }
-    const rows=top.length?'<div class="quiz-list data-list quiz-rank-grid">'+column(start,half)+(columns===2?column(half,end):'')+'</div>':'<div class="data-note">还没有提交</div>';
-    return '<div class="quiz-head"><div>'+title(personal?'答题排行':'小组答题均分',q.active?'答题进行中':'答题已结束')+'</div>'+buttons+'</div>'+cards+rows;
+    const rows=top.length?'<div class="quiz-list data-list quiz-rank-grid">'+column(start,half)+(columns===2?column(half,end):'')+'</div>':'<div class="data-note">'+(q.pending?'已提交，等待讲师复核':'还没有提交')+'</div>';
+    return '<div class="quiz-head"><div>'+title(personal?'答题排行':'小组答题均分',(q.active?'答题进行中':'答题已结束')+(q.pending?' · '+q.pending+' 份待阅卷':''))+'</div>'+buttons+'</div>'+cards+rows;
   }
   function turnPage(delta){
     quizPage+=delta;

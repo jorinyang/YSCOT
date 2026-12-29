@@ -112,11 +112,11 @@ export function quizDetail(quiz,key) {
   const items=questions.map((q,i)=>{
     const d=details.get(q.id)||{};
     return {no:i+1,id:q.id,type:q.type,question:q.q,options:q.options||[],reference:q.type==='short'?q.ref:q.answer,
-      explanation:q.explanation||'',userAnswer:a.answers?.[q.id]??'',score:d.via==='pending'?null:(d.score??0),
+      explanation:q.explanation||'',userAnswer:a.answers?.[q.id]??'',score:d.via==='pending'?null:(d.score??(questions.length===1?a.score:null)),
       max:Number(q.score)||0,ratio:d.ratio||0,via:d.via||'rule',feedback:d.feedback||''};
   });
   return {score:a.pending?null:a.score??0,total:a.total||0,pending:!!a.pending,at:a.at||'',mode:quiz.paper?.mode||'',
-    reviewedAt:a.reviewedAt||'',items,revision:version([key,quiz.paper?.id,questions,a])};
+    reviewedAt:a.reviewedAt||'',reviews:(a.reviews||[]).map(r=>({at:r.at,previous:r.previous})),items,revision:version([key,quiz.paper?.id,questions,a])};
 }
 export function reviewQuiz(st,{key,revision,items}) {
   const q=st.quiz, original=quizDetail(q,key), a=q.answers[key];
@@ -261,4 +261,29 @@ export async function assist(st,b,chat) {
   checkVersion(unchanged(),revision,true);
   const items=checkSuggestions(parsed,criteria);
   return {draft:{items,total:sum(items.map(r=>r.score)),feedback:text(parsed.feedback).slice(0,1000)},revision,model,ms};
+}
+
+export function quizInsights(quiz){
+  // Random exams are keyed by question ID, never by its position on a particular paper.
+  const index=new Map();
+  let missing=0;
+  for(const [key,a] of Object.entries(quiz?.answers||{})){
+    const questions=paperItems(quiz,key);
+    if(!questions.length){missing++;continue;}
+    const detail=new Map((a.detail||[]).map(d=>[d.id,d]));
+    for(const q of questions){
+      if(!index.has(q.id))index.set(q.id,{id:q.id,type:q.type,q:q.q,explanation:q.explanation||'',shown:0,blank:0,graded:0,pending:0,total:0,max:0});
+      const x=index.get(q.id),d=detail.get(q.id);
+      x.shown++;
+      if(a.answers&&!text(a.answers[q.id]))x.blank++;
+      if(d?.via==='pending'){x.pending++;continue;}
+      const value=d?.score ?? (questions.length===1?a.score:null);
+      if(value==null||!Number.isFinite(+value))continue;
+      x.graded++;
+      x.total+=Number(value);
+      x.max+=Number(q.score)||0;
+    }
+  }
+  return {missing,items:Array.from(index.values(),x=>({...x,total:sum([x.total]),rate:x.max?Math.round(100*x.total/x.max):null}))
+    .sort((a,b)=>(a.rate??101)-(b.rate??101)||b.shown-a.shown)};
 }
