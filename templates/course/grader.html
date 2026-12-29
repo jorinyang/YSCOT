@@ -91,13 +91,33 @@ YSGrading.mount();
 $('downloadAll').onclick=function(){
   if(!st){YS.notice('正在读取提交记录，请稍后再试');return}
   var sizes=attachmentCounts(st.submissions);
-  if(!sizes.ready){YS.notice(sizes.missing?'附件未找到，提交记录仍保留':'还没有可下载的附件',true);return}
-  if(sizes.missing&&!confirm('有 '+sizes.missing+' 个附件未找到，继续下载其余 '+sizes.ready+' 个文件？'))return;
-  location.href=API+roomPath('/api/admin/homework/zip');
+  if(!sizes.ready){YS.notice(sizes.missing?'附件未找到，提交记录仍保留':'还没有可下载的作业',true);return}
+  const tasks=TASKS.filter(t=>st.submissions.some(s=>s.task===t.id));
+  const dlg=YSStudio.dialog({title:'下载作业',kicker:'正文与原件 · ZIP',
+    html:`<label>作业范围<select data-zip><option value="">全部作业</option>${tasks.map(t=>`<option value="${escH(t.id)}">${escH(t.name)}</option>`).join('')}</select></label>
+          <p class="st-confirm" data-count></p><p class="st-hint">压缩包按学员和任务整理。请查看包内的提交清单，核对附件和缺件记录。</p>`,
+    foot:'<button class="btn ghost" data-dismiss>取消</button><button class="btn primary" data-start>下载 ZIP</button>'});
+  const sel=dlg.q('[data-zip]'), start=dlg.q('[data-start]');
+  sel.onchange=function(){
+    const n=attachmentCounts(st.submissions.filter(s=>!sel.value||s.task===sel.value));
+    dlg.q('[data-count]').textContent=`${n.text} 份正文 · ${n.ready-n.text} 个附件`+(n.missing?' · 跳过 '+n.missing+' 个缺失原件':'');
+    start.disabled=!n.ready;
+  };
+  sel.onchange();
+  start.onclick=function(){
+    const task=sel.value;
+    dlg.close();
+    const a=document.createElement('a');
+    a.href=API+roomPath('/api/admin/homework/zip'+(task?'?task='+encodeURIComponent(task):''));
+    a.download='';document.body.append(a);a.click();a.remove();
+  };
 };
 function attachmentCounts(rows){
-  var counts={ready:0,missing:0};
-  (rows||[]).forEach(row=>(row.files||[]).forEach(file=>{counts[file.available===false?'missing':'ready']++}));
+  var counts={ready:0,missing:0,text:0};
+  for(const row of rows||[]){
+    if(row.note||(!row.files?.length&&row.text)||row.q1||row.q2||row.q3){counts.text++;counts.ready++}
+    for(const file of row.files||[])counts[file.available===false?'missing':'ready']++;
+  }
   return counts;
 }
 function $(id){return document.getElementById(id)}

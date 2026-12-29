@@ -103,6 +103,32 @@ $('switchMe').onclick=function(){
     location.reload();
   }});
 };
+function loseEnrollment(message){
+  inClass=false;
+  try{
+    const saved=JSON.parse(localStorage.getItem(KEY)||'{}');
+    if(saved.name===me.name&&saved.tail===me.tail)localStorage.removeItem(KEY);
+  }catch{}
+  const banner=$('offline');
+  banner.textContent=message;
+  banner.classList.remove('hidden');
+  const btn=document.createElement('button');
+  btn.className='btn sm';btn.textContent='返回签到';
+  btn.onclick=function(){
+    const leave=()=>{const url=new URL(location.href);url.searchParams.delete('preview');url.hash='';history.replaceState(null,'',url.href);location.reload();};
+    if(pending.length)GTSC.confirm({title:'返回签到',message:'未提交的附件需要重新选择，文字草稿按原身份暂存。',submitText:'返回签到',onConfirm:leave});
+    else leave();
+  };
+  banner.append(btn);
+  // Allow copying drafts. Do not send further actions under the previous identity.
+  $('main').querySelectorAll('button,input,select,textarea').forEach(el=>{
+    if(el===btn)return;
+    if(el.matches('textarea,input[type=text]'))el.readOnly=true;
+    else el.disabled=true;
+  });
+  banner.scrollIntoView({block:'start'});
+  btn.focus({preventScroll:true});
+}
 async function refresh(background){
   if(!inClass||(background&&refreshing))return;
   refreshing=true;
@@ -114,7 +140,9 @@ async function refresh(background){
     stateData=data;
     $('offline').classList.add('hidden');
   }catch(e){
-    if(id===refreshId)$('offline').classList.remove('hidden');
+    if(id!==refreshId)return;
+    if([400,404,409].includes(e.status))loseEnrollment(e.message);
+    else $('offline').classList.remove('hidden');
     return;
   }finally{
     if(id===refreshId)refreshing=false;

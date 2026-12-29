@@ -76,7 +76,7 @@
     const rows=people.map(s=>{
       const key=s.key||s.name+'|'+s.tail,w=work.get(key);
       const grade=w?.grades.length?'（'+w.grades.join('、')+'）':'';
-      return [s.name,s.tail,s.group||'—',s.votes||0,s.buzzes||0,w?.count||0,w?.scored?round(w.total)+grade:'—',scores.get(key)??'—'];
+      return [s.name,s.tail,s.group||'—',s.votes||0,s.buzzes||0,w?.count||0,w?.scored?round(w.total)+grade+(w.count>w.scored?' · '+(w.count-w.scored)+' 份待评':''):w?'待评':'—',scores.get(key)??'—'];
     });
     const participation=[
       ['本轮投票',Number(d.poll?.count)||0],['提交作业',rows.filter(row=>row[5]>0).length],['在线答题',answers.length]

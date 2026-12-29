@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import Rules from './assessment-rules.js';
 import * as Assessment from './assessment.mjs';
 import { requireValid, checkVersion } from './assessment.mjs';
+import { homeworkPack, classCSV, csvCell } from './homework-export.mjs';
 import * as Roles from './roles.mjs';
 import { renderCoursePackage } from './course-render.mjs';
 
@@ -132,26 +133,6 @@ function saveRoom(code,st){
     fs.renameSync(tmp,f);
   }finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp);}
 }
-const ZIP_CRC=(function(){const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);t[n]=c>>>0;}return t;})();
-function zipCrc32(buf){let c=0xFFFFFFFF;for(let i=0;i<buf.length;i++)c=ZIP_CRC[(c^buf[i])&0xFF]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
-function zipDosTime(d){const y=Math.max(1980,d.getFullYear());return {time:((d.getHours()&31)<<11)|((d.getMinutes()&63)<<5)|((d.getSeconds()/2)&31),date:(((y-1980)&127)<<9)|(((d.getMonth()+1)&15)<<5)|(d.getDate()&31)};}
-function makeZip(entries){
-  const parts=[],central=[];let offset=0;const dt=zipDosTime(new Date());let total=0;
-  entries.forEach(function(e){
-    const name=Buffer.from(String(e.name||'file'),'utf8'); const data=Buffer.isBuffer(e.data)?e.data:Buffer.from(String(e.data||''));
-    total+=data.length; if(total>250*1024*1024) throw new Error('作业包超过 250MB，请按任务分批下载');
-    const crc=zipCrc32(data); const lh=Buffer.alloc(30);
-    lh.writeUInt32LE(0x04034b50,0);lh.writeUInt16LE(20,4);lh.writeUInt16LE(0x0800,6);lh.writeUInt16LE(0,8);lh.writeUInt16LE(dt.time,10);lh.writeUInt16LE(dt.date,12);lh.writeUInt32LE(crc,14);lh.writeUInt32LE(data.length,18);lh.writeUInt32LE(data.length,22);lh.writeUInt16LE(name.length,26);lh.writeUInt16LE(0,28);
-    parts.push(lh,name,data);
-    const ch=Buffer.alloc(46);ch.writeUInt32LE(0x02014b50,0);ch.writeUInt16LE(20,4);ch.writeUInt16LE(20,6);ch.writeUInt16LE(0x0800,8);ch.writeUInt16LE(0,10);ch.writeUInt16LE(dt.time,12);ch.writeUInt16LE(dt.date,14);ch.writeUInt32LE(crc,16);ch.writeUInt32LE(data.length,20);ch.writeUInt32LE(data.length,24);ch.writeUInt16LE(name.length,28);ch.writeUInt16LE(0,30);ch.writeUInt16LE(0,32);ch.writeUInt16LE(0,34);ch.writeUInt16LE(0,36);ch.writeUInt32LE(0,38);ch.writeUInt32LE(offset,42);
-    central.push(ch,name); offset+=lh.length+name.length+data.length;
-  });
-  const cd=Buffer.concat(central);const eocd=Buffer.alloc(22);
-  eocd.writeUInt32LE(0x06054b50,0);eocd.writeUInt16LE(0,4);eocd.writeUInt16LE(0,6);eocd.writeUInt16LE(entries.length,8);eocd.writeUInt16LE(entries.length,10);eocd.writeUInt32LE(cd.length,12);eocd.writeUInt32LE(offset,16);eocd.writeUInt16LE(0,20);
-  return Buffer.concat(parts.concat([cd,eocd]));
-}
-function zipSafe(s){return String(s==null?'':s).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/^\.+/,'').slice(0,100)||'file';}
-function csvCell(s){const v=String(s==null?'':s);return /[",\n\r]/.test(v)?('"'+v.replace(/"/g,'""')+'"'):v;}
 // A correction to a student's display name must not relocate files shared with legacy rooms.
 // Old records continue to use their original directory until a correction is saved.
 function submissionDir(sub,key){
@@ -164,27 +145,6 @@ function gradingFiles(sub,key){
     const target=path.join(submissionDir(sub,key),String(f.path||''));
     return {...f,available:!!f.path&&fs.statSync(target,{throwIfNoEntry:false})?.isFile()===true};
   });
-}
-function buildHomeworkZip(room, task, student){
-  const entries=[],rows=[['姓名','尾号','任务','文件','字节','提交时间']]; let skipped=0;
-  const filterStudent=String(student||'').trim();
-  Object.keys(state.submissions||{}).forEach(function(k){
-    const p=k.split('||'); const sk=p[0], tk=p[1]; if(task && tk!==task) return;
-    if(filterStudent && sk!==filterStudent) return;
-    const sub=state.submissions[k]||{}; const st=state.students[sk]||{}; const nm=st.name||sk.split('|')[0]||'学员'; const tail=st.tail||'';
-    const folderPath=submissionDir(sub,sk);
-    (sub.files||[]).forEach(function(f,i){
-      const fp=path.join(folderPath,String(f.path||'')); let data=null;
-      try{ data=fs.readFileSync(fp); }catch(e){ skipped++; return; }
-      const folder=zipSafe(nm+'-'+tail)+'/'+zipSafe(tk);
-      let fn=zipSafe(f.name||('file-'+i)); let name=folder+'/'+fn; let n=1;
-      while(entries.some(function(x){return x.name===name})){ name=folder+'/'+fn.replace(/(\.[^.]+)?$/,'')+'-'+n+(fn.match(/\.[^.]+$/)?fn.match(/\.[^.]+$/)[0]:''); n++; }
-      entries.push({name:name,data:data}); rows.push([nm,tail,tk,f.name||fn,data.length,sub.at||f.at||'']);
-    });
-  });
-  const manifest='\ufeff'+rows.map(function(r){return r.map(csvCell).join(',')}).join('\r\n')+'\r\n';
-  entries.unshift({name:'_提交清单.csv',data:Buffer.from(manifest,'utf8')});
-  return {buf:makeZip(entries),count:entries.length-1,skipped:skipped};
 }
 function listRooms(teacher){
   const out=[];
@@ -302,7 +262,20 @@ function hwCountOn(){ return Math.max(1,Math.min(6,Number(state.config&&state.co
 function taskAllowed(t){ const list=state.tasks||[]; if(list.length) return list.some(function(x){return String(x.id)===String(t||'')}); const m=/^T([1-6])$/.exec(String(t||'')); return !!m && Number(m[1])<=hwCountOn(); }
 function keyOf(name,tail){ return String(name||'').trim()+'|'+String(tail||'').trim(); }
 function groupCounts(){ const c={}; Object.keys(state.groups).forEach(g=>c[g]=0); Object.values(state.students).forEach(s=>{ if(s.group&&c[s.group]!==undefined) c[s.group]++ }); return c; }
-function ensureStudent(name,tail){ const k=keyOf(name,tail); if(!state.students[k]){ state.students[k]={name:String(name).trim(),tail:String(tail).trim(),group:'',score:0,votes:0,buzzes:0,joinedAt:new Date().toISOString()}; save(); } return state.students[k]; }
+function joinStudent(name,tail){
+  const k=keyOf(name,tail);
+  if(state.students[k])return state.students[k];
+  const n=String(name||'').trim(),t=String(tail||'').trim();
+  requireValid(n.length>=2&&n.length<=20&&!n.includes('|')&&/^\d{4}$/.test(t),'请填写 2 至 20 字的姓名和四位尾号');
+  state.students[k]={name:n,tail:t,group:'',score:0,votes:0,buzzes:0,joinedAt:new Date().toISOString()};
+  try{save();}catch(e){delete state.students[k];throw e;}
+  return state.students[k];
+}
+function joinedStudent(name,tail){
+  const student=state.students[keyOf(name,tail)];
+  requireValid(student,'签到信息已变更，请核对姓名和尾号后重新签到。',409);
+  return student;
+}
 function modelCfg(){
   const c=state.config?.model||{};
   const envBase=(process.env.DEEPSEEK_BASE||'https://api.deepseek.com').replace(/\/+$/,'');
@@ -558,13 +531,14 @@ function studentView(k){
     groupScore=groupPerf+gsub;
   }
   let _hwScore=0; Object.keys(state.submissions||{}).forEach(function(sk){ if(sk.indexOf(k+'||')===0)_hwScore+=(((state.submissions[sk]||{}).score||{}).total||0); });
-  const _quizScore=((((state.quiz||{}).answers||{})[k])||{}).score||0;
+  const ownAnswer=state.quiz?.answers?.[k];
+  const _quizScore=ownAnswer?.pending?0:(ownAnswer?.score||0);
   const _personalScore=Math.round((_hwScore+_quizScore)*10)/10;
   const _groupsOn=groupsOn();
   return {
     ok:true,
     room: ctxRoom(),
-    me: s?{name:s.name,tail:s.tail,group:s.group,score:_groupsOn?groupScore:_personalScore,groupPerf:groupPerf,groupScore:groupScore,individualScore:_personalScore,hwScore:_hwScore,quizScore:_quizScore}:null,
+    me: s?{name:s.name,tail:s.tail,group:s.group,score:_groupsOn?groupScore:_personalScore,groupPerf:groupPerf,groupScore:groupScore,individualScore:_personalScore,hwScore:_hwScore,quizScore:ownAnswer?.pending?null:_quizScore}:null,
     groupsEnabled:_groupsOn,groupMax:Math.max(1,Math.min(10,Number(state.config&&state.config.groupMax)||3)),reviewEnabled:reviewOn(),hwCount:hwCountOn(),
     poll: poll.active?{active:true,question:poll.question,options:poll.options,voted,myVote:voted?poll.votes[k]:null,startedAt:poll.startedAt}:{active:false},
     hwOpen: !!(state.config&&state.config.hwOpen),
@@ -967,17 +941,13 @@ async function mcpHandle(msg, mcpTeacher, mcpBase){
       }
       if(name==='homework.download'){
         const task=String(a.task||'').trim(), student=String(a.student||'').trim();
-        let count=0;
-        Object.keys(state.submissions||{}).forEach(function(k){
-          const p=k.split('||'); if(task&&p[1]!==task)return; if(student&&p[0]!==student)return;
-          count+=((state.submissions[k]||{}).files||[]).length;
-        });
+        const {count,skipped}=homeworkPack(state,submissionDir,task,student);
         if(!count) return reply({isError:true,content:[{type:'text',text:'当前场次没有可下载的作业文件'+(task?'（任务 '+task+'）':'')}]});
         const exp=Math.floor(Date.now()/1000)+900;
         const sig=hwZipSig(room,exp,task,student);
         const qs='room='+encodeURIComponent(room)+'&exp='+exp+'&sig='+encodeURIComponent(sig)+(task?'&task='+encodeURIComponent(task):'')+(student?'&student='+encodeURIComponent(student):'');
         const url=String(mcpBase||'').replace(/\/$/,'')+'/api/admin/homework/zip?'+qs;
-        return reply({content:[{type:'text',text:JSON.stringify({ok:true,count:count,url:url,filename:'YSCOT-Homework-'+room+(task?('-'+task):'')+'.zip',expiresAt:new Date(exp*1000).toISOString()})}]});
+        return reply({content:[{type:'text',text:JSON.stringify({ok:true,count,skipped,url,filename:'YSCOT-Homework-'+room+(task?('-'+task):'')+'.zip',expiresAt:new Date(exp*1000).toISOString()})}]});
       }
       return reply({isError:true,content:[{type:'text',text:'unknown tool '+name}]});
     }catch(e){ return reply({isError:true,content:[{type:'text',text:String(e.message||e)}]}); }
@@ -1366,9 +1336,10 @@ async function serve(req,res){
   if(req.method==='OPTIONS') return send(res,204,'');
   const roomQ=p==='/flow'?'':String(u.searchParams.get('room')||'').toUpperCase();
   if(roomQ&&roomQ!==DEFAULT_ROOM&&!validRoom(roomQ)&&p.startsWith('/api/'))return send(res,400,{ok:false,error:'请核对场次码'});
-  if(roomQ&&roomQ!==DEFAULT_ROOM&&req.method==='POST'&&p.startsWith('/api/')&&
-    !fs.existsSync(roomStateFile(roomQ)))return send(res,404,{ok:false,error:'场次不存在或已删除，请重新选择'});
-  setRoom(roomQ || cookieRoom(req) || DEFAULT_ROOM);
+  const selected=roomQ||cookieRoom(req)||DEFAULT_ROOM;
+  if(selected!==DEFAULT_ROOM&&((roomQ&&req.method==='POST'&&p.startsWith('/api/'))||p==='/api/state'||p==='/api/join')&&
+    !fs.existsSync(roomStateFile(selected)))return send(res,404,{ok:false,error:'场次不存在或已删除，请重新选择'});
+  setRoom(selected);
   if(!authorize(req,res,u))return;
   if(roomQ && validRoom(roomQ)) res.setHeader('Set-Cookie','gtsc_room='+roomQ+'; Path=/; SameSite=Lax');
   if(p==='/embed.js'){
@@ -1864,18 +1835,22 @@ async function serve(req,res){
   if(p.startsWith('/api/')){
     try{
       if(p==='/api/ping') return send(res,200,{ok:true,ts:Date.now()});
-      if(p==='/api/state'){ const name=u.searchParams.get('name')||''; const tail=u.searchParams.get('tail')||''; if(!name||!tail) return send(res,400,{ok:false,error:'need name+tail'}); ensureStudent(name,tail); return send(res,200,studentView(keyOf(name,tail))); }
+      if(p==='/api/state'){ const name=u.searchParams.get('name')||''; const tail=u.searchParams.get('tail')||''; if(!name||!tail) return send(res,400,{ok:false,error:'need name+tail'}); joinedStudent(name,tail); return send(res,200,studentView(keyOf(name,tail))); }
       if(p==='/api/admin/homework/zip' && req.method==='GET'){
     const task=String(u.searchParams.get('task')||'').trim();
     const student=String(u.searchParams.get('student')||'').trim();
     try{
-      const pack=buildHomeworkZip(ctxRoom(),task,student);
+      const pack=homeworkPack(state,submissionDir,task,student);
       if(!pack.count) return send(res,404,pack.skipped?'附件未找到，提交记录仍在，请联系管理员核对':'没有可下载的作业文件','text/plain; charset=utf-8');
       res.setHeader('X-YSCOT-Skipped',String(pack.skipped));
       const filename='YSCOT-Homework-'+String(ctxRoom())+(task?('-'+task):'')+'.zip';
       res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(filename));
-      return send(res,200,pack.buf,'application/zip');
-    }catch(e){ return send(res,500,String(e.message||e),'text/plain; charset=utf-8'); }
+      res.writeHead(200,{'Content-Type':'application/zip','Content-Length':pack.length,'Cache-Control':'no-store'});
+      return await pack.send(res);
+    }catch(e){
+      if(res.headersSent){if(!res.destroyed)res.destroy();return;}
+      return send(res,e.status||500,e.status?e.message:'未能生成作业包，请稍后再试','text/plain; charset=utf-8');
+    }
   }
   if(p==='/api/admin/team'&&['GET','POST'].includes(req.method)){
     const room=ctxRoom(),file=roomMetaFile(room);
@@ -1932,7 +1907,7 @@ async function serve(req,res){
             (a.detail||[]).forEach(function(d){ if(agg[d.type]!==undefined) agg[d.type]+=(d.score||0); });
             const cells=[st.name||k, st.tail||'', st.group||'', a.at||'', a.pending?'':a.score||0, a.total||0, a.pending?'':rate+'%',
                          Math.round(agg.choice*10)/10, Math.round(agg.judge*10)/10, Math.round(agg.blank*10)/10, a.pending?'':Math.round(agg.short*10)/10,a.pending?'待阅卷':'已评分',a.reviewedAt||''];
-            rows.push(cells.map(function(c){ const s=String(c==null?'':c); return /[",\n]/.test(s)?('"'+s.replace(/"/g,'""')+'"'):s; }).join(','));
+            rows.push(cells.map(csvCell).join(','));
           });
           const csv='\ufeff'+rows.join('\r\n');
           return send(res,200,csv,'text/csv; charset=utf-8','attachment; filename="quiz-result-'+ctxRoom()+'.csv"');
@@ -1941,9 +1916,7 @@ async function serve(req,res){
         if(p==='/api/admin/quizbank' && req.method==='GET') return send(res,200,{ok:true,bank:state.quiz?.bank||Rules.empty(),revision:Assessment.bankVersion(ctxState())});
         if(p==='/api/admin/history' && req.method==='GET'){ const h=historyView(u.searchParams.get('view')==='index'); return send(res,200,Object.assign({ok:true},h)); }
         if(p==='/api/report.csv'){
-          const lines=['姓名,尾号,小组,投票,抢答,作业数'];
-          Object.keys(state.students).forEach(function(k){const st=state.students[k];const subs=Object.keys(state.submissions).filter(x=>x.indexOf(k+'||')===0).length;lines.push([st.name,st.tail,st.group||'',st.votes||0,st.buzzes||0,subs].map(csvCell).join(','))});
-          return send(res,200,lines.join('\n'),'text/csv; charset=utf-8');
+          return send(res,200,classCSV(state),'text/csv; charset=utf-8','attachment; filename="class-'+ctxRoom()+'.csv"');
         }
       if(p==='/api/file' && req.method==='GET'){
         const k=u.searchParams.get('key')||'',task=u.searchParams.get('task')||'',idx=Number(u.searchParams.get('i')||0),rid=u.searchParams.get('record')||'';
@@ -1956,10 +1929,10 @@ async function serve(req,res){
       }
       if(req.method==='POST'){
         const b=(p==='/api/upload')?{}:await readBody(req);
-        if(p==='/api/join'){ const s=ensureStudent(b.name,b.tail); return send(res,200,{ok:true,me:s}); }
+        if(p==='/api/join'){ const s=joinStudent(b.name,b.tail); return send(res,200,{ok:true,me:s}); }
         if(p==='/api/draw'){
           if(!groupsOn()) return send(res,400,{ok:false,error:'分组抽签已关闭，按个人计分'});
-          const k=keyOf(b.name,b.tail); const s=ensureStudent(b.name,b.tail);
+          const k=keyOf(b.name,b.tail); const s=joinedStudent(b.name,b.tail);
           if(s.group) return send(res,200,{ok:true,group:s.group,already:true});
           const counts=groupCounts(); const max=Number(state.config&&state.config.groupMax)||3;
           const ids=Object.keys(state.groups).filter(g=>counts[g]<max);
@@ -1969,7 +1942,7 @@ async function serve(req,res){
           return send(res,200,{ok:true,group:g});
         }
         if(p==='/api/vote'){
-          const k=keyOf(b.name,b.tail); ensureStudent(b.name,b.tail);
+          const k=keyOf(b.name,b.tail); joinedStudent(b.name,b.tail);
           if(!state.poll.active) return send(res,400,{ok:false,error:'no active poll'});
           if(state.poll.votes[k]!==undefined) return send(res,400,{ok:false,error:'already voted'});
           const idx=Number(b.choice); if(!(idx>=0&&idx<state.poll.options.length)) return send(res,400,{ok:false,error:'bad choice'});
@@ -2150,7 +2123,7 @@ async function serve(req,res){
           return send(res,200,{ok:true,buzz:state.buzz});
         }
         if(p==='/api/buzz'){
-          const s=ensureStudent(b.name,b.tail);
+          const s=joinedStudent(b.name,b.tail);
           const _bk=keyOf(b.name,b.tail);
           state.buzz=state.buzz||{};
           if(!state.buzz.enabled) return send(res,400,{ok:false,error:'not enabled'});
@@ -2326,7 +2299,7 @@ async function serve(req,res){
       return send(res,500,{ok:false,error:'课堂操作未完成，请刷新核对后重试'});
     }
   }
-  if(p==='/hw-setup'){ res.writeHead(302,{Location:'/grader'+(u.search||'')}); return res.end(); }
+  if(p==='/hw-setup'){ res.writeHead(302,{Location:'/ops'+(u.search||'')+'#tasks'}); return res.end(); }
   if(p==='/'){
     const t=getTeacher(req);
     if(t){ res.writeHead(302,{Location:'/home'}); return res.end(); }

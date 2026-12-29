@@ -68,6 +68,19 @@ def check(browser):
         assert own()['tasks'][0]['pts']==20
         before={'task':hw,'text':'原始正文','revision':'','taskRevision':own()['tasksVersion']}
         submit(before)
+
+        def verify_package(body,n):
+            from io import BytesIO
+            from zipfile import ZipFile
+            q=parse.urlencode({'room':'K7P2','student':key,'task':hw})
+            response=api.get('/api/admin/homework/zip?'+q)
+            assert response.ok and len(response.body())==int(response.headers['content-length'])
+            with ZipFile(BytesIO(response.body())) as z:
+                assert z.testzip() is None and len(z.namelist())==n+1
+                filename=next(f for f in z.namelist() if f.endswith('/作业正文.txt'))
+                assert z.read(filename).decode()==body
+                assert filename in z.read('_提交清单.csv').decode('utf-8-sig')
+        verify_package('原始正文',1)
         initial=own()['submissions'][0]['revision']
         token=stage('练习一.txt',b'first-file')
         t2=stage('练习二.md',b'second-file')
@@ -78,6 +91,8 @@ def check(browser):
         assert submit(pending)['count']==2
         assert submit(pending)['count']==2
         assert 'second-file' in sub()['text'] and 'first-file' in sub()['text'] and sub()['note']==pending['text']
+        verify_package('这是补充说明',3)
+        print('PASS  Body-only and mixed downloads contain original text, attachment bytes and a matching manifest')
         submit(before,409)
         assert len([s for s in get('admin/history')['submissions'] if s['key']==workkey])==1
         post(teacher,'hw',{'open':False})
@@ -155,6 +170,7 @@ def check(browser):
         response=call('quiz/submit',student)
         assert response['pending'] and response['score'] is None
         call('quiz/submit',student,409)
+        assert own()['me']['quizScore'] is None
         assert own()['quiz']['pending'] and own()['quiz']['myScore'] is None
         assert get('report')['quiz']['answers'][0]['score'] is None
         view=get('screen')['quiz']

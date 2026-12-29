@@ -49,10 +49,27 @@ def check_integrity(browser):
         assert '待评' in grade_rows['学员 28'] and grade_rows['学员 28'][-1] == ''
         print('PASS  Saved points, zero, and pending grades stay distinct in UI and export')
 
+        mobile=browser.new_context(base_url=base, viewport={'width':390,'height':844},locale='zh-CN')
+        learner=new_page(mobile)
+        learner.goto('/join?room=K7P2')
+        learner.fill('#name','学员 01')
+        learner.fill('#tail','1000')
+        learner.click('#enter')
+        expect(learner.locator('#mName')).to_have_text('学员 01')
         post(ctx, 'buzz', {'action': 'start'})
         assert api.post('/api/buzz?room=K7P2', data={'name': '学员 01', 'tail': '1000'}).ok
         assert enrolled(old, 'update', name='示例,更名', tail='6012').ok
+        expect(learner.locator('#offline')).to_contain_text('签到信息已变更',timeout=7000)
+        for action in ['draw','vote','buzz']:
+            stale=mobile.request.post('/api/'+action+'?room=K7P2',data={'name':'学员 01','tail':'1000','choice':0})
+            assert stale.status==409
+        learner.get_by_text('返回签到',exact=True).click()
+        expect(learner.locator('#name')).to_be_visible()
+        expect(learner.locator('#name')).to_have_value('')
+        mobile.close()
         d = admin()
+        assert len(d['students'])==60
+        print('PASS  A stale phone stops polling after roster changes and cannot silently re-enroll')
         assert file(new).body() == b'first document'
         assert file(old).status == 404
         assert d['poll']['votes'][new] == 0 and old not in d['poll']['votes']
@@ -64,7 +81,19 @@ def check_integrity(browser):
         with zipfile.ZipFile(io.BytesIO(zipped.body())) as z:
             assert any(z.read(n) == b'first document' for n in z.namelist())
         roster = csv.reader(io.StringIO(api.get('/api/report.csv?room=K7P2').body().decode('utf-8-sig')))
-        assert any(len(row) == 6 and row[0] == '示例,更名' for row in roster)
+        assert next(roster)[:6]==['姓名','尾号','小组','投票','抢答','作业数']
+        records={row[0]:row for row in roster}
+        assert len(records['示例,更名'])==12 and records['示例,更名'][10]=='100'
+        assert records['学员 02'][8]=='0' and records['学员 28'][8]==''
+        p.reload()
+        expect(p.locator('#svc')).to_have_text('已连接')
+        p.click('#downloadAll')
+        p.select_option('[data-zip]','T2')
+        with p.expect_download() as download:
+            p.click('[data-start]')
+        with zipfile.ZipFile(download.value.path()) as z:
+            assert z.testzip() is None and any(z.read(n)==b'first document' for n in z.namelist())
+            assert all('/T2/' in n for n in z.namelist()[1:])
         assert enrolled(new, 'update', name='学员 02', tail='1001').status == 409
         assert admin()['students'] == d['students']
         print('PASS  Correction retains work, ZIP, CSV, vote, paper and buzzer. Duplicate identity rejected')
@@ -78,6 +107,8 @@ def check_integrity(browser):
         assert enrolled(new, 'delete').ok
         assert all(a['key'] != new for a in api.get('/api/report?room=K7P2').json()['quiz']['answers'])
         assert enrolled('', 'clear').ok
+        stale='/api/state?room=K7P2&'+urlencode({'name':'学员 02','tail':'1001'})
+        assert api.get(stale).status==409
         assert not admin()['students']
         assert not api.get('/api/report?room=K7P2').json()['quiz']['answers']
         assert api.get('/api/admin/history?room=K7P2').json()['quizzes']
