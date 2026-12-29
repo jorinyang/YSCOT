@@ -20,7 +20,18 @@
   let story=null,cursor=-1,timer=0;
   let nodes=[];
   $('stories').innerHTML=stories.map(s=>`<a href="${hash(s,0)}" data-id="${s.id}">${e(s.tab)}</a>`).join('');
-  function graph(){
+  // offsetLeft on a story link is already relative to the scrolling navigation.
+  const nav=$('stories');
+  function showActive(animate=false){
+    const link=nav.querySelector('[aria-current]');
+    if(!link||!nav.clientWidth)return;
+    const start=link.offsetLeft, end=start+link.offsetWidth;
+    if(start<nav.scrollLeft||end>nav.scrollLeft+nav.clientWidth){
+      nav.scrollTo({left:start-(nav.clientWidth-link.offsetWidth)/2,
+        behavior:animate&&!YS.reduce.matches?'smooth':'instant'});
+    }
+  }
+  function graph(animate){
     $('title').textContent=story.title;
     $('summary').textContent=story.summary;
     $('lanes').innerHTML=story.lanes.map(k=>`<div class="lane" style="--tone:${tone(k)}"><b>${icon(roles[k][1])} ${roles[k][0]}</b></div>`).join('');
@@ -37,10 +48,8 @@
     for(const link of $('stories').children){
       if(link.dataset.id!==story.id){link.removeAttribute('aria-current');continue}
       link.setAttribute('aria-current','page');
-      const nav=$('stories');
-      if(link.offsetLeft<nav.scrollLeft||link.offsetLeft+link.offsetWidth-nav.offsetLeft>nav.clientWidth+nav.scrollLeft)
-        nav.scrollTo({left:link.offsetLeft-(nav.clientWidth-link.offsetWidth)/2,behavior:YS.reduce.matches?'auto':'smooth'});
     }
+    showActive(animate);
     $('printout').innerHTML=story.steps.map((s,i)=>`<article><h2>${pad(i+1)}　${e(s.title)} · ${roles[s.role][0]}</h2>
       <p>${e(s.doThis)}</p><p>${e(s.source)}　→　${e(s.result)}</p><p>${e(s.tip)}　｜　入口　${links[s.action][0]}</p></article>`).join('');
   }
@@ -68,7 +77,7 @@
     const update=story!==next;
     const dir=index<cursor?-1:1;
     story=next;cursor=index;
-    if(update)graph();
+    if(update)graph(nodes.length>0);
     const step=story.steps[cursor],role=roles[step.role];
     document.title=step.title+' · '+story.tab+' · 弈策协作流程图';
     Array.from($('lanes').children).forEach((lane,i)=>lane.classList.toggle('current',story.lanes[i]===step.role));
@@ -182,4 +191,5 @@
   addEventListener('hashchange',load);
   load();
   new ResizeObserver(()=>draw()).observe($('steps'));
+  new ResizeObserver(()=>showActive()).observe(nav);
 })();

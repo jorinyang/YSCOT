@@ -64,11 +64,24 @@ def check_flow(browser):
         assert not calls
         p.goto('/flow#exam/6')
         expect(p.locator('#openStep')).to_have_attribute('href', '/home')
-        for w in (320, 360, 390, 540, 760, 850, 1024, 1366):
+        current=p.locator('#stories a[aria-current]')
+        for w in (390, 320, 360, 540, 760, 850, 1024, 1366):
             p.set_viewport_size({'width':w, 'height':760})
             fits(p)
+            expect(current).to_be_in_viewport(ratio=.98,timeout=2500)
             assert p.locator('#next').bounding_box()['height'] <= 47
             assert p.locator('#counter').bounding_box()['height'] < 32
+        p.set_viewport_size(MOBILE)
+        p.goto('/flow#exam/2')
+        expect(p.locator('#detail')).to_contain_text('辅助出题')
+        expect(current).to_be_in_viewport(ratio=.98,timeout=2500)
+        p.keyboard.press('/')
+        p.fill('#query','异常处理')
+        p.press('#query','Enter')
+        expect(current).to_have_text('异常处理')
+        expect(current).to_be_in_viewport(ratio=.98,timeout=2500)
+        p.set_viewport_size({'width':1366,'height':760})
+        print('PASS  Active workflow remains visible on direct mobile links, search and resize')
         print('PASS  Six-step print, timed playback, pause, no-room fallback, narrow and large screens')
         p.goto('/demo')
         expect(p.locator('a[href="/flow"]')).to_be_visible()
