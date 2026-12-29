@@ -174,7 +174,7 @@ window.YSAssignments=(()=>{
           <div class="st-row"><label>满分<input type="number" data-total min="3" max="1000" value="20"></label>
           ${modelLink(state.model)}<button class="btn st-glow" data-generate>${icon('bolt')} 生成作业草稿</button></div>
           <p class="st-hint">仅向本课堂模型发送所填素材、设计要求与模板。请先移除个人信息。</p></div>`:
-        `<div class="st-actions"><button class="btn ghost sm" data-import>${icon('folder')} 读取我的模板</button><input type="file" hidden accept=".json" aria-label="选择作业模板文件"><span class="st-hint">使用「存为模板」导出的 JSON 文件</span></div>`}
+        `<div class="st-actions"><button class="btn ghost sm" data-import>${icon('folder')} 读取我的模板</button><input type="file" hidden accept=".json" aria-label="选择作业模板文件"><span class="st-hint">使用「存为模板」导出的 JSON 文件</span><a class="st-inline st-hint" href="/demo#practice" target="_blank" rel="noopener">下载试课样例 ${icon('upRight')}</a></div>`}
         <div data-preview></div>`,
       foot:`<span class="st-hint">${full?'已达 6 份，可替换选中的作业。':'应用后仍可修改。'}</span>
         <button class="btn" data-replace>替换选中作业</button>

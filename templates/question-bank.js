@@ -179,6 +179,7 @@ window.YSBank=(()=>{
       <div class="st-block exam-origin from-sheet"><div class="st-row"><span class="exam-symbol">${icon('grid')}</span><a class="st-inline st-hint" id="quizTpl" href="/assets/yscot-quiz.xlsx" download="弈策-题库导入模板.xlsx">${icon('download')} Excel 模板</a></div>
         <div><h3>导入题库</h3><p class="st-hint">支持 Excel 和题库 JSON，在本机预览并校验。</p></div>
         <button class="btn" id="pickQuizFile">选择题库文件 ${icon('folder')}</button>
+        <a class="st-inline st-hint" href="/demo#practice" target="_blank" rel="noopener">样例题库与组卷方案 ${icon('upRight')}</a>
         <input id="quizFile" type="file" hidden aria-label="选择题库" accept=".xlsx,.xls,.json"></div>
       <div class="st-block exam-origin"><div class="st-row"><span class="exam-symbol">${icon('edit')}</span><a class="st-inline st-hint" href="${YSStudio.route('/flow')}#exam/1" target="_blank" rel="noopener">考试流程 ${icon('upRight')}</a></div>
         <div><h3>手工录题</h3><p class="st-hint">逐道编辑题干、选项、标准答案与解析。</p></div>

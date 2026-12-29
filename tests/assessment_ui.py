@@ -367,6 +367,94 @@ def examination(browser):
         ctx.close()
         teacher.close()
 
+def trial_materials(browser):
+    """Use only material downloaded from the public demo, with no model configured."""
+    with fixture() as base, TemporaryDirectory() as tmp:
+        guest=browser.new_context(base_url=base,locale='zh-CN',accept_downloads=True)
+        demo=new_page(guest)
+        calls=[]
+        demo.on('request',lambda r:calls.append(r.url) if '/api/' in r.url else None)
+        demo.goto('/demo#practice')
+        expect(demo.locator('.seats i')).to_have_count(100)
+        expect(demo.locator('.seats .attended')).to_have_count(81)
+        for width in [320,390,745,1440]:
+            demo.set_viewport_size({'width':width,'height':844})
+            fits(demo)
+        for val,ok in [('82.5','false'),('75','false'),('81','true')]:
+            demo.click('[data-rate="'+val+'"]')
+            expect(demo.locator('#result')).to_have_attribute('data-ok',ok)
+        demo.click('#trialReview summary')
+        demo.evaluate('window.YS.copy=async v=>{ window.copied=v;return true; }')
+        for item in ('partial','strong','reviewFocus'):
+            demo.click('[data-copy='+item+']')
+            assert demo.evaluate('window.copied')==demo.locator('#'+item).text_content()
+        for key in ('assignment','bank','paper'):
+            with demo.expect_download() as dl:
+                demo.click('a[href="/assets/trial-'+key+'.json"]')
+            target=Path(tmp)/(key+'.json')
+            dl.value.save_as(target)
+            assert target.read_bytes()==(ROOT/'templates/assets'/('trial-'+key+'.json')).read_bytes()
+        assert not calls
+        guest.close()
+        print('PASS  Local trial feedback, sample answers and three direct downloads without classroom requests')
+        teacher=browser.new_context(base_url=base,locale='zh-CN')
+        assert teacher.request.post('/auth/local',data={'password':'demo'}).ok
+        p=new_page(teacher)
+        p.goto('/ops?room=K7P2#tasks')
+        p.click('[data-do=template]')
+        expect(p.locator('dialog[open] a[href="/demo#practice"]')).to_be_visible()
+        p.set_input_files('dialog[open] input[type=file]',Path(tmp)/'assignment.json')
+        expect(p.locator('[data-preview]')).to_contain_text('到场率复盘')
+        p.click('[data-add]')
+        expect(p.locator('#hwPoints')).to_contain_text('20 分')
+        p.click('#hwTaskSave')
+        p.click('[data-proceed]')
+        expect(p.locator('#hwMessage')).to_contain_text('已保存')
+        p.click('[data-tab="quiz"]')
+        p.click('[data-step="bank"]')
+        expect(p.locator('#exam-bank a[href="/demo#practice"]')).to_be_visible()
+        p.set_input_files('#quizFile',Path(tmp)/'bank.json')
+        expect(p.locator('#examPreviewTitle')).to_contain_text('16 道 · 0 道需处理')
+        p.click('[data-mode=replace]')
+        p.click('#quizCommit')
+        p.click('[data-proceed]')
+        expect(p.locator('#savedBankTitle')).to_contain_text('16 道')
+        p.click('#toPlan')
+        p.set_input_files('#paperTpl',Path(tmp)/'paper.json')
+        expect(p.locator('#quizMode')).to_have_value('seq')
+        expect(p.locator('#planCount')).to_have_text('8')
+        expect(p.locator('#planPoints')).to_have_text('40')
+        p.click('#quizPublish')
+        p.click('[data-proceed]')
+        expect(p.locator('#examTitle')).to_have_text('考试进行中')
+        ctx,s=student_tab(browser,base)
+        expect(s.locator('.q-opt')).to_have_count(16)
+        for index in (1,6,8,12,15):
+            s.locator('.q-opt').nth(index).click()
+        for i,value in enumerate(['45','19']):
+            s.locator('[data-blank]').nth(i).fill(value)
+        s.fill('[data-short]','不能等权，因为报名人数不同。全场为 (36+45)/(40+60) = 81%。')
+        s.click('#quizSubmit')
+        s.click('[data-ok]')
+        expect(s.locator('#quizMsg')).to_contain_text('复核')
+        p.evaluate('refresh()')
+        expect(p.locator('#examPending')).to_have_text('1')
+        p.click('#quizClose')
+        p.click('[data-proceed]')
+        p.click('#nextQuiz')
+        p.locator('[data-quiz-score]').last.fill('0')
+        expect(p.locator('#reviewSum')).to_contain_text('28 / 40')
+        p.locator('[data-quiz-score]').last.fill('12')
+        expect(p.locator('#reviewSum')).to_contain_text('40 / 40')
+        p.click('#reviewSave')
+        expect(p.locator('#examPending')).to_have_text('0')
+        s.evaluate('refresh()')
+        expect(s.locator('.exam-receipt')).to_contain_text('40')
+        ctx.close()
+        teacher.close()
+        print('PASS  Imported trial assignment, 16 questions and 8-question paper. Student earned 28 + 12 = 40')
+
+
 if __name__ == '__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--browser',choices=['chromium','webkit'],default='chromium')
@@ -377,5 +465,6 @@ if __name__ == '__main__':
         assignment(b)
         lost_receipt(b)
         examination(b)
+        trial_materials(b)
         b.close()
         assert not errors,errors
