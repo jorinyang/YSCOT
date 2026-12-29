@@ -238,8 +238,8 @@ export async function assist(st,b,chat,limit=12000) {
     const task=taskFor(st,key.split('||')[1]);
     revision=submissionVersion(st,key);
     checkVersion(b.revision,revision,true);
-    const content=submissionText(sub);
-    requireValid(content,'附件没有可读文本，请下载原件后手动评分');
+    const content=Object.hasOwn(b,'excerpt')?text(b.excerpt):submissionText(sub);
+    requireValid(content,'请先核对助评摘录，或下载原件后手动评分');
     requireValid(content.length<=20000,'正文超过 20000 字，请人工核对原件');
     criteria=task.rubric.map((c,i)=>({no:i+1,criterion:c.t,description:c.desc,max:c.pts}));
     context={title:task.title,scenario:task.scenario,requirements:task.requirements,deliverable:task.deliverable,acceptance:task.acceptance,content};

@@ -101,8 +101,9 @@ window.YSStudio=(()=>{
     if(!read('source')){dlg.q('[data-source]').focus();throw Error('请先填写课程素材');}
     return {modelRevision:dlg.q('.st-model')?.dataset.revision||undefined,audience:read('audience'),level:read('level'),source:read('source'),focus:read('focus')};
   }
-  function reviewTools(model,what,label='生成评分建议'){
+  function reviewTools(model,what,label='生成评分建议',preview=''){
     return `<section class="st-assist"><div class="st-row"><strong>${icon('bolt')} 模型助评</strong>${modelLink(model)}</div>
+      ${preview}
       <div class="st-review-settings"><label>反馈模板<select data-style>${Object.entries(R.styleNames).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
       <label>本次侧重<input data-focus maxlength="500" placeholder="可选，例如重点看证据是否充分"></label><button class="btn st-glow" data-assist>${e(label)}</button></div>
       <p class="st-hint">点击后，${e(what)}将发送到所选模型。请先确认内容适合外发。建议需讲师复核。</p>
@@ -125,6 +126,7 @@ window.YSStudio=(()=>{
     area.querySelector('[data-ignore]').onclick=()=>{area.hidden=true;};
     area.hidden=false;
     YS.reveal(area);
+    if(area.closest('dialog[open]'))area.scrollIntoView({block:'nearest',behavior:YS.reduce.matches?'auto':'smooth'});
   }
   function segments(list,total,style=''){
     return `<div class="st-segments ${style}" aria-hidden="true">${list.map((x,i)=>`<span style="--i:${i};--w:${total?Math.max(0,Number(x)||0)/total*100:0}%"></span>`).join('')}</div>`;

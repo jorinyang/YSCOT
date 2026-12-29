@@ -101,11 +101,23 @@ td a:hover{text-decoration:underline}
   .grade-total p{width:100%;padding-bottom:0}
   .grade-total{gap:6px}
 }
-#detailCard.studio[open]{display:flex;flex-direction:column;overflow:hidden}
-#detailCard #detailBody{overflow-y:auto;overscroll-behavior:contain;scroll-padding-top:85px;scrollbar-width:thin}
+#detailCard.studio[open]{display:flex;flex-direction:column;overflow:clip}
+#detailCard #detailBody{min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding-top:85px;scrollbar-width:thin}
 #detailCard .grade-person{position:sticky;top:0;z-index:2;padding-block:15px;box-shadow:0 6px 12px #0002}
-#detailCard #closeDetail{z-index:3}
+#detailCard #closeDetail{z-index:3;top:12px}
 #detailCard #studentTitle{margin:0;font-size:20px}
 #detailCard .grade-person h2 small{display:inline}
 #detailCard .grade-sub>.st-hint{overflow-wrap:anywhere}
 @media(max-width:720px){#detailCard input,#detailCard textarea,#detailCard select{font-size:16px!important}}
+#detailCard .grade-excerpt{padding:0 12px;background:var(--bg2);border:1px solid var(--line);border-radius:12px}
+.grade-excerpt[open]{padding-bottom:12px!important}
+.grade-excerpt textarea,.grade-candidate textarea{width:100%;resize:vertical;font:14px/1.65 var(--sans)}
+.grade-excerpt .st-actions{margin:10px 0}
+.grade-excerpt .st-actions select{flex:1;min-width:130px;max-width:100%;text-overflow:ellipsis}
+.grade-excerpt [data-length]{font-weight:400;color:var(--ink2)}
+.grade-excerpt .st-row{margin-top:7px}
+.grade-candidate{border-bottom:1px solid var(--line);padding:6px 0}
+.studio label.grade-pick{border:none;padding-bottom:2px}
+.grade-candidate details{padding:0 9px 0 41px;color:var(--ink2)}
+.grade-candidate summary{cursor:pointer;min-height:36px;line-height:36px;font-size:14px}
+.grade-candidate summary:hover{color:var(--lime)}

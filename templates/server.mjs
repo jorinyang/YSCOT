@@ -1068,27 +1068,79 @@ function zipRead(buf){
   }
   return entries;
 }
-function zipEntry(buf,entry){
+// Read entries in memory only. Excerpts never unpack archives onto the classroom disk.
+function zipEntry(buf,entry,limit=16*1024*1024){
+  if(entry.usize>limit)throw Error('文件较大，请下载后人工核对');
   const lho=entry.lho; const nameLen=buf.readUInt16LE(lho+26), extra=buf.readUInt16LE(lho+28);
   const start=lho+30+nameLen+extra; const data=buf.slice(start,start+entry.csize);
-  if(entry.method===0) return data;
-  if(entry.method===8) return zlib.inflateRawSync(data);
+  if(entry.method===0&&data.length===entry.usize)return data;
+  if(entry.method===8){
+    const decoded=zlib.inflateRawSync(data,{maxOutputLength:limit});
+    if(decoded.length===entry.usize)return decoded;
+  }
   throw new Error('不支持的压缩方式');
+}
+function extractParts(buf,parts,format){
+  const limit=24*1024*1024;
+  if(parts.length>500||parts.reduce((n,x)=>n+x.usize,0)>limit)throw Error('文档过大，请下载后人工核对');
+  const output=[];
+  let length=0;
+  for(const [i,x] of parts.entries()){
+    const part=format(x,i);
+    output.push(part);length+=part.length;
+    if(length>200000)break;
+  }
+  return output.join('\n');
 }
 function extractText(filename,buf){
   const ext=String(filename||'').toLowerCase().split('.').pop();
   if(ext==='md'||ext==='txt') return buf.toString('utf8');
   if(ext==='html'||ext==='htm') return buf.toString('utf8').replace(/<script[\s\S]*?<\/script>/gi,' ').replace(/<style[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/\s{2,}/g,' ').trim();
   if(ext==='docx'){ const e=zipRead(buf); const d=e.filter(function(x){return x.name==='word/document.xml'})[0]; if(!d)throw new Error('docx 缺少正文'); return xmlText(zipEntry(buf,d).toString('utf8')); }
-  if(ext==='pptx'){ const e=zipRead(buf); const slides=e.filter(function(x){return /^ppt\/slides\/slide\d+\.xml$/.test(x.name)}).sort(function(a,b){return a.name.localeCompare(b.name,undefined,{numeric:true})}); if(!slides.length)throw new Error('pptx 缺少页面'); return slides.map(function(s,i){return '第 '+(i+1)+' 页\n'+xmlText(zipEntry(buf,s).toString('utf8'))}).join('\n\n'); }
-  if(ext==='pdf'){ const r=spawnSync('pdftotext',['-','-'],{input:buf}); if(r.error||r.status!==0) throw new Error('服务器未安装 pdftotext，暂不能解析 PDF'); return String(r.stdout||'').trim(); }
+  if(ext==='pptx'){ const e=zipRead(buf); const slides=e.filter(function(x){return /^ppt\/slides\/slide\d+\.xml$/.test(x.name)}).sort(function(a,b){return a.name.localeCompare(b.name,undefined,{numeric:true})}); if(!slides.length)throw new Error('pptx 缺少页面'); return extractParts(buf,slides,(s,i)=>'第 '+(i+1)+' 页\n'+xmlText(zipEntry(buf,s).toString('utf8'))); }
+  if(ext==='pdf'){ const r=spawnSync('pdftotext',['-','-'],{input:buf,timeout:6000,maxBuffer:2*1024*1024}); if(r.error||r.status!==0) throw new Error('未能读取 PDF 文字，请核对原件或手动粘贴正文'); return String(r.stdout||'').trim(); }
   if(ext==='xlsx'){
     const e=zipRead(buf);
     const parts=e.filter(function(x){return x.name==='xl/sharedStrings.xml'||/^xl\/worksheets\/sheet\d+\.xml$/.test(x.name)}).sort(function(a,b){return a.name.localeCompare(b.name,undefined,{numeric:true})});
     if(!parts.length) throw new Error('xlsx 缺少工作表');
-    return parts.map(function(x){return xmlText(zipEntry(buf,x).toString('utf8'))}).join('\n').trim();
+    return extractParts(buf,parts,x=>xmlText(zipEntry(buf,x).toString('utf8'))).trim();
   }
   return buf.toString('utf8');
+}
+function homeworkExcerpt({key,revision,index}){
+  const sub=state.submissions[key];
+  requireValid(sub,'未找到作业',404);
+  checkVersion(revision,Assessment.submissionVersion(ctxState(),key),true);
+  const file=Number.isInteger(index)&&sub.files?.[index];
+  requireValid(file?.path&&path.basename(file.path)===file.path,'未找到这个附件',404);
+  const target=path.join(submissionDir(sub,key.split('||')[0]),file.path);
+  const stat=fs.statSync(target,{throwIfNoEntry:false});
+  requireValid(stat?.isFile(),'原件不可用，请核对历史记录',404);
+  requireValid(stat.size<=25*1024*1024,'文件过大，请核对原件后粘贴摘录');
+  const ext=path.extname(file.name||'').toLowerCase();
+  requireValid(/^\.(txt|md|html?|docx|pptx|pdf|xlsx|json|zip)$/.test(ext),'请查看原件并手动摘录可用文字');
+  const buf=fs.readFileSync(target);
+  let value='',skipped=0,read=0;
+  try{
+    if(ext==='.zip'){
+      const entries=zipRead(buf).filter(x=>!x.name.endsWith('/'));
+      for(const entry of entries){
+        if(read>=12||value.length>=20000||entry.usize>256*1024||!/\.(md|txt|html?)$/i.test(entry.name)){
+          skipped++;continue;
+        }
+        try{
+          const part=extractText(entry.name,zipEntry(buf,entry,256*1024)).trim();
+          if(!part){skipped++;continue;}
+          value+=(read?'\n\n':'')+'【文档 '+(++read)+'】\n'+part;
+        }catch{skipped++;}
+      }
+    }else{
+      value=(ext==='.json'?buf.toString('utf8'):extractText(file.name,buf)).trim();
+      read=1;
+    }
+  }catch{throw Object.assign(Error('无法读取此附件。请查看原件并手动摘录。'),{status:422});}
+  requireValid(value,'没有提取到文字。请核对原件并手动摘录。',422);
+  return {ok:true,text:value.slice(0,20000),read,skipped,partial:value.length>20000||skipped>0};
 }
 function renderQuestsPage(tasks){ return '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><style>body{background:#081813;color:#F4EFE2;font-family:-apple-system,"PingFang SC",sans-serif;padding:16px}.qcard{border:1px solid rgba(244,239,226,.13);border-radius:12px;padding:14px;margin-bottom:10px}.qcard b{color:#F6E4C6}.qcard p,.qcard li{font-size:14px;color:#DDE6DE;line-height:1.7}.qcard ul{margin:6px 0 0 18px}.m{font-size:12px;color:#9DB3A6;margin-top:6px}</style></head><body>'+renderQuests(tasks)+'</body></html>'; }
 function ensureRoomAssets(code){ const d=path.join(roomDir(code),'assets'); fs.mkdirSync(d,{recursive:true}); return d; }
@@ -1214,7 +1266,7 @@ function readRaw(req, limit){
     req.on('data',c=>{ n+=c.length; if(n>max){ reject(new Error('too large')); req.destroy(); return; } chunks.push(c); });
     req.on('end',()=>resolve(Buffer.concat(chunks))); req.on('error',reject); });
 }
-function readBody(req,max){ const limit=Number(max)||2e6; return new Promise((resolve,reject)=>{ let d=''; req.on('data',c=>{d+=c; if(d.length>limit){reject(new Error('too large'));req.destroy()}}); req.on('end',()=>{ try{resolve(d?JSON.parse(d):{})}catch(e){resolve({})} }); req.on('error',reject); }); }
+function readBody(req,max){ req.setEncoding('utf8'); const limit=Number(max)||2e6; return new Promise((resolve,reject)=>{ let d=''; req.on('data',c=>{d+=c; if(d.length>limit){reject(new Error('too large'));req.destroy()}}); req.on('end',()=>{ try{resolve(d?JSON.parse(d):{})}catch(e){resolve({})} }); req.on('error',reject); }); }
 const MIME={'.xlsx':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.json':'application/json; charset=utf-8','.csv':'text/csv; charset=utf-8','.mp4':'video/mp4','.webm':'video/webm','.jpg':'image/jpeg'};
 const MAP=_IS_KIT
   ? {'/':'promo.html','/promo':'promo.html','/hw-setup':'hw-setup.html','/live':'live.html','/live.html':'live.html','/course':'course/course.html','/course.html':'course/course.html','/grader':'course/grader.html','/grader.html':'course/grader.html','/admin':'course/admin.html','/admin.html':'course/admin.html','/ops':'course/admin.html','/join':'live.html','/screen':'screen.html','/course-screen':'course-screen.html','/remote':'remote.html','/login':'login.html','/shell':'course-shell.html','/teachers':'teachers.html','/packages':'packages.html','/report':'report.html','/package-edit':'package-edit.html','/room':'room.html','/home':'home.html','/room-setup':'room-setup.html','/demo':'demo.html','/architecture':'architecture.html','/scene':'scene.html','/flow':'flow.html'}
@@ -1881,6 +1933,7 @@ const server=http.createServer(async (req,res)=>{
           Object.assign(ctxState(),next);
           return send(res,200,{ok:true,counts:Rules.counts(bank),revision:Assessment.bankVersion(ctxState())});
         }
+        if(p==='/api/admin/homework/excerpt')return send(res,200,homeworkExcerpt(b));
         if(p==='/api/admin/assist'){
           checkVersion(b.modelRevision,publicModel().revision);
           const st=ctxState();
