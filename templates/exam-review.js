@@ -185,7 +185,8 @@ window.YSExamReview=(()=>{
     show('');
   }
   function mount(root,getState,refresh){
-    let filter='all',query='',page=1;
+    const initial=new URLSearchParams(location.search).get('exam');
+    let filter=['pending','missing','graded'].includes(initial)?initial:'all',query='',page=1;
     root.innerHTML=`<section class="st-block" id="examRoster">
         <div class="st-title"><div><div class="st-tag">答卷与成绩</div><h3 id="reviewProgress">本次考试</h3></div>
           <div class="st-actions"><button class="btn sm" id="quizInsights">${icon('chart')} 逐题分析</button>
@@ -200,7 +201,7 @@ window.YSExamReview=(()=>{
     const id=k=>document.getElementById(k);
     function sync(){
       const state=getState(),q=state.quiz, students=state.students;
-      const n={all:students.length,pending:q.pending,graded:q.graded,missing:students.length-q.answered};
+      const n={all:students.length,pending:q.pending,graded:q.graded,missing:students.filter(s=>s.quizAssigned&&!s.quizAnswered).length};
       const labels={all:'全班',pending:'待阅',graded:'已评',missing:'未交'};
       update(id('examFilters'),Object.keys(n).map(k=>`<button data-qfilter="${k}" aria-pressed="${filter===k}">${labels[k]} ${n[k]}</button>`).join(''));
       id('nextQuiz').disabled=!q.pending;
@@ -208,14 +209,14 @@ window.YSExamReview=(()=>{
       id('quizCsv').hidden=!q.answered||!YSAccess.can(getState().role,'export');
       id('reviewProgress').textContent=q.paper?modeName(q.paper.mode||q.config.mode)+' · '+q.answered+' 份答卷 · 已评均分 '+(q.avg??'—'):'尚未发卷';
       const matches=s=>[s.name,s.tail,s.group].join(' ').toLowerCase().includes(query);
-      const rows=students.filter(s=>matches(s) && (filter==='all'||filter===(s.quizPending?'pending':s.quizAnswered?'graded':'missing')))
+      const rows=students.filter(s=>matches(s) && (filter==='all'||s.quizAssigned&&filter===(s.quizPending?'pending':s.quizAnswered?'graded':'missing')))
         .sort((a,b)=>Number(b.quizPending)-Number(a.quizPending)||Number(b.quizAnswered)-Number(a.quizAnswered)||b.quizScore-a.quizScore);
       const pages=Math.max(1,Math.ceil(rows.length/30));
       page=Math.min(page,pages);
       const list=rows.slice((page-1)*30,page*30).map(s=>`<div class="exam-person">
         <div><b>${e(s.name)}</b><span class="st-hint">${e(s.tail)}　${s.group?e(s.group)+' 组':'未分组'}</span></div>
         <span class="st-hint">${e(date(s.quizAt))}</span>
-        <span class="st-chip ${s.quizPending?'warn':s.quizAnswered?'good':''}">${s.quizPending?'待阅卷':s.quizAnswered?s.quizScore+' / '+s.quizTotal:'未提交'}</span>
+        <span class="st-chip ${s.quizPending?'warn':s.quizAnswered?'good':''}">${s.quizPending?'待阅卷':s.quizAnswered?s.quizScore+' / '+s.quizTotal:s.quizAssigned?'未提交':'未分配'}</span>
         <button class="btn sm ${s.quizPending?'primary':'ghost'}" data-quiz-detail="${e(s.key)}" ${s.quizAnswered?'':'disabled'}>${s.quizPending?'复核':'查看'}</button>
       </div>`).join('')||'<div class="st-empty">没有匹配的学员</div>';
       update(id('quizStudents'),list+(pages>1?`<div class="st-end exam-pages"><button class="btn sm" data-qpage="-1" ${page===1?'disabled':''}>上一页</button><span>${page} / ${pages}</span><button class="btn sm" data-qpage="1" ${page===pages?'disabled':''}>下一页</button></div>`:''));

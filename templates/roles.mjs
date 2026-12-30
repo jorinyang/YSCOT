@@ -37,7 +37,7 @@ export function routeAction(p,view) {
   return '';
 }
 export const staffPages=new Set(['/hw-setup','/ops','/admin','/grader','/shell','/teachers','/packages','/report',
-  '/remote','/package-edit','/room','/home','/room-setup']);
+  '/remote','/package-edit','/room','/home','/room-setup','/collaboration']);
 export function pageAction(page){
   if(page==='/teachers')return 'admin';
   if(['/packages','/shell','/package-edit'].includes(page))return 'instructor';

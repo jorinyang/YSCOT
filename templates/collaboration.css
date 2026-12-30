@@ -1,0 +1,76 @@
+@import url('/dialog.css');
+#roomPulse,#liveBoard{margin:0 0 19px;overflow-wrap:anywhere}
+#roomPulse,.relay-title,.relay-tools,.relay-step,#liveIssues,#trayFoot{display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+#roomPulse{display:block;padding:17px 19px 12px;border-radius:18px;border:1px solid var(--line);background:linear-gradient(112deg,#18251f90,#131c278c 57%,#121b2d)}
+#roomPulse[hidden]{display:none}
+#roomPulse .relay-title{margin:0 0 12px}
+.relay-title h2,#roomPulse .relay-title h2{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:0;font-size:18px;min-width:0;overflow-wrap:anywhere}
+.relay-title h2 span,#flowState,#liveIssues{font-size:13px;font-weight:500;color:var(--ink2)}
+.relay-tools{gap:7px;justify-content:flex-start}
+.relay-tools .btn{min-height:38px}
+.relay-stats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px;margin:12px 0}
+.relay-stats :is(button,a){
+  min-width:0;border:1px solid var(--line);padding:10px 13px;display:grid;grid-template-columns:1fr 18px;grid-template-rows:auto auto;
+  align-items:center;background:var(--card);border-radius:12px;font:inherit;font-size:13px;text-align:left;color:var(--ink2);
+  line-height:1.45;text-decoration:none;transition:transform .2s var(--ease-out),background .2s,border-color .2s}
+.relay-stats span{grid-column:1/-1;align-self:start}
+.relay-stats b{width:fit-content;color:var(--ink);font-size:23px;font-weight:650;font-variant-numeric:tabular-nums}
+.relay-stats [data-attention=true]{background:linear-gradient(130deg,#314029,#182521);border-color:#64844680}
+.relay-stats [data-attention=true] b,.relay-stats [data-attention=true] svg{color:var(--lime)}
+.relay-stats :is(button,a):is(:hover,:focus-visible){border-color:var(--lime);transform:translateY(-2px)}
+.relay-stats :is(button,a):active{transform:scale(.97)}
+.relay-stats svg{width:16px;height:16px;transition:transform .22s var(--ease-out)}
+.relay-stats :is(button,a):hover svg{transform:translateX(3px)}
+.relay-step{margin-bottom:9px}
+.relay-step strong{margin:0 8px}
+.relay-step p{font-size:14px;margin:4px 0;line-height:1.6;color:var(--ink2)}
+#handoff{padding:14px 0;border-block:1px solid var(--line);margin-bottom:16px;overflow-wrap:anywhere}
+#handoff:empty{display:none}
+.step-tag{color:var(--tone);font-size:14px}
+.relay-step .why,.relay-issue{color:#ffc57a}
+.relay-issue{display:inline-flex;align-items:center;gap:5px;text-underline-offset:4px}
+#liveIssues .ys-link{margin-left:5px;color:var(--lime);background:none;border:0;padding:2px}
+[data-private=true] .node{width:min(87%,173px);height:64px;padding:2px 5px 21px;font-size:clamp(13px,1vw,16px);gap:5px}
+.handoff-badge{position:absolute;bottom:7px;max-width:94%;font-size:12px;font-weight:510;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2)}
+.node[data-state=mine]:not([aria-current]){border-color:var(--lime);box-shadow:0 0 18px #b8ff6421}
+.node:is([data-state=mine],[data-state=done]) .handoff-badge{color:var(--lime)}
+.node[aria-current] .handoff-badge{color:inherit}
+#relayList{width:min(620px,92vw);max-height:85dvh;overflow:hidden;border:1px solid var(--border-strong);border-radius:22px;padding:20px 24px;background:var(--card);color:var(--ink);box-shadow:0 16px 120px #0009}
+#relayList[open]{display:flex;flex-direction:column;gap:13px}
+#relayList::backdrop{background:#030812bd;backdrop-filter:blur(6px)}
+#trayBody{overflow:auto;min-height:0;overscroll-behavior:contain}
+#trayBody h3{font-size:15px;color:var(--lime);margin:14px 0}
+#listFilter{width:100%;min-width:0}
+.relay-event,.relay-person{display:grid;gap:6px;line-height:1.55;padding:12px 2px;border-bottom:1px solid var(--line);color:var(--ink);overflow-wrap:anywhere}
+.relay-person{grid-template-columns:1.2fr .5fr 1fr;align-items:center}
+.relay-person span,.relay-event span,#trayFoot p,#rosterPreview{color:var(--ink2);font-size:14px}
+#trayFoot p{flex:1 1 210px;margin:0}
+#trayFoot{line-height:1.65}
+@media(max-width:1040px){
+  .relay-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .relay-stats :is(button,a){padding:7px 10px}
+  .relay-stats b{font-size:19px}
+  #roomPulse{padding:12px}
+}
+@media(max-width:840px){
+  [data-private=true] .node{width:100%;height:50px;padding:0 10px;gap:10px;font-size:14px}
+  [data-private=true] .node em{display:none}
+  .handoff-badge{position:static;margin-left:auto;max-width:47%}
+  #flowState{width:100%}
+  .relay-tools{gap:5px}
+  #liveIssues{gap:6px;line-height:1.65}
+  #relayList{padding:16px}
+}
+@media(max-width:470px){
+  .relay-stats{gap:6px;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .relay-stats :is(button,a){display:flex;gap:4px;align-items:center;justify-content:space-between;padding:8px;font-size:12px;min-height:46px}
+  .relay-stats span{align-self:auto}
+  .relay-stats b{font-size:17px}
+  .relay-stats svg{display:none}
+  .relay-tools .btn{padding:8px;font-size:13px;min-height:42px}
+  .relay-title h2,#roomPulse .relay-title h2{font-size:16px}
+  #roomPulse .relay-title{gap:8px}
+  .relay-person{grid-template-columns:1fr auto}.relay-person>span:last-child{grid-column:1/-1}
+}
+@media(prefers-reduced-motion:reduce){.relay-stats :is(button,a),.relay-stats svg{transition:none;transform:none!important}}
+@media print{#liveBoard,#roomPulse,#relayList[open],#handoff,.gtsc-overlay{display:none!important}}

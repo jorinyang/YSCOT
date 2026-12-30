@@ -12,6 +12,7 @@ import {classroomMetrics, quizGroupStats, reportSummary, scopeOf} from './metric
 import * as Assessment from './assessment.mjs';
 import * as Assets from './assets.mjs';
 import * as Desk from './workbench.mjs';
+import * as TeamFlow from './collaboration.mjs';
 import Clock from './lesson-clock.js';
 import {activeCard,activity,changeCard,changeTimer,sampleCards} from './workshop.mjs';
 import * as Outlines from './outlines.mjs';
@@ -294,14 +295,14 @@ function cleanupRoom(b,reset=false){
     if(reset){
       next.history=work.history;
       next.reviewEvents=work.reviewEvents||[];
-      for(const k of ['supplements','corrections','reviewDrafts','materialHistory','retiredLinks','retiredCards','workEvents'])if(work[k])next[k]=work[k];
+      for(const k of ['supplements','corrections','reviewDrafts','materialHistory','retiredLinks','retiredCards','workEvents','collaborationEvents'])if(work[k])next[k]=work[k];
       next.config.hwCount=0;
       if(work.config?.model)next.config.model=work.config.model;
       next.retiredTasks={...work.retiredTasks,...Object.fromEntries(Rules.taskList(work).map(t=>[t.id,t]))};
       next.materials=(work.materials||[]).map(f=>({...f,released:false}));
     }
     closeActivities(next);
-    next.students={};next.submissions={};next.handoffs={};next.studyClaims={};next.studyEpochs={};
+    next.students={};next.submissions={};next.handoffs={};next.stepWork={};next.expectedRoster=null;next.studyClaims={};next.studyEpochs={};
     next.quiz={...next.quiz,paper:null,answers:{},papers:{},audience:null,plan:null};
     next.updatedAt=new Date().toISOString();
     saveRoom(room,next);
@@ -589,6 +590,9 @@ function workDesk(teacher){
   const meta=cachedRoomMeta(ctxRoom()),team=Desk.reviewers(meta,loadTeachers(),teacher);
   return Desk.worklist(ctxState(),team,teacher,Roles.allows(access(teacher,ctxRoom()),'manage'));
 }
+function collaboration(teacher){
+  return TeamFlow.dashboard(ctxState(),cachedRoomMeta(ctxRoom()),workDesk(teacher),publicModel(),planState(ctxState()),ctxRoom());
+}
 function saveSubmission(key,prev,sub,reason,archive=true){
   const oldLength=state.history?.submissions?.length||0;
   const oldDate=state.updatedAt;
@@ -708,7 +712,7 @@ function studentView(k,scope){
   const points=members.get(k)||{};
   const older=Object.keys(state.submissions||{}).filter(id=>id.startsWith(k+'||')&&!current.has(id.split('||')[1])).length;
   return {
-    ok:true,room:ctxRoom(),scope:work.scope,older,
+    ok:true,room:ctxRoom(),closed:!!state.closure,scope:work.scope,older,
     me:s?{name:s.name,tail:s.tail,group:s.group,...points,score:_groupsOn?points.groupScore:points.individualScore}:null,
     groupsEnabled:_groupsOn,groupMax:Math.max(1,Math.min(10,Number(state.config&&state.config.groupMax)||3)),reviewEnabled:reviewOn(),hwCount:hwCountOn(),
     poll: poll.active?{active:true,roundId:pollRound(poll),question:poll.question,options:poll.options,voted,myVote:voted?poll.votes[k]:null,startedAt:poll.startedAt}:{active:false},
@@ -837,7 +841,7 @@ function adminView(fileStatus=false,compact=false,scope,teacher){
     const p=k.split('||'),st=state.students[p[0]]||{},sub=state.submissions[k];
     if(compact)return {task:p[1]};
     return {key:k,studentKey:p[0],name:st.name||p[0],tail:st.tail||'',task:p[1],slot:fileStatus?reviewSlot(ctxState(),'homework',k,teacher):undefined,basis:fileStatus?Assessment.basis(ctxState(),sub,p[1]):undefined,text:sub.text||'',note:sub.note||'',reviews:fileStatus?(sub.reviews||[]).slice(-3).map(r=>({at:r.at,by:r.by,reason:r.reason,previous:{total:r.previous?.total,feedback:r.previous?.feedback}})):undefined,jsonScore:sub.jsonScore,partial:!!sub.partial,revision:fileStatus?Assessment.submissionVersion(ctxState(),k):undefined,fileName:sub.fileName||'',q1:sub.q1||'',q2:sub.q2||'',q3:sub.q3||'',files:fileStatus?gradingFiles(sub,p[0]):sub.files||[],at:sub.at,manual:sub.manual||[],score:sub.score||null}; });
-  return {ok:true,homework:work,currentHomework:compact&&work.scope==='all'?totals('current').work:undefined,courseFiles:courseFiles(),timer:Clock.state(state.timer),workshopOpen:!!(state.config&&state.config.workshopOpen),quiz:quizInfo,model:publicModel(),config:{...state.config,model:undefined},taskRevision:Assessment.taskVersion(ctxState()),retiredTasks:state.retiredTasks||{},groupsEnabled:groupsOn(),reviewEnabled:reviewOn(),hwCount:hwCountOn(),votePresets:state.votePresets||[],cards:state.cards||[],materials:state.materials||[],rubrics:state.rubrics||{},activeCard:(state.config&&state.config.activeCard)||'',activeCardData:(function(){var c=(state.cards||[]).filter(function(x){return x.id===(state.config&&state.config.activeCard)})[0];return c?{theme:c.theme,type:c.type,content:c.content,attrs:c.attrs}:null;})(),tasks:state.tasks||[],hwOpen:!!(state.config&&state.config.hwOpen),buzz:state.buzz||{enabled:false,running:false,winner:''},students:Array.from(members,([key,score])=>({...state.students[key],key,...score})),groups,counts,roll:state.roll||{active:false},poll:{active:state.poll.active,question:state.poll.question,options:state.poll.options,votes:state.poll.votes,results,startedAt:state.poll.startedAt},submissions:subs,updatedAt:state.updatedAt};
+  return {ok:true,closed:!!state.closure,homework:work,currentHomework:compact&&work.scope==='all'?totals('current').work:undefined,courseFiles:courseFiles(),timer:Clock.state(state.timer),workshopOpen:!!(state.config&&state.config.workshopOpen),quiz:quizInfo,model:publicModel(),config:{...state.config,model:undefined},taskRevision:Assessment.taskVersion(ctxState()),retiredTasks:state.retiredTasks||{},groupsEnabled:groupsOn(),reviewEnabled:reviewOn(),hwCount:hwCountOn(),votePresets:state.votePresets||[],cards:state.cards||[],materials:state.materials||[],rubrics:state.rubrics||{},activeCard:(state.config&&state.config.activeCard)||'',activeCardData:(function(){var c=(state.cards||[]).filter(function(x){return x.id===(state.config&&state.config.activeCard)})[0];return c?{theme:c.theme,type:c.type,content:c.content,attrs:c.attrs}:null;})(),tasks:state.tasks||[],hwOpen:!!(state.config&&state.config.hwOpen),buzz:state.buzz||{enabled:false,running:false,winner:''},students:Array.from(members,([key,score])=>({...state.students[key],key,...score})),groups,counts,roll:state.roll||{active:false},poll:{active:state.poll.active,question:state.poll.question,options:state.poll.options,votes:state.poll.votes,results,startedAt:state.poll.startedAt},submissions:subs,updatedAt:state.updatedAt};
 }
 /* 【JSON 解读模块·临时】解析考试结果 JSON，提取评分（总分/等级/姓名/提示次数/各题得分）。
    通用字段名匹配（中/英），兼容不同 JSON 结构；解析不出的字段留 null，raw 保留原始 JSON。
@@ -1003,6 +1007,8 @@ async function mcpHandle(msg, mcpTeacher, mcpBase){
     setRoom(room);
     if(!Roles.granted(mcpTeacher,Roles.mcpAction(name),()=>access(mcpTeacher,room))) return reply({isError:true,content:[{type:'text',text:'当前角色没有这项场次权限'}]});
     try{
+      if(scoped&&state.closure&&!['remote.state','room.state','homework.list','homework.download','report.export','screen.url'].includes(name))
+        return reply({isError:true,content:[{type:'text',text:'本场已结束，请由场次负责人在协作图重新开启'}]});
       if(name==='room.create'){ const code=createRoom(a.title,a.city,a.date,mcpTeacher&&mcpTeacher.id,a.province,a.project,a.sample); return reply({content:[{type:'text',text:JSON.stringify({code,urls:{ops:'/ops?room='+code,screen:'/screen?room='+code}})}]}); }
       if(name==='room.list') return reply({content:[{type:'text',text:JSON.stringify(listRooms(mcpTeacher))}]});
       if(name==='remote.state') return reply({content:[{type:'text',text:JSON.stringify(remoteView())}]});
@@ -1292,6 +1298,7 @@ function assetLibrary(teacher){
   return Assets.library(sources,ctxRoom());
 }
 function applyAssetEdit(teacher,b){
+  requireValid(!state.closure,'本场已结束，请先重新开启',409);
   const meta=cachedRoomMeta(ctxRoom()),lib=assetLibrary(teacher);
   const method=b.action==='reference'?Assets.importReferences:Assets.editReference;
   const result=method(ctxRoom(),ctxState(),meta,lib,b);
@@ -1299,6 +1306,7 @@ function applyAssetEdit(teacher,b){
   return {ok:true,room:ctxRoom(),files:cachedRoomMeta(ctxRoom()).files||[]};
 }
 function applySection(type,b){
+  requireValid(!state.closure,'本场已结束，请先重新开启',409);
   const source=catalogSource(b.pkg,type),meta=cachedRoomMeta(ctxRoom());
   const result=Catalog.actions(ctxState(),meta,source,b);
   if(result.writes){
@@ -1632,6 +1640,19 @@ async function serve(req,res){
   setRoom(selected);
   if(!authorize(req,res,u))return;
   if(roomQ && validRoom(roomQ)) res.setHeader('Set-Cookie','gtsc_room='+roomQ+'; Path=/; SameSite=Lax');
+  if(p==='/collaboration'&&req.method==='GET'){
+    if(!roomQ){res.writeHead(302,{Location:'/home'});res.end();return;}
+    const t=getTeacher(req),role=access(t,ctxRoom());
+    const html=fs.readFileSync(path.join(__dirname,'flow.html'),'utf8')
+      .replace('<html lang="zh-CN">',`<html lang="zh-CN" data-private="true" data-role="${role}" data-admin="${t?.role==='admin'}">`)
+      .replace('  <script defer src="./flow.js">',`  <link rel="stylesheet" href="/collaboration.css">
+  <script defer src="/dialog.js"></script>
+  <script defer src="/collaboration.js"></script>
+  <script defer src="./flow.js">`)
+      .replace('<span class="where">协作流程图','<span class="where">本场协作')
+      .replace('<span>复制本步</span>','<span>分享公开说明</span>');
+    return send(res,200,html,'text/html; charset=utf-8',{'Cache-Control':'private, no-store',Vary:'Cookie'});
+  }
   if(publicGuide&&req.method==='GET'){
     // Only adapt the destination labels. The public guide never embeds room state.
     const code=(u.searchParams.get('room')||u.searchParams.get('code')||'').toUpperCase();
@@ -1641,6 +1662,8 @@ async function serve(req,res){
     return send(res,200,guide.replace('<html lang="zh-CN">',`<html lang="zh-CN" data-role="${role}" data-admin="${teacher?.role==='admin'}">`),
       'text/html; charset=utf-8',{'Cache-Control':'private, no-store',Vary:'Cookie'});
   }
+  if(req.method==='POST'&&p.startsWith('/api/')&&state.closure&&TeamFlow.locks(p))
+    return send(res,409,{ok:false,error:'本场已结束，请由负责人到本场协作重新开启。原记录保留。'});
   if(p==='/embed.js'){
     return send(res,200,fs.readFileSync(path.join(__dirname,'embed.js')),'text/javascript; charset=utf-8');
   }
@@ -1806,7 +1829,8 @@ async function serve(req,res){
     return send(res,200,{ok:true});
   }
   if(p==='/api/room/upload' && req.method==='POST'){
-    const b=await readBody(req,42*1024*1024); // 30MB 文件的 base64 会到 40MB，默认 2MB 上限会把请求掐断成 502
+    const b=await readBody(req,42*1024*1024);
+    if(state.closure)return send(res,409,{ok:false,error:'本场已结束，请联系负责人重新开启'}); // 30MB 文件的 base64 会到 40MB，默认 2MB 上限会把请求掐断成 502
     try{
       const buf=Buffer.from(String(b.data||''),'base64');
       if(!buf.length) return send(res,400,{ok:false,error:'空文件'});
@@ -2140,6 +2164,26 @@ async function serve(req,res){
     }
     return send(res,200,{ok:true,members,choices,revision:revision()});
   }
+  if(p==='/api/admin/collaboration'){
+    const teacher=getTeacher(req);
+    if(req.method==='GET'){
+      const d=collaboration(teacher);
+      if(u.searchParams.get('view')==='summary'){
+        const {counts,stats,room,closure,manager,todo}=d;
+        return send(res,200,{ok:true,room,counts,stats,closed:!!closure,manager,todo:todo.length});
+      }
+      return send(res,200,{ok:true,...d});
+    }
+    if(req.method==='POST'){
+      const b=await readBody(req),d=collaboration(teacher);
+      if(b.action==='previewRoster'){
+        requireValid(d.manager,'请联系场次负责人核对应到名单',403);
+        return send(res,200,{ok:true,...TeamFlow.rosterPreview(b.text,state.students),revision:d.rosterVersion});
+      }
+      applyPatch(TeamFlow.change(ctxState(),d,b));
+      return send(res,200,{ok:true,...collaboration(teacher)});
+    }
+  }
   if(p==='/api/admin/package-impact'&&req.method==='GET'){
     try{
       const source=catalogSource(u.searchParams.get('pkg'),u.searchParams.get('type'));
@@ -2216,8 +2260,10 @@ async function serve(req,res){
       }
       if(req.method==='POST'){
         const b=(p==='/api/upload')?{}:await readBody(req);
+        requireValid(!state.closure||!TeamFlow.locks(p),'本场已结束，请联系负责人重新开启',409);
         if(p==='/api/join'){
           const fresh=!state.students[keyOf(b.name,b.tail)];
+          requireValid(!fresh||!state.closure,'本场已结束，不再接受新签到',409);
           const s=joinStudent(b.name,b.tail);
           if(fresh)setStudyReceipt(res,s.learnerId);
           return send(res,200,{ok:true,me:s});

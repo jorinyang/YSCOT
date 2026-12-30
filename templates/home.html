@@ -172,6 +172,7 @@ function activityText(x){
 }
 function when(x){
   if(x.readError)return ['记录待核',''];
+  if(x.closed)return ['已结束',''];
   if(x.hasMetadata===false&&x.code!=='ROOM0')return ['信息待核',''];
   if(x.active&&x.date===todayISO()) return ['互动中','live'];
   if(x.active&&x.date&&x.date<todayISO())return ['往期 · 未关闭',''];
@@ -185,7 +186,7 @@ function when(x){
 function locationText(x){return [...new Set([x.province,x.city].filter(Boolean))].join(' ')||'待定'}
 function roomTitle(x){return x.title||x.project||'未命名场次'}
 function renderFocus(){
-  const x=ROOMS.find(r=>r.date>=todayISO()&&r.hasMetadata!==false&&!r.readError);
+  const x=ROOMS.find(r=>!r.closed&&r.date>=todayISO()&&r.hasMetadata!==false&&!r.readError);
   const panel=$('featured');
   panel.hidden=!x;
   if(!x){panel.replaceChildren();return}

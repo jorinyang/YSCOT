@@ -63,11 +63,13 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   <div class="ops-head" data-reveal>
     <div class="ops-title"><h1 id="courseName">课堂管理</h1><span id="svc" class="pill" role="status">连接中…</span></div>
     <div class="rowflex">
+      <a id="opsFlow" class="btn ghost" href="#"><i data-icon="flow"></i>本场协作</a>
       <a id="opsReport" class="btn ghost" href="#"><i data-icon="chart"></i>复盘</a>
       <a id="opsRemote" class="btn" href="#" target="_blank" rel="noopener"><i data-icon="remote"></i>遥控器</a>
       <a id="opsScreen" class="btn primary" href="#" target="_blank" rel="noopener"><i data-icon="screen"></i>打开大屏</a>
     </div>
   </div>
+  <p id="closedSession" class="ys-score-note" hidden>本场已结束，现有学习记录与原件保留。如需继续授课，请由负责人进入「本场协作」重新开启。</p>
   <nav class="tabs" aria-label="课堂后台">
     <button class="tabbtn on" data-tab="class">课堂管理</button>
     <button class="tabbtn" data-tab="hw">作业工作台</button>
@@ -411,6 +413,8 @@ async function refresh(){
   }
   if(id!==revision)return;
   state=data;
+  document.getElementById('opsFlow').href=YSStudio.route('/collaboration');
+  document.getElementById('closedSession').hidden=!data.closed;
   document.getElementById('reviewLog').hidden=!YSAccess.can(state.role,'export');
   document.getElementById('reviewLog').href=YSStudio.route('/api/admin/reviews.json');
   render();

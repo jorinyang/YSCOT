@@ -3,7 +3,7 @@
 <style>@view-transition{navigation:auto}</style>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>场次入口 · 弈策课堂</title>
-<link rel="stylesheet" href="/ui.css"><link rel="stylesheet" href="/dialog.css"><link rel="stylesheet" href="/room.css">
+<link rel="stylesheet" href="/ui.css"><link rel="stylesheet" href="/dialog.css"><link rel="stylesheet" href="/room.css"><link rel="stylesheet" href="/collaboration.css">
 <script src="/ui.js"></script><script src="/capabilities.js"></script>
 </head><body data-page="room">
 <header class="ys-head">
@@ -16,6 +16,7 @@
     <div class="session-tools" hidden><button class="btn primary" id="mobileInvite"><i data-icon="qr"></i>入场码</button><a class="btn" id="setupLink"><i data-icon="folder"></i>课程内容</a><a class="btn" id="reportLink"><i data-icon="chart"></i>课堂报告</a></div>
   </section>
   <div id="roomError" class="ys-empty" hidden><b>无法打开这个场次</b><p>请确认场次码及账号权限，或稍后重试。</p><a class="btn" href="/home">返回场次列表</a></div>
+  <section id="roomPulse" aria-label="本场协作与待办" hidden></section>
   <div class="session-body" id="roomBody" hidden>
     <section class="station">
       <h2>课堂入口</h2>
@@ -43,7 +44,7 @@
   <h2 id="inviteTitle">扫码加入课堂</h2>
   <p id="inviteName"></p><div id="largeCode"></div><p id="inviteFoot"></p>
 </dialog>
-<script src="/qrcode.min.js"></script><script src="/dialog.js"></script><script src="/lifecycle.js"></script>
+<script src="/qrcode.min.js"></script><script src="/dialog.js"></script><script src="/lifecycle.js"></script><script src="/collaboration.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const query=new URLSearchParams(location.search);
@@ -74,7 +75,7 @@ function renderRoom(data){
   ).join('');
   $('quick').innerHTML=[
     ['布置作业','edit','ops','#tasks'],['作业评分','award','grader',''],['题库组卷','grid','ops','#quiz/bank'],
-    ['考试阅卷','check','ops','#quiz/review'],['协作流程','flow','flow','']
+    ['考试阅卷','check','ops','#quiz/review'],['公开流程说明','flow','flow','']
   ].map(([title,icon,page,hash])=>'<a class="ys-link" href="'+entryUrl(page)+hash+'" target="_blank" rel="noopener">'+YS.icon(icon)+title+'</a>').join('');
   const files=(data.files||[]).slice();
   if(data.frameworkUrl)files.push({name:'课程大纲网页',url:data.frameworkUrl});
@@ -123,7 +124,7 @@ async function init(){
     const room=(await YS.json('/api/rooms')).rooms.find(r=>r.code===code);
     if(!room||room.readError)throw Error('场次暂不可用');
     if(!YSAccess.can(room.role,'operate')){location.replace(YSAccess.landing(room.role,code));return}
-    renderRoom(room);
+    renderRoom(room);YSTeamFlow.summary();
   }catch{
     $('roomBody').hidden=true;$('roomError').hidden=false;document.querySelector('.session-header').hidden=true;
   }

@@ -71,5 +71,5 @@ export function activity(st){
   const reviewing=Object.values(st.quiz?.answers||{}).filter(a=>a.pending).length;
   const corrections=(st.corrections||[]).filter(x=>!x.answeredAt).length;
   return {active:live.length>0,live,collecting:!!st.config?.hwOpen,clock:clock.status,
-    grading,reviewing,corrections,pending:grading+reviewing+corrections};
+    closed:!!st.closure,grading,reviewing,corrections,pending:grading+reviewing+corrections};
 }

@@ -70,6 +70,7 @@ export function classroomMetrics(st,scope){
       g.hwScore=sum([g.hwScore,hwScore]);g.groupScore=sum([g.perf,g.hwScore]);
     }
     members.set(key,{hwScore,hwCount:work?.count||0,hwGraded:work?.scored||0,hwFeedback:work?.feedback||0,
+      quizAssigned:!!st.quiz?.paper&&(!st.quiz.audience||!!st.quiz.audience[key]||!!a),
       quizAnswered:!!a,quizAt:a?.at||'',quizPending,quizScore,quizTotal:a?.total??null,individualScore});
   }
   for(const [key,p] of members){
@@ -83,6 +84,7 @@ export function classroomMetrics(st,scope){
 export function quizGroupStats(st){
   const records=new Map();
   for(const [key,s] of Object.entries(st.students||{})){
+    if(st.quiz?.audience&&!st.quiz.audience[key]&&!st.quiz?.answers?.[key])continue;
     const id=s.group||'',a=st.quiz?.answers?.[key];
     if(!records.has(id))records.set(id,{id,name:st.groups?.[id]?.name||id||'未分组',
       members:0,answered:0,graded:0,pending:0,total:0});

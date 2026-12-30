@@ -426,6 +426,7 @@ function classroomTime(){
 setInterval(classroomTime,500);
 function render(){
   if(!stateData||!stateData.me)return;
+  $('courseClosed').hidden=!stateData.closed;
   var m=stateData.me;
   $('mName').textContent=m.name;$('mTail').textContent='尾号 '+m.tail;
   var groupsOn=stateData.groupsEnabled!==false;
@@ -433,7 +434,7 @@ function render(){
   if($('groupRule'))$('groupRule').textContent='抽签每组最多 '+_groupMax+' 人，讲师可另行调整。';
   YS.change($('gScore'),Math.round(10*Number(groupsOn?(m.groupScore||m.score||0):(m.individualScore||0)))/10);
   if($('gScoreLabel'))$('gScoreLabel').textContent=groupsOn?'小组积分':'个人积分';
-  var drawBtn=$('drawBtn'); if(drawBtn)drawBtn.style.display=groupsOn?'':'none';
+  var drawBtn=$('drawBtn'); if(drawBtn)drawBtn.style.display=groupsOn&&!stateData.closed?'':'none';
   var gt=$('groupTitle'); if(gt)gt.textContent=groupsOn?'我的小组':'我的计分';
   if(!groupsOn){
     $('groupNone').classList.add('hidden');$('groupGot').classList.remove('hidden');

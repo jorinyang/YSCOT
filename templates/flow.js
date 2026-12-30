@@ -103,6 +103,7 @@
       <a class="btn primary" id="openStep" href="${e(href)}" target="_blank" rel="noopener">${fallback?(assigned==='viewer'?'查看报告':'返回本场'):(pick?'选场次 · ':url.includes('~')?room+' · ':'')+label} ${icon('upRight')}</a></div>
       <div class="tip"><b>操作提醒</b><p>${hold?e(hold)+'。':''}${e(step.tip)}</p></div>`;
     $('openStep').onclick=pause;
+    window.YSTeamFlow?.step(story,cursor,pause);
     YS.reveal($('detail'),update?0:dir);
   }
   function load(){
@@ -135,7 +136,7 @@
   $('prev').onclick=()=>go(story,cursor-1);
   $('next').onclick=()=>go(story,cursor+1);
   $('share').onclick=async()=>{
-    const link=(offline?base+'/flow':location.origin+location.pathname)+hash(story,cursor);
+    const link=(offline?base+'/flow':location.origin+'/flow')+hash(story,cursor);
     if(await YS.copy(link))YS.notice('已复制本步链接，不含场次码');
     else window.prompt('请复制本步链接',link);
   };
@@ -180,7 +181,7 @@
     nodes[cursor].focus({preventScroll:true});
   };
   addEventListener('keydown',event=>{
-    if(finder.open||event.altKey||event.ctrlKey||event.metaKey)return;
+    if(finder.open||document.querySelector('dialog[open]')||event.target.matches('input,textarea,select')||event.altKey||event.ctrlKey||event.metaKey)return;
     if(event.key==='/'){event.preventDefault();$('browse').click();return}
     if(event.key==='Escape')pause();
     const dir=event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:0;
