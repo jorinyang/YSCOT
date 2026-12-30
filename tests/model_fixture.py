@@ -28,7 +28,7 @@ def model_fixture():
             data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             assert self.path == '/v1/chat/completions'
             assert self.headers.get('Authorization') == 'Bearer local-test-only'
-            assert data['model'] == 'studio-test'
+            assert data['model'] == self.server.expected_model
             self.server.calls.append(data['model'])
             content = 'OK'
             if '讲课大纲' in data['messages'][-1]['content']:
@@ -82,6 +82,7 @@ def model_fixture():
 
     with ThreadingHTTPServer(('127.0.0.1',0), Handler) as model:
         model.mode = 'good'
+        model.expected_model = 'studio-test'
         model.seen = []
         model.calls = []
         model.waiting = threading.Event()
