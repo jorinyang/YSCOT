@@ -205,28 +205,42 @@ function reviewReceipt(sub){
 function renderHw(){
   const submissions=submittedTasks(), open=!!stateData.hwOpen;
   const tasks=activeWork(), group=stateData.me?.group;
-  $('hwCard').style.display=open||stateData.submissions?.length?'':'none';
-  if(!open&&!stateData.submissions?.length)return;
+  const past=stateData.pastTasks||[];
+  const recover=[...tasks,...past].filter(t=>hasDraft(t.id));
+  const show=open||stateData.submissions?.length||recover.length;
+  $('hwCard').style.display=show?'':'none';
+  if(!show)return;
   $('hwGroup').textContent=(group?group+' 组 · ':'')+tasks.filter(t=>submissions[t.id]).length+' / '+tasks.length+' 已交';
   $('hwTitle').textContent=open?'提交作业':'作业记录';
   $('workHint').textContent=open?'可写文字或添加附件，每项最多 12 个，每个不超过 25 MB。重交会替换该项的整份内容。':'提交已关闭，仍可查看已交作业与讲师反馈。';
   renderWorkActions();
   const list=$('hwList');
-  if(!updated(list,[tasks,submissions,open,pending.map(x=>[x.task,x.file.name,x.file.size,x.file.lastModified]),uploading]))return;
+  if(!updated(list,[tasks,past,submissions,open,pending.map(x=>[x.task,x.file.name,x.file.size,x.file.lastModified]),uploading]))return;
   const opened=new Set(Array.from(list.querySelectorAll('details[open][data-keep]')).map(el=>el.dataset.keep));
   const previous=list.contains(document.activeElement)?document.activeElement:null;
   const caret=previous?.dataset.note?[previous.dataset.note,previous.selectionStart,previous.selectionEnd]:null;
   const keep=key=>opened.has(key)?'open':'';
-  const retired=Object.keys(submissions).filter(id=>!tasks.some(t=>t.id===id)).map(id=>({id,title:'往期作业 '+id,retired:true}));
+  const retired=[...new Set([...Object.keys(submissions),...recover.map(t=>t.id)])]
+    .filter(id=>!tasks.some(t=>t.id===id)).map(id=>{
+      const old=past.find(t=>t.id===id);
+      return {...old,id,title:'往期 · '+(old?.title||id),retired:true};
+    });
   list.innerHTML=tasks.concat(retired).map((task,i)=>{
     const {id}=task, h=escHtml(id), files=workFiles(id);
     const sub=submissions[id],note=noteFor(id);
-    if(!open&&!sub)return '';
+    if(!open&&!sub&&!hasDraft(id))return '';
     const readOnly=task.retired||!open;
+    const newer=task.rootId&&tasks.find(t=>t.rootId===task.rootId&&t.id!==id);
+    const draft=readOnly&&hasDraft(id)?`<div class="work-receipt" data-old-draft="${h}">
+      <b>${task.retired?'旧版草稿':'未交草稿'} · 仅本标签页可见</b>
+      ${note?`<textarea aria-label="未交正文" rows="3" readonly>${escHtml(note)}</textarea>`:''}
+      ${files.length?`<p>${escHtml(files.map(x=>x.file.name).join('、'))} · 新版请重新选择附件</p>`:''}
+      ${newer&&open&&note?`<button class="btn ghost sm" data-copy-note="${h}" data-to="${escHtml(newer.id)}">核对后复制到第 ${newer.versionNo} 版</button>`:''}
+    </div>`:'';
     const pendingHere=hasDraft(id)&&!readOnly;
     const rubric=task.rubric||[],req=task.requirements||[];
     return `<article class="hw" data-work="${h}"><div class="info">
-      <div class="work-name"><span>${String(i+1).padStart(2,'0')}</span><b>${escHtml(task.title)}</b>${task.pts?`<strong>${task.pts} 分</strong>`:''}</div>
+      <div class="work-name"><span>${String(i+1).padStart(2,'0')}</span><b>${escHtml(task.title)}${task.versionNo?' · 第 '+task.versionNo+' 版':''}</b>${task.pts?`<strong>${task.pts} 分</strong>`:''}</div>
       <p class="small">${escHtml(task.deliverable||'')}</p>
       ${task.retired?'':`<details class="work-brief" data-keep="brief-${h}" ${keep('brief-'+id)}><summary>任务要求与评分标准</summary>
         ${task.scenario?`<p>${escHtml(task.scenario)}</p>`:''}
@@ -237,7 +251,7 @@ function renderHw(){
         </details>`}</div>
       <span class="stat ${pendingHere?'pending':sub?'ok':''}">${escHtml(describeWork(id,sub))}</span>
       ${readOnly?'':`<label class="pick btn sm">${YS.icon('plus')}${files.length?'再加附件':sub?'重新提交':'添加附件'}<input aria-label="${escHtml(task.title)} 添加附件" type="file" multiple data-hw="${h}" ${uploading?'disabled':''}></label>`}
-      ${reviewReceipt(sub)}
+      ${reviewReceipt(sub)}${draft}
       ${readOnly?'':`${files.map((x,j)=>`<div class="work-file"><span>${escHtml(x.file.name)} · ${Math.max(1,Math.ceil(x.file.size/1024))} KB</span><button data-unstage="${h}" data-index="${j}" class="undo" ${uploading?'disabled':''}>移除</button></div>`).join('')}
       <details class="work-writing" data-keep="text-${h}" ${note||keep('text-'+id)?'open':''}>
         <summary>${YS.icon('edit')} 写作业或补充说明</summary>
@@ -283,7 +297,20 @@ $('hwList').addEventListener('change',ev=>{
 $('hwList').addEventListener('click',ev=>{
   const el=ev.target.closest('button');
   if(!el||uploading)return;
-  const {unstage,index,outline}=el.dataset;
+  const {unstage,index,outline,copyNote,to}=el.dataset;
+  if(copyNote){
+    const dest=activeWork().find(t=>t.id===to);
+    if(!dest||!stateData.hwOpen)return;
+    if(noteFor(to).trim())return showHwToast('新版已有正文，已保留。请手动复制需要的部分。',true);
+    GTSC.confirm({title:'核对新版要求',message:[dest.title+' · '+dest.pts+' 分',...(dest.requirements||[]),dest.deliverable,
+      '只复制文字，不会自动提交。请核对评分标准并重新选择附件。'].filter(Boolean).join('\n'),
+      submitText:'复制到新版草稿',onConfirm:()=>{
+        if(noteFor(to).trim()||!activeWork().some(t=>t.id===to))return showHwToast('新版内容有变化，请重新核对',true);
+        saveNote(to,noteFor(copyNote));$('hwList').ysData='';renderHw();
+        [...$('hwList').querySelectorAll('[data-note]')].find(x=>x.dataset.note===to)?.focus();
+      }});
+    return;
+  }
   if(unstage){
     const file=workFiles(unstage)[Number(index)];
     pending=pending.filter(x=>x!==file);renderHw();
@@ -495,7 +522,7 @@ function render(){
   var p=stateData.poll||{};
   $('pollCard').classList.toggle('hidden',!p.active||!!p.voted);
   if(p.active&&!p.voted){
-    var signature=JSON.stringify([p.startedAt,p.question,p.options]);
+    var signature=JSON.stringify([p.roundId,p.startedAt,p.question,p.options]);
     if(lastPollId!==signature){
       lastPollId=signature;pollChoice=-1;
       $('pollQuestion').textContent=p.question;
@@ -601,7 +628,7 @@ $('voteBtn').addEventListener('click',async function(){
   if(pollChoice<0||this.disabled)return;
   this.setAttribute('aria-busy','true');this.textContent='提交中…';syncVote();
   try{
-    await YS.json(API+'/api/vote',{name:me.name,tail:me.tail,choice:pollChoice});
+    await YS.json(API+'/api/vote',{name:me.name,tail:me.tail,choice:pollChoice,roundId:stateData.poll.roundId});
     showHwToast('投票成功，结果将在大屏公布');
     $('pollCard').classList.add('hidden');
   }catch(e){

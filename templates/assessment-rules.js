@@ -65,7 +65,8 @@
     return req.map((t,i)=>({t,pts:(Math.floor(max/req.length)+(i<max%req.length?1:0))/10,desc:''}));
   }
   function taskList(d) {
-    const tasks = d.tasks?.length ? d.tasks : defaults.slice(0,Math.max(1,Math.min(6,Number(d.hwCount ?? d.config?.hwCount)||6)));
+    const count=d.hwCount ?? d.config?.hwCount;
+    const tasks=d.tasks?.length ? d.tasks : count===0 ? [] : defaults.slice(0,Math.max(1,Math.min(6,Number(count)||6)));
     return tasks.map(t=>{
       const rubric = criteria(t,d.rubrics);
       return {...t,rubric,pts:sum(rubric.map(c=>c.pts))};

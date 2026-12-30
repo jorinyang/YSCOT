@@ -12,6 +12,7 @@ import * as Assessment from './assessment.mjs';
 import { requireValid, checkVersion } from './assessment.mjs';
 import { homeworkPack, classCSV, csvCell } from './homework-export.mjs';
 import * as Roles from './roles.mjs';
+import {pollRound,cleanupImpact,guardCleanup,closeActivities,materials,releasePlan,visible} from './integrity.mjs';
 import { renderCoursePackage } from './course-render.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -123,6 +124,7 @@ function loadRoom(code){
   return Object.assign(blank(),stored);
 }
 function saveRoom(code,st){
+  requireValid(code===DEFAULT_ROOM || !fs.existsSync(path.join(DATA_DIR,'.retired-rooms',code)),'该场次已经移出工作台',409);
   const f=roomStateFile(code);
   fs.mkdirSync(path.dirname(f),{recursive:true});
   // Keep the previous JSON intact if a write fails.
@@ -160,9 +162,10 @@ function listRooms(teacher){
   if(fs.existsSync(ROOMS_DIR)) fs.readdirSync(ROOMS_DIR).forEach(function(d){ if(validRoom(d)&&d!==DEFAULT_ROOM) one(d); });
   return out;
 }
-function createRoom(title, city, date, owner, province, project){
+function createRoom(title, city, date, owner, province, project, sample=false){
   let code='';
-  for(let i=0;i<50;i++){ code=Array.from({length:4},()=>ROOM_ALPHABET[Math.floor(Math.random()*ROOM_ALPHABET.length)]).join(''); if(!fs.existsSync(path.join(ROOMS_DIR,code))) break; }
+  for(let i=0;i<50;i++){ code=Array.from({length:4},()=>ROOM_ALPHABET[Math.floor(Math.random()*ROOM_ALPHABET.length)]).join(''); if(!fs.existsSync(path.join(ROOMS_DIR,code))&&!fs.existsSync(path.join(DATA_DIR,'.retired-rooms',code))) break; else code=''; }
+  requireValid(code,'暂时没有可用场次码，请重试',409);
   const d=String(date||new Date().toISOString().slice(0,10));
   const rawProv=String(province||'').trim(); const rawCity=String(city||'').trim(); const pj=String(project||'').trim();
   const prov=rawProv||'浙江省'; const c=rawCity||(rawProv?'':'杭州市');
@@ -171,7 +174,10 @@ function createRoom(title, city, date, owner, province, project){
   fs.mkdirSync(path.join(ROOMS_DIR,code));
   delete roomCache[code];clearRoomMetaCache(code);
   fs.writeFileSync(roomMetaFile(code), JSON.stringify({title:t,city:c,date:d,province:prov,project:pj,owner:owner||'',createdAt:new Date().toISOString()},null,1));
-  saveRoom(code, blank());
+  const initial=blank();
+  if(sample===true){initial.tasks=structuredClone(Rules.defaults);initial.config.exampleCourse=true;}
+  else initial.config.hwCount=0;
+  saveRoom(code,initial);
   return code;
 }
 const roomCache={};
@@ -228,21 +234,53 @@ function archivePoll(reason){
   const item={id:historyId('poll'),at:new Date().toISOString(),reason:reason||'replaced',question:p.question,options:p.options.slice(),votes:Object.assign({},p.votes||{}),total:pollTotal(),results:results,startedAt:p.startedAt||'',endedAt:new Date().toISOString(),active:!!p.active};
   h.polls.push(item); return item;
 }
-function archiveQuiz(reason){
+function archiveQuiz(reason,studentKey=''){
   const q=state.quiz||{}; const paper=q.paper; if(!paper) return null;
-  const h=ensureHistory(); const answers=q.answers||{};
-  const item={id:historyId('quiz'),at:new Date().toISOString(),reason:reason||'replaced',publishedAt:paper.at||'',closedAt:paper.active?'':paper.closedAt||new Date().toISOString(),mode:paper.mode||q.config&&q.config.mode||'seq',counts:paper.counts||{},scores:paper.scores||{},questions:(paper.questions||[]).map(function(x){return Object.assign({},x)}),papers:Object.assign({},q.papers||{}),answers:Object.assign({},answers),answered:Object.keys(answers).length};
+  const h=ensureHistory();
+  if(studentKey&&!q.answers?.[studentKey])return null;
+  const answers=studentKey?{[studentKey]:q.answers[studentKey]}:q.answers||{};
+  const papers=studentKey?{[studentKey]:q.papers?.[studentKey]}:q.papers||{};
+  const audience=studentKey?[studentKey]:Array.from(new Set([...Object.keys(state.students||{}),...Object.keys(answers)]));
+  const item={id:historyId('quiz'),at:new Date().toISOString(),reason:reason||'replaced',publishedAt:paper.at||'',closedAt:paper.active?'':paper.closedAt||new Date().toISOString(),mode:paper.mode||q.config&&q.config.mode||'seq',counts:paper.counts||{},scores:paper.scores||{},questions:(paper.questions||[]).map(function(x){return Object.assign({},x)}),paperId:paper.id||paper.at,published:paper.published!==false,audience,papers:{...papers},answers:{...answers},answered:Object.keys(answers).length};
   let archived=false;
   try{ writeHistoryArchive('quizzes',item); archived=true; }catch(e){ console.error('history archive fail',e.message); }
   h.quizzes.push(archived?quizHistorySummary(item):item);
-  if(h.quizzes.length>500) h.quizzes=h.quizzes.slice(-500);
   return item;
 }
 function archiveSubmission(key,sub,reason){
   if(!sub) return null;
   const h=ensureHistory(); const p=String(key).split('||'); const sk=p[0],tk=p[1]||''; const st=state.students[sk]||{};
-  const item={id:historyId('sub'),at:new Date().toISOString(),archivedAt:new Date().toISOString(),reason:reason||'replaced',key:key,studentKey:sk,storageKey:sub.storageKey||sk,task:tk,name:st.name||sk.split('|')[0]||'',tail:st.tail||'',text:sub.text||'',note:sub.note||'',q1:sub.q1,q2:sub.q2,q3:sub.q3,reviews:sub.reviews,files:(sub.files||[]).map(function(f){return Object.assign({},f)}),score:sub.score||null,manual:(sub.manual||[]).slice(),batch:sub.batch||'',submittedAt:sub.at||''};
+  const item={id:historyId('sub'),at:new Date().toISOString(),archivedAt:new Date().toISOString(),reason:reason||'replaced',key:key,studentKey:sk,storageKey:sub.storageKey||sk,task:tk,taskSnapshot:Assessment.basis(ctxState(),sub,tk),name:st.name||sk.split('|')[0]||'',tail:st.tail||'',text:sub.text||'',note:sub.note||'',q1:sub.q1,q2:sub.q2,q3:sub.q3,reviews:sub.reviews,files:(sub.files||[]).map(function(f){return Object.assign({},f)}),score:sub.score||null,manual:(sub.manual||[]).slice(),batch:sub.batch||'',submittedAt:sub.at||''};
   h.submissions.push(item); return item;
+}
+function beforeCleanup(scope,b){
+  return guardCleanup(ctxState(),scope,b,cachedRoomMeta(ctxRoom()).files||[]);
+}
+function cleanupRoom(b,reset=false){
+  beforeCleanup(reset?'reset':'roster',b);
+  // Preserve the old cache until the new state and its history are durable.
+  const room=ctxRoom(),previous=ctxState(),work=structuredClone(previous);
+  const context=requestCtx.getStore();
+  context.state=work;
+  try{
+    const reason=reset?'reset':'student_clear';
+    archivePoll(reason);archiveQuiz(reason);
+    for(const [k,s] of Object.entries(work.submissions||{}))archiveSubmission(k,s,reason);
+    const next=reset?blank():work;
+    if(reset){
+      next.history=work.history;
+      next.config.hwCount=0;
+      if(work.config?.model)next.config.model=work.config.model;
+      next.retiredTasks={...work.retiredTasks,...Object.fromEntries(Rules.taskList(work).map(t=>[t.id,t]))};
+      next.materials=(work.materials||[]).map(f=>({...f,released:false}));
+    }
+    closeActivities(next);
+    next.students={};next.submissions={};
+    next.quiz={...next.quiz,paper:null,answers:{},papers:{},plan:null};
+    next.updatedAt=new Date().toISOString();
+    saveRoom(room,next);
+    roomCache[room]=next;context.state=next;
+  }catch(error){ context.state=previous;throw error; }
 }
 function historyView(indexOnly=false){
   ensureHistory();
@@ -258,7 +296,15 @@ function historyView(indexOnly=false){
 }
 function groupsOn(){ return !(state.config&&state.config.groupsEnabled===false); }
 function reviewOn(){ return !(state.config&&state.config.reviewEnabled===false); }
-function hwCountOn(){ return Math.max(1,Math.min(6,Number(state.config&&state.config.hwCount)||6)); }
+function hwCountOn(){return Rules.taskList(ctxState()).length;}
+function setHomeworkOpen(open){
+  const list=Rules.taskList(ctxState());
+  requireValid(!open||list.length,'本场还没有作业。请先在「布置作业」选择模板、应用课程包或新建一份。',409);
+  if(open||state.config.hwOpen)state.config.openedTasks=list.map(t=>t.id);
+  state.config.hwOpen=open;
+  state.updatedAt=new Date().toISOString();
+  save();
+}
 function taskAllowed(t){ const list=state.tasks||[]; if(list.length) return list.some(function(x){return String(x.id)===String(t||'')}); const m=/^T([1-6])$/.exec(String(t||'')); return !!m && Number(m[1])<=hwCountOn(); }
 function keyOf(name,tail){ return String(name||'').trim()+'|'+String(tail||'').trim(); }
 function groupCounts(){ const c={}; Object.keys(state.groups).forEach(g=>c[g]=0); Object.values(state.students).forEach(s=>{ if(s.group&&c[s.group]!==undefined) c[s.group]++ }); return c; }
@@ -327,7 +373,7 @@ function preparePoll(question,options){
 function beginPoll(question,options){
   const poll=preparePoll(question,options);
   archivePoll('replaced');
-  state.poll={active:true,...poll,votes:{},startedAt:new Date().toLocaleString('zh-CN')};
+  state.poll={active:true,...poll,roundId:crypto.randomUUID(),votes:{},startedAt:new Date().toLocaleString('zh-CN')};
   state.updatedAt=new Date().toISOString();save();
 }
 function changeGroupScore(group,delta){
@@ -427,6 +473,7 @@ function fileContents(name,buf,sub){
 function saveSubmission(key,prev,sub,reason,archive=true){
   const oldLength=state.history?.submissions?.length||0;
   const oldDate=state.updatedAt;
+  sub.taskSnapshot=structuredClone(Assessment.taskFor(ctxState(),key.split('||')[1]));
   if(prev&&archive)archiveSubmission(key,prev,reason);
   state.submissions[key]=sub;
   state.updatedAt=new Date().toISOString();
@@ -451,7 +498,7 @@ function commitWork(b){
     return {ok:true,at:prev.at,count:prev.files?.length||0,revision:Assessment.version(prev)};
   }
   requireValid(state.config?.hwOpen,'讲师已关闭作业提交，草稿已保留',409);
-  requireValid(taskAllowed(b.task),'该作业未启用');
+  requireValid(taskAllowed(b.task),state.retiredTasks?.[b.task]?'作业已改版，旧稿已保留。核对新版要求后再提交。':'该作业未启用',state.retiredTasks?.[b.task]?409:400);
   requireValid(state.students[k],'请先签到',400);
   checkVersion(b.revision,prev?Assessment.version(prev):'');
   checkVersion(b.taskRevision,Assessment.taskVersion(ctxState()));
@@ -523,7 +570,7 @@ function quizPaperFor(k){
   return q.papers[k]||[];
 }
 function studentTasks(){
-  return Rules.taskList(ctxState()).map(t=>({id:t.id,title:t.title,scenario:t.scenario||'',requirements:t.requirements||[],
+  return Rules.taskList(ctxState()).map(t=>({id:t.id,title:t.title,rootId:t.rootId||t.id,versionNo:t.versionNo||1,scenario:t.scenario||'',requirements:t.requirements||[],
     deliverable:t.deliverable||'',acceptance:t.acceptance||'',pts:t.pts,rubric:t.rubric.map(c=>({t:c.t,pts:c.pts}))}));
 }
 function studentView(k){
@@ -546,15 +593,16 @@ function studentView(k){
     room: ctxRoom(),
     me: s?{name:s.name,tail:s.tail,group:s.group,score:_groupsOn?groupScore:_personalScore,groupPerf:groupPerf,groupScore:groupScore,individualScore:_personalScore,hwScore:_hwScore,quizScore:ownAnswer?.pending?null:_quizScore}:null,
     groupsEnabled:_groupsOn,groupMax:Math.max(1,Math.min(10,Number(state.config&&state.config.groupMax)||3)),reviewEnabled:reviewOn(),hwCount:hwCountOn(),
-    poll: poll.active?{active:true,question:poll.question,options:poll.options,voted,myVote:voted?poll.votes[k]:null,startedAt:poll.startedAt}:{active:false},
+    poll: poll.active?{active:true,roundId:pollRound(poll),question:poll.question,options:poll.options,voted,myVote:voted?poll.votes[k]:null,startedAt:poll.startedAt}:{active:false},
     hwOpen: !!(state.config&&state.config.hwOpen),
     workshopOpen: !!(state.config&&state.config.workshopOpen),
     tasksVersion:Assessment.taskVersion(ctxState()),
-    tasksCount:(state.tasks||[]).length,
+    tasksCount:hwCountOn(),
+    pastTasks:Object.values(state.retiredTasks||{}).map(t=>({id:t.id,title:t.title,rootId:t.rootId||t.id,versionNo:t.versionNo||1,pts:t.pts})),
     roll:(function(){var r=state.roll||{};return {active:!!r.active,name:r.name||'',selected:!!(r.active&&r.key===k)};})(),
     card:(function(){ if(!(state.config&&state.config.workshopOpen)) return null; var c=(state.cards||[]).filter(function(x){return x.id===state.config.activeCard})[0]; return c?{theme:c.theme,type:c.type,content:c.content,attrs:c.attrs}:null; })(),
     materialOpen:!!(state.config&&state.config.materialOpen),
-    materials:(function(){var out=[];try{var m=cachedRoomMeta(ctxRoom());out=(m.files||[]).filter(function(f){return f.released!==false}).map(function(f){return {name:f.name,url:'/api/room/file?name='+encodeURIComponent(f.stored)+'&room='+encodeURIComponent(ctxRoom())+'&download=1&filename='+encodeURIComponent(f.name)}})}catch(e){}; (state.materials||[]).forEach(function(x){out.push({name:x.name,url:x.url,type:x.type||''})}); return out})(),
+    materials:!state.config?.materialOpen?[]:(function(){var out=[];try{var m=cachedRoomMeta(ctxRoom());out=(m.files||[]).filter(function(f){return f.released!==false}).map(function(f){return {name:f.name,url:'/api/room/file?name='+encodeURIComponent(f.stored)+'&room='+encodeURIComponent(ctxRoom())+'&download=1&filename='+encodeURIComponent(f.name)}})}catch(e){}; (state.materials||[]).filter(visible).forEach(function(x){out.push({name:x.name,url:x.url,type:x.type||''})}); return out})(),
     tasks:state.tasks?.length?studentTasks():[],assignmentGuide:state.tasks?.length?undefined:studentTasks(),
     timer:{running:!!(state.timer&&state.timer.running),endAt:(state.timer&&state.timer.endAt)||0,left:(state.timer&&state.timer.running)?Math.max(0,state.timer.endAt-Date.now()):0},
     buzz:{enabled:!!(state.buzz&&state.buzz.enabled),running:!!(state.buzz&&state.buzz.running),winner:(state.buzz&&state.buzz.winner)||'',winnerKey:(state.buzz&&state.buzz.winnerKey)||'',won:!!(state.buzz&&state.buzz.winnerKey&&state.buzz.winnerKey===k),round:(state.buzz&&state.buzz.round)||0},
@@ -593,8 +641,34 @@ function remoteView(){
 
 // A projection command is scoped to a stored file in the current room.
 // Page counts are metadata only. Legacy files without it are read on explicit selection.
+function onProjector(f){
+  return f.projectable!==false&&/\.(pptx?|html?)$/i.test(f.name||'');
+}
+function writeMeta(meta) {
+  const file=roomMetaFile(ctxRoom()),temp=file+'.'+crypto.randomUUID()+'.tmp';
+  try{
+    fs.writeFileSync(temp,JSON.stringify(meta,null,1),{mode:fs.statSync(file,{throwIfNoEntry:false})?.mode & 0o777 || 0o600});
+    fs.renameSync(temp,file);clearRoomMetaCache(ctxRoom());
+  }finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}
+}
+function distribution(b){
+  const st=ctxState(),meta=cachedRoomMeta(ctxRoom());
+  const plan=releasePlan(st,meta,b);
+  if(b.preview)return {ok:true,revision:plan.revision,selected:plan.changed,final:plan.final,open:plan.open};
+  checkVersion(b.revision,plan.revision,true);
+  const at=new Date().toISOString();
+  const update=f=>plan.selected.has(f.stored||f.id)?{...f,released:plan.release,releasedAt:at,batch:plan.release?plan.batch:f.batch||0}:f;
+  const config={...st.config,materialOpen:plan.open,materialBatch:plan.batch};
+  const next={...st,materials:(st.materials||[]).map(update),config,updatedAt:at};
+  const files=(meta.files||[]).map(update);
+  const changing=files.some((file,i)=>file!==meta.files[i]);
+  if(changing)writeMeta({...meta,files});
+  try{saveRoom(ctxRoom(),next);}catch(e){if(changing)writeMeta(meta);throw e;}
+  Object.assign(st,next);
+  return {ok:true,count:plan.changed.length,batch:plan.batch,materialOpen:plan.open,visible:plan.open?plan.final.length:0};
+}
 function courseFiles(){
-  return (cachedRoomMeta(ctxRoom()).files||[]).filter(f=>/\.(pptx?|html?)$/i.test(f.name||''))
+  return (cachedRoomMeta(ctxRoom()).files||[]).filter(onProjector)
     .map(f=>({id:f.stored,name:f.name,pages:Number(f.pages)||0}));
 }
 function pptxPageCount(buf){
@@ -639,7 +713,7 @@ function adminView(fileStatus=false,compact=false){
     const p=k.split('||'), st=state.students[p[0]]||{}, sub=state.submissions[k];
     workTotals.set(p[0],(workTotals.get(p[0])||0)+(Number(sub.score?.total)||0));
     if(compact)return {task:p[1]};
-    return {key:k,studentKey:p[0],name:st.name||p[0],tail:st.tail||'',task:p[1],text:sub.text||'',note:sub.note||'',reviews:fileStatus?(sub.reviews||[]).slice(-3).map(r=>({at:r.at,previous:{total:r.previous?.total,feedback:r.previous?.feedback}})):undefined,jsonScore:sub.jsonScore,partial:!!sub.partial,revision:fileStatus?Assessment.submissionVersion(ctxState(),k):undefined,fileName:sub.fileName||'',q1:sub.q1||'',q2:sub.q2||'',q3:sub.q3||'',files:fileStatus?gradingFiles(sub,p[0]):sub.files||[],at:sub.at,manual:sub.manual||[],score:sub.score||null}; });
+    return {key:k,studentKey:p[0],name:st.name||p[0],tail:st.tail||'',task:p[1],basis:fileStatus?Assessment.basis(ctxState(),sub,p[1]):undefined,text:sub.text||'',note:sub.note||'',reviews:fileStatus?(sub.reviews||[]).slice(-3).map(r=>({at:r.at,previous:{total:r.previous?.total,feedback:r.previous?.feedback}})):undefined,jsonScore:sub.jsonScore,partial:!!sub.partial,revision:fileStatus?Assessment.submissionVersion(ctxState(),k):undefined,fileName:sub.fileName||'',q1:sub.q1||'',q2:sub.q2||'',q3:sub.q3||'',files:fileStatus?gradingFiles(sub,p[0]):sub.files||[],at:sub.at,manual:sub.manual||[],score:sub.score||null}; });
   return {ok:true,courseFiles:courseFiles(),timer:state.timer||null,workshopOpen:!!(state.config&&state.config.workshopOpen),quiz:quizInfo,model:publicModel(),config:{...state.config,model:undefined},taskRevision:Assessment.taskVersion(ctxState()),retiredTasks:state.retiredTasks||{},groupsEnabled:groupsOn(),reviewEnabled:reviewOn(),hwCount:hwCountOn(),votePresets:state.votePresets||[],cards:state.cards||[],materials:state.materials||[],rubrics:state.rubrics||{},activeCard:(state.config&&state.config.activeCard)||'',activeCardData:(function(){var c=(state.cards||[]).filter(function(x){return x.id===(state.config&&state.config.activeCard)})[0];return c?{theme:c.theme,type:c.type,content:c.content,attrs:c.attrs}:null;})(),tasks:state.tasks||[],hwOpen:!!(state.config&&state.config.hwOpen),buzz:state.buzz||{enabled:false,running:false,winner:''},students:Object.keys(state.students).map(function(k){const st=Object.assign({key:k},state.students[k]);st.hwScore=Math.round((workTotals.get(k)||0)*10)/10;const _qa=((state.quiz&&state.quiz.answers&&state.quiz.answers[k])||null);st.quizAnswered=!!_qa;st.quizAt=_qa?(_qa.at||''):'';st.quizPending=!!_qa?.pending;st.quizScore=st.quizPending?null:_qa?.score||0;st.quizTotal=_qa?(_qa.total||0):0;st.individualScore=Math.round((st.hwScore+st.quizScore)*10)/10;return st}),groups:Object.keys(state.groups).map(g=>({id:g,name:state.groups[g].name,perf:state.groups[g].perf||0,count:counts[g]})),counts,roll:state.roll||{active:false},poll:{active:state.poll.active,question:state.poll.question,options:state.poll.options,votes:state.poll.votes,results,startedAt:state.poll.startedAt},submissions:subs,updatedAt:state.updatedAt};
 }
 /* 【JSON 解读模块·临时】解析考试结果 JSON，提取评分（总分/等级/姓名/提示次数/各题得分）。
@@ -683,7 +757,7 @@ function mcpToolDefs(){
     {name:'homework.update',description:'编辑实际作业；用 id 指定，title/requirements/deliverable/acceptance/scenario 按需更新。',inputSchema:{type:'object',properties:{room:{type:'string'},id:{type:'string'},title:{type:'string'},requirements:{type:'array',items:{type:'string'}},deliverable:{type:'string'},acceptance:{type:'string'},scenario:{type:'string'}},required:['room','id']}},
     {name:'homework.delete',description:'删除实际作业；用 id 指定。删除后数量自动减少，其他作业 id 不变。',inputSchema:{type:'object',properties:{room:{type:'string'},id:{type:'string'}},required:['room','id']}},
     {name:'screen.url',description:'取大屏地址',inputSchema:{type:'object',properties:{room:{type:'string'}},required:['room']}},
-    {name:'material.put',description:'导入课程素材。data_base64 写入房间素材库；url 登记外链。返回素材与下载地址。',inputSchema:{type:'object',properties:{room:{type:'string'},name:{type:'string'},filename:{type:'string'},data_base64:{type:'string'},url:{type:'string'},type:{type:'string'},description:{type:'string'}},required:['room','name']}},
+    {name:'material.put',description:'导入课程素材或登记外链，默认待发送。由讲师在工作坊确认学员领取清单。',inputSchema:{type:'object',properties:{room:{type:'string'},name:{type:'string'},filename:{type:'string'},data_base64:{type:'string'},url:{type:'string'},type:{type:'string'},description:{type:'string'}},required:['room','name']}},
     {name:'card.put',description:'导入行动卡或场景卡；带 id 为更新，不带为新增。',inputSchema:{type:'object',properties:{room:{type:'string'},id:{type:'string'},theme:{type:'string'},type:{type:'string'},content:{type:'string'},attrs:{type:'string'}},required:['room','theme']}},
     {name:'votebank.put',description:'导入投票题库；mode=append/replace，presets 为 {question,options[]} 数组。',inputSchema:{type:'object',properties:{room:{type:'string'},mode:{type:'string',enum:['append','replace']},presets:{type:'array',items:{type:'object',properties:{question:{type:'string'},options:{type:'array',items:{type:'string'}}},required:['question','options']}},question:{type:'string'},options:{type:'array',items:{type:'string'}}},required:['room']}},
     {name:'rubric.put',description:'导入作业评分标准；items 为 {t,pts,desc}，按 task 保存。',inputSchema:{type:'object',properties:{room:{type:'string'},task:{type:'string'},items:{type:'array',items:{type:'object',properties:{t:{type:'string'},pts:{type:'number'},desc:{type:'string'}},required:['t','pts']}}},required:['room','task','items']}}
@@ -782,7 +856,7 @@ function mcpTaskReq(v){
   if(Array.isArray(v)) return v.map(function(x){return String(x).trim()}).filter(Boolean).slice(0,20);
   return String(v==null?'':v).split(/\r?\n|[,，;；]/).map(function(x){return x.trim()}).filter(Boolean).slice(0,20);
 }
-function mcpTaskView(t){ return {pts:t.pts,rubric:t.rubric,id:String(t.id||''),title:String(t.title||''),requirements:(t.requirements||[]).map(String),deliverable:String(t.deliverable||''),acceptance:String(t.acceptance||''),scenario:String(t.scenario||'')}; }
+function mcpTaskView(t){ return {versionNo:t.versionNo||1,pts:t.pts,rubric:t.rubric,id:String(t.id||''),title:String(t.title||''),requirements:(t.requirements||[]).map(String),deliverable:String(t.deliverable||''),acceptance:String(t.acceptance||''),scenario:String(t.scenario||'')}; }
 function mcpTaskIndex(tasks,id){ const key=String(id||'').trim(); return (tasks||[]).findIndex(function(t){return String(t.id)===key}); }
 function mcpTasks(){
   return Rules.taskList(ctxState()).map(mcpTaskView);
@@ -804,15 +878,18 @@ async function mcpHandle(msg, mcpTeacher, mcpBase){
     setRoom(room);
     if(!Roles.granted(mcpTeacher,Roles.mcpAction(name),()=>access(mcpTeacher,room))) return reply({isError:true,content:[{type:'text',text:'当前角色没有这项场次权限'}]});
     try{
-      if(name==='room.create'){ const code=createRoom(a.title,a.city,a.date,mcpTeacher&&mcpTeacher.id,a.province,a.project); return reply({content:[{type:'text',text:JSON.stringify({code,urls:{ops:'/ops?room='+code,screen:'/screen?room='+code}})}]}); }
+      if(name==='room.create'){ const code=createRoom(a.title,a.city,a.date,mcpTeacher&&mcpTeacher.id,a.province,a.project,a.sample); return reply({content:[{type:'text',text:JSON.stringify({code,urls:{ops:'/ops?room='+code,screen:'/screen?room='+code}})}]}); }
       if(name==='room.list') return reply({content:[{type:'text',text:JSON.stringify(listRooms(mcpTeacher))}]});
       if(name==='remote.state') return reply({content:[{type:'text',text:JSON.stringify(remoteView())}]});
       if(name==='remote.control'){
         const bad=function(msg){return reply({isError:true,content:[{type:'text',text:msg}]})};
         const act=String(a.action||'');
         state.config=state.config||{};
-        if(['material.open','material.close','material.toggle'].includes(act)){ state.config.materialOpen=act==='material.open'?true:act==='material.close'?false:!state.config.materialOpen; save(); }
-        else if(['hw.open','hw.close','hw.toggle'].includes(act)){ state.config.hwOpen=act==='hw.open'?true:act==='hw.close'?false:!state.config.hwOpen; save(); }
+        if(['material.open','material.close','material.toggle'].includes(act)){ const open=act==='material.open'||(act==='material.toggle'&&!state.config.materialOpen);
+          const list=materials(ctxState(),cachedRoomMeta(ctxRoom()));
+          if(open&&list.items.some(f=>f.released)&&a.materialRevision!==list.revision)return reply({isError:true,content:[{type:'text',text:JSON.stringify({error:'请核对最终发放范围并提交 materialRevision',materialRevision:list.revision,final:list.items.filter(f=>f.released).map(f=>f.name)})}]});
+          state.config.materialOpen=open;save(); }
+        else if(['hw.open','hw.close','hw.toggle'].includes(act)){ setHomeworkOpen(act==='hw.open'?true:act==='hw.close'?false:!state.config.hwOpen); }
         else if(act==='screen.set'){
           let v=String(a.view||'data'); if(v==='report'||v==='stats')v='data'; if(v==='poll')v='data';
           if(['course','data','workshop'].indexOf(v)<0)return bad('view 只支持 course / data / workshop');
@@ -891,15 +968,15 @@ async function mcpHandle(msg, mcpTeacher, mcpBase){
           const raw=String(a.filename||nm); const safe=raw.replace(/[^\w.\-\u4e00-\u9fa5]/g,'_');
           const stored=Date.now().toString(36)+'-'+safe; fs.writeFileSync(path.join(roomUploadDir(room),stored),buf);
           let meta={}; try{ meta=JSON.parse(fs.readFileSync(roomMetaFile(room),'utf8')); }catch(e){}
-          meta.files=meta.files||[]; meta.files.push({name:nm,stored:stored,size:buf.length,type:String(a.type||raw.split('.').pop()||''),at:new Date().toISOString()});
-          fs.writeFileSync(roomMetaFile(room),JSON.stringify(meta,null,1));
-          return reply({content:[{type:'text',text:JSON.stringify({ok:true,name:nm,stored:stored,url:'/api/room/file?name='+encodeURIComponent(stored)+'&room='+encodeURIComponent(ctxRoom()),size:buf.length})}]});
+          meta.files=meta.files||[]; meta.files.push({name:nm,stored:stored,size:buf.length,source:'mcp',released:false,projectable:false,type:String(a.type||raw.split('.').pop()||''),at:new Date().toISOString()});
+          writeMeta(meta);
+          return reply({content:[{type:'text',text:JSON.stringify({ok:true,released:false,name:nm,stored:stored,url:'/api/room/file?name='+encodeURIComponent(stored)+'&room='+encodeURIComponent(ctxRoom()),size:buf.length})}]});
         }
         if(a.url){
           const uu=String(a.url); if(!/^https?:\/\//i.test(uu)) return reply({isError:true,content:[{type:'text',text:'url 必须是 http(s)'}]});
           state.materials=state.materials||[]; const id='m-'+Date.now().toString(36);
-          state.materials.push({id:id,name:nm,url:uu,type:String(a.type||'link'),description:String(a.description||''),at:new Date().toISOString()});
-          save(); return reply({content:[{type:'text',text:JSON.stringify({ok:true,id:id,name:nm,url:uu})}]});
+          state.materials.push({id:id,name:nm,url:uu,released:false,type:String(a.type||'link'),description:String(a.description||''),at:new Date().toISOString()});
+          save(); return reply({content:[{type:'text',text:JSON.stringify({ok:true,id:id,name:nm,url:uu,released:false})}]});
         }
         return reply({isError:true,content:[{type:'text',text:'需要 data_base64 或 url'}]});
       }
@@ -925,14 +1002,14 @@ async function mcpHandle(msg, mcpTeacher, mcpBase){
         const issue=Rules.taskIssue({title:task,requirements:[],rubric:items});
         if(issue)return reply({isError:true,content:[{type:'text',text:issue}]});
         const tasks=Rules.taskList(ctxState()).map(t=>t.id===task?{...t,rubric:items}:t);
-        saveTaskPlan({tasks});
-        return reply({content:[{type:'text',text:JSON.stringify({ok:true,task:task,count:items.length})}]});
+        const updated=saveTaskPlan({tasks})[tasks.findIndex(t=>t.id===task)];
+        return reply({content:[{type:'text',text:JSON.stringify({ok:true,task:updated.id,count:items.length})}]});
       }
       if(name==='report.export'){ return reply({content:[{type:'text',text:JSON.stringify({room:ctxRoom(),students:Object.keys(state.students).length,groups:screenView().groups,quiz:screenView().quiz,poll:screenView().poll})}]}); }
       if(name==='screen.url'){ return reply({content:[{type:'text',text:JSON.stringify({url:'/screen?room='+room})}]}); }
       if(name==='homework.list'){
         const tasks=mcpTasks();
-        return reply({content:[{type:'text',text:JSON.stringify({ok:true,count:tasks.length,usingDefaults:!state.tasks?.length,tasks})}]});
+        return reply({content:[{type:'text',text:JSON.stringify({ok:true,count:tasks.length,usingDefaults:!state.tasks?.length&&!!tasks.length,tasks})}]});
       }
       if(name==='homework.add'||name==='homework.update'||name==='homework.delete'){
         const adding=name==='homework.add',removing=name==='homework.delete';
@@ -1268,7 +1345,7 @@ function screenView(){
     meta:{title:_meta.title||('课堂 '+ctxRoom()),date:_meta.date||'',city:_meta.city||'',province:_meta.province||'',project:_meta.project||''},
     groups:Object.keys(state.groups||{}).map(function(g){return {id:g,name:state.groups[g].name,perf:state.groups[g].perf||0,count:_students.filter(function(s){return s.group===g}).length}}),
     students:_students.length,individualTop:_indivTop,
-    files:(_meta.files||[]).map(function(f){return {name:f.name,url:'/api/room/file?name='+encodeURIComponent(f.stored)+'&room='+encodeURIComponent(ctxRoom())}}),
+    files:(_meta.files||[]).filter(onProjector).map(function(f){return {name:f.name,url:'/api/room/file?name='+encodeURIComponent(f.stored)+'&room='+encodeURIComponent(ctxRoom())}}),
     timer:{running:!!(state.timer&&state.timer.running),endAt:(state.timer&&state.timer.endAt)||0,left:(state.timer&&state.timer.running)?Math.max(0,state.timer.endAt-Date.now()):0},
     poll:{active:!!poll.active,question:poll.question||'',options:poll.options||[],results,count:Object.keys(poll.votes||{}).length},
     buzz:{enabled:!!(state.buzz&&state.buzz.enabled),running:!!(state.buzz&&state.buzz.running),winner:(state.buzz&&state.buzz.winner)||'',winnerKey:(state.buzz&&state.buzz.winnerKey)||'',round:(state.buzz&&state.buzz.round)||0},
@@ -1532,11 +1609,11 @@ async function serve(req,res){
       const dir=roomUploadDir(ctxRoom());
       fs.writeFileSync(path.join(dir,stored),buf);
       let meta={}; try{ meta=JSON.parse(fs.readFileSync(roomMetaFile(ctxRoom()),'utf8')); }catch(e){}
-      meta.files=meta.files||[]; meta.files.push({name:raw,stored,size:buf.length,type:ext,at:new Date().toISOString(),released:!b.material,batch:0,
+      meta.files=meta.files||[]; meta.files.push({name:raw,stored,size:buf.length,type:ext,at:new Date().toISOString(),source:b.material?'material':'course',projectable:b.projectable===true&&!b.material,released:false,batch:0,
         ...(ext==='pptx'?{pages:pptxPageCount(buf)}:{})});
       fs.writeFileSync(roomMetaFile(ctxRoom()),JSON.stringify(meta,null,1));
       clearRoomMetaCache(ctxRoom());
-    return send(res,200,{ok:true,name:raw,stored,size:buf.length,url:'/api/room/file?name='+encodeURIComponent(stored)+'&room='+encodeURIComponent(ctxRoom())});
+    return send(res,200,{ok:true,name:raw,stored,size:buf.length,projectable:b.projectable===true&&!b.material,released:false,url:'/api/room/file?name='+encodeURIComponent(stored)+'&room='+encodeURIComponent(ctxRoom())});
     }catch(e){ return send(res,400,{ok:false,error:String(e.message||e)}); }
   }
   if(p==='/api/room/deletefile' && req.method==='POST'){
@@ -1545,8 +1622,9 @@ async function serve(req,res){
     let meta={}; try{ meta=JSON.parse(fs.readFileSync(roomMetaFile(ctxRoom()),'utf8')); }catch(e){}
     const files=(meta.files||[]); const idx=files.findIndex(function(f){return f.stored===stored});
     if(idx<0) return send(res,404,{ok:false,error:'文件不存在'});
-    try{ fs.unlinkSync(path.join(roomUploadDir(ctxRoom()),stored)); }catch(e){}
-    files.splice(idx,1); meta.files=files; fs.writeFileSync(roomMetaFile(ctxRoom()),JSON.stringify(meta,null,1)); clearRoomMetaCache(ctxRoom());
+    const [retired]=files.splice(idx,1);
+    meta.retiredFiles=[...(meta.retiredFiles||[]),{...retired,removedAt:new Date().toISOString()}];
+    writeMeta(meta);
     if(state.config&&state.config.courseFile===stored){
       const cfg=state.config;
       cfg.courseFile='';cfg.coursePages=0;cfg.slide=0;
@@ -1560,12 +1638,21 @@ async function serve(req,res){
     let meta={}; try{ meta=JSON.parse(fs.readFileSync(roomMetaFile(ctxRoom()),'utf8')); }catch(e){}
     const files=(meta.files||[]); const f=files.filter(function(x){return x.stored===stored})[0];
     if(!f) return send(res,404,{ok:false,error:'文件不存在'});
-    f.name=name.slice(0,120); fs.writeFileSync(roomMetaFile(ctxRoom()),JSON.stringify(meta,null,1)); clearRoomMetaCache(ctxRoom());
+    if(path.extname(f.name).toLowerCase()!==path.extname(name).toLowerCase()||name.length>120)return send(res,400,{ok:false,error:'请保留原扩展名，名称不超过 120 字'});
+    f.name=name;
+    if(typeof b.projectable==='boolean')f.projectable=b.projectable;
+    writeMeta(meta);
+    if(f.projectable===false&&state.config?.courseFile===stored){
+      Object.assign(state.config,{courseFile:'',slide:0,coursePages:0,courseRevision:(state.config.courseRevision||0)+1});save();
+    }
     return send(res,200,{ok:true});
   }
   if(p==='/api/room/file'){
     const name=String(u.searchParams.get('name')||'');
     if(!name||name.indexOf('/')>=0||name.indexOf('..')>=0) return send(res,404,'not found','text/plain');
+    const entry=(cachedRoomMeta(ctxRoom()).files||[]).find(f=>f.stored===name);
+    const canRead=entry&&(onProjector(entry)||(state.config?.materialOpen&&visible(entry))||access(getTeacher(req),ctxRoom()));
+    if(!canRead)return send(res,404,'该文件当前未开放','text/plain; charset=utf-8');
     const f=path.join(roomUploadDir(ctxRoom()),name);
     if(!fs.existsSync(f)) return send(res,404,'not found','text/plain');
     const ext=(name.split('.').pop()||'').toLowerCase();
@@ -1770,7 +1857,7 @@ async function serve(req,res){
   if(p==='/api/rooms' && req.method==='GET') return send(res,200,{ok:true,rooms:listRooms(getTeacher(req)),current:ctxRoom()});
   if(p==='/api/rooms/create' && req.method==='POST'){
     const b=await readBody(req);
-    const _t=getTeacher(req); const code=createRoom(b.title,b.city,b.date,_t&&_t.id,b.province,b.project);
+    const _t=getTeacher(req); const code=createRoom(b.title,b.city,b.date,_t&&_t.id,b.province,b.project,b.sample);
     return send(res,200,{ok:true,code,urls:{room:'/room?code='+code,ops:'/ops?room='+code,join:'/join?room='+code,screen:'/screen?room='+code,remote:'/remote?room='+code}});
   }
   if(p==='/api/rooms/update' && req.method==='POST'){
@@ -1807,7 +1894,12 @@ async function serve(req,res){
     if(AUTH_REQUIRED&&access(getTeacher(req),code)!=='manager')return send(res,403,{ok:false,error:'请由场次负责人处理'});
     const dir=path.join(ROOMS_DIR,code);
     if(!fs.existsSync(dir)) return send(res,404,{ok:false,error:'房间不存在'});
-    fs.rmSync(dir,{recursive:true,force:true});
+    enterRoom(code);
+    try{beforeCleanup('room',b);}catch(e){return send(res,e.status||409,{ok:false,error:e.message});}
+    const retired=path.join(DATA_DIR,'.retired-rooms');
+    fs.mkdirSync(retired,{recursive:true});
+    // Move the entire room, including uploads and archives, outside the active roster.
+    fs.renameSync(dir,path.join(retired,code));
     delete roomCache[code];clearRoomMetaCache(code);
     return send(res,200,{ok:true,code});
   }
@@ -1816,8 +1908,7 @@ async function serve(req,res){
     if(!validRoom(code)) return send(res,400,{ok:false,error:'房间码不对'});
     if(AUTH_REQUIRED&&access(getTeacher(req),code)!=='manager')return send(res,403,{ok:false,error:'请由场次负责人处理'});
     const f=roomStateFile(code); if(!fs.existsSync(f)) return send(res,404,{ok:false,error:'房间不存在'});
-    enterRoom(code); const _blankState=blank(); roomCache[code]=_blankState; const _ctx=requestCtx.getStore(); if(_ctx)_ctx.state=_blankState; saveRoom(code,_blankState);
-    return send(res,200,{ok:true,code});
+    return send(res,409,{ok:false,error:'旧版清空已停用，请到场次管理核对影响后处理。原记录未变更。'});
   }
   if(p==='/api/screen/perf' && req.method==='POST'){
     const b=await readBody(req); const g=String(b.group||''); const d=Math.max(-10,Math.min(10,Number(b.delta)||0));
@@ -1893,6 +1984,14 @@ async function serve(req,res){
   }
   if(p==='/api/admin/state'){
     const view=u.searchParams.get('view');
+    if(view==='materials')return send(res,200,{ok:true,...materials(ctxState(),cachedRoomMeta(ctxRoom()))});
+    if(view==='cleanup'){
+      const scope=u.searchParams.get('scope');
+      try{
+        const impact=cleanupImpact(ctxState(),scope,u.searchParams.get('key')||'',cachedRoomMeta(ctxRoom()).files||[]);
+        return send(res,200,{ok:true,...impact});
+      }catch(e){return send(res,e.status||400,{ok:false,error:e.message});}
+    }
     if(view==='settings'){
       return send(res,200,{ok:true,room:ctxRoom(),model:publicModel()});
     }
@@ -1956,8 +2055,9 @@ async function serve(req,res){
         if(p==='/api/vote'){
           const k=keyOf(b.name,b.tail); joinedStudent(b.name,b.tail);
           if(!state.poll.active) return send(res,400,{ok:false,error:'no active poll'});
+          requireValid(b.roundId===pollRound(state.poll),'投票已切换，请重新选择本轮选项',409);
           if(state.poll.votes[k]!==undefined) return send(res,400,{ok:false,error:'already voted'});
-          const idx=Number(b.choice); if(!(idx>=0&&idx<state.poll.options.length)) return send(res,400,{ok:false,error:'bad choice'});
+          const idx=Number(b.choice); if(!(Number.isInteger(idx)&&idx>=0&&idx<state.poll.options.length)) return send(res,400,{ok:false,error:'bad choice'});
           state.poll.votes[k]=idx; const _st=state.students[k]; if(_st)_st.votes=(_st.votes||0)+1; state.updatedAt=new Date().toISOString(); save(); return send(res,200,{ok:true});
         }
         if(p==='/api/quiz/submit'){
@@ -2041,8 +2141,7 @@ async function serve(req,res){
           }
           if(['clear','resetbank'].includes(b.action)){
             checkVersion(b.revision,Assessment.bankVersion(ctxState()));
-            requireValid(!quiz.paper?.active,'请先收卷',409);
-            requireValid(!Object.values(quiz.answers||{}).some(a=>a.pending),'还有待阅卷的答卷，请先完成复核',409);
+            beforeCleanup('exam',b);
             archiveQuiz(b.action==='clear'?'cleared':'resetbank');
             if(b.action==='resetbank')quiz.bank=Rules.empty();
             quiz.paper=null;quiz.answers={};quiz.papers={};
@@ -2077,16 +2176,16 @@ async function serve(req,res){
         if(p==='/api/admin/student'){
           const act=b.action;
           if(act==='clear'){
-            archivePoll('cleared'); archiveQuiz('cleared'); Object.keys(state.submissions||{}).forEach(function(k){archiveSubmission(k,state.submissions[k],'student_clear')});
-            state.students={};state.submissions={};state.poll.votes={};state.poll.active=false;
-            if(state.quiz){state.quiz.paper=null;state.quiz.answers={};state.quiz.papers={};}
-            state.buzz={enabled:false,running:false,winner:'',winnerKey:'',round:0,at:'',counts:{}};state.roll={active:false,key:'',name:'',round:0,at:0};
-            state.updatedAt=new Date().toISOString();save();return send(res,200,{ok:true});
+            requireValid(access(getTeacher(req),ctxRoom())==='manager','请由场次负责人清空名单',403);
+            cleanupRoom(b);return send(res,200,{ok:true});
           }
           const oldKey=b.key, st=state.students[oldKey];
           if(!st) return send(res,404,{ok:false,error:'student not found'});
           const related=[state.poll?.votes,state.quiz?.answers,state.quiz?.papers,state.buzz?.counts].filter(Boolean);
           if(act==='delete'){
+            requireValid(access(getTeacher(req),ctxRoom())==='manager','请由场次负责人移除学员',403);
+            beforeCleanup('student',b);
+            archiveQuiz('student_delete',oldKey);
             for(const k of Object.keys(state.submissions)){
               if(!k.startsWith(oldKey+'||')) continue;
               archiveSubmission(k,state.submissions[k],'student_delete');
@@ -2162,21 +2261,11 @@ async function serve(req,res){
           if(b.action==='withdraw'){ state.config=state.config||{}; state.config.activeCard=''; state.config.workshopOpen=false; save(); return send(res,200,{ok:true}); }
           return send(res,200,{ok:true,list:state.cards});
         }
-        if(p==='/api/admin/material'){ state.config=state.config||{}; state.config.materialOpen=!!b.open; save(); return send(res,200,{ok:true,materialOpen:state.config.materialOpen}); }
-        if(p==='/api/admin/material-release'){
-          const stored=(Array.isArray(b.stored)?b.stored:[b.stored]).map(String).filter(Boolean);
-          if(!stored.length) return send(res,400,{ok:false,error:'先选择素材'});
-          let meta={}; try{ meta=JSON.parse(fs.readFileSync(roomMetaFile(ctxRoom()),'utf8')); }catch(e){}
-          const files=meta.files||[]; let matched=0; const released=!!b.released;
-          const batch=released?((Number(state.config&&state.config.materialBatch)||0)+1):0;
-          files.forEach(function(f){ if(stored.indexOf(f.stored)<0)return; matched++; f.released=released; f.releasedAt=released?new Date().toISOString():''; f.batch=released?batch:(f.batch||0); });
-          if(!matched) return send(res,404,{ok:false,error:'没有匹配的素材'});
-          meta.files=files; fs.writeFileSync(roomMetaFile(ctxRoom()),JSON.stringify(meta,null,1));
-          clearRoomMetaCache(ctxRoom());
-          state.config=state.config||{}; if(released){ state.config.materialOpen=true; state.config.materialBatch=batch; }
-          state.updatedAt=new Date().toISOString(); save();
-          return send(res,200,{ok:true,count:matched,batch:batch,materialOpen:!!state.config.materialOpen});
+        if(p==='/api/admin/material'){
+          if(b.open||b.preview)return send(res,200,distribution({...b,open:true,stored:[],released:false}));
+          state.config.materialOpen=false;save();return send(res,200,{ok:true,materialOpen:false});
         }
+        if(p==='/api/admin/material-release')return send(res,200,distribution(b));
         if(p==='/api/admin/screen'){ state.config=state.config||{}; let v=(b.view==='course'||b.view==='workshop'||b.view==='data')?b.view:'data'; if(b.view==='poll'||b.view==='report'||b.view==='stats')v='data'; if(v==='data'){ var tabs=['base','poll','groups','homework','quiz']; var t=String(b.tab||state.config.screenDataTab||'base'); if(b.view==='poll')t='poll'; if(tabs.indexOf(t)>=0)state.config.screenDataTab=t; } state.config.screenView=v; save(); return send(res,200,{ok:true,screenView:v,screenDataTab:state.config.screenDataTab||'base'}); }
         if(p==='/api/admin/slide'){
           const cfg=state.config=state.config||{};
@@ -2259,9 +2348,9 @@ async function serve(req,res){
           const tasks=saveTaskPlan(b);
           return send(res,200,{ok:true,count:tasks.length,tasks,revision:Assessment.taskVersion(ctxState())});
         }
-        if(p==='/api/admin/hwcfg'){ state.config=state.config||{}; state.config.hwCount=Math.max(1,Math.min(6,Number(b.count)||6)); state.updatedAt=new Date().toISOString(); save(); return send(res,200,{ok:true,hwCount:hwCountOn()}); }
+        if(p==='/api/admin/hwcfg'){ requireValid(!state.tasks?.length&&state.config?.hwCount!==0,'请在「布置作业」中管理任务。',409); state.config.hwCount=Math.max(1,Math.min(6,Number(b.count)||6)); state.updatedAt=new Date().toISOString(); save(); return send(res,200,{ok:true,hwCount:hwCountOn()}); }
         if(p==='/api/admin/review'){ state.config=state.config||{}; state.config.reviewEnabled=!!b.open; state.updatedAt=new Date().toISOString(); save(); return send(res,200,{ok:true,reviewEnabled:reviewOn()}); }
-        if(p==='/api/admin/hw'){ state.config=state.config||{hwOpen:false}; state.config.hwOpen=!!b.open; state.updatedAt=new Date().toISOString(); save(); return send(res,200,{ok:true,hwOpen:state.config.hwOpen}); }
+        if(p==='/api/admin/hw'){ setHomeworkOpen(!!b.open); return send(res,200,{ok:true,hwOpen:state.config.hwOpen}); }
         if(p==='/api/admin/delsub'){
           const sub=state.submissions[b.key];
           requireValid(sub,'未找到提交记录',404);
@@ -2298,11 +2387,18 @@ async function serve(req,res){
           const score=Assessment.gradeHomework(ctxState(),b);
           const prev=state.submissions[b.key];
           const reviews=prev.score?[...(prev.reviews||[]),{at:score.at,previous:prev.score}].slice(-10):prev.reviews;
-          state.submissions[b.key]={...prev,score,reviews,manual:Array.isArray(b.manual)?b.manual:prev.manual||[]};
+          const checked=Assessment.basis(ctxState(),prev,b.key.split('||')[1]);
+          const taskSnapshot=checked.unverified?{...checked,unverified:false,confirmedAt:score.at}:checked;
+          state.submissions[b.key]={...prev,taskSnapshot,score,reviews,manual:Array.isArray(b.manual)?b.manual:prev.manual||[]};
           try{save();}catch(e){state.submissions[b.key]=prev;throw e;}
           return send(res,200,{ok:true,score,revision:Assessment.submissionVersion(ctxState(),b.key)});
         }
-        if(p==='/api/admin/reset'){ if(b.scope==='poll'){ archivePoll('cleared'); state.poll={active:false,question:'',options:[],votes:{},startedAt:''}; } else if(b.scope==='groups'){ Object.values(state.students).forEach(s=>s.group=''); } else { archivePoll('reset'); archiveQuiz('reset'); Object.keys(state.submissions||{}).forEach(function(k){archiveSubmission(k,state.submissions[k],'reset')}); const _m=state.config&&state.config.model; const _hist=state.history; const _room=ctxRoom(); const _new=blank(); if(_m)_new.config.model=_m; _new.history=_hist||_new.history; roomCache[_room]=_new; const _ctx=requestCtx.getStore(); if(_ctx)_ctx.state=_new; } save(); return send(res,200,{ok:true}); }
+        if(p==='/api/admin/reset'){
+          if(b.scope==='poll'){archivePoll('cleared');state.poll={active:false,question:'',options:[],votes:{},startedAt:''};save();}
+          else if(b.scope==='groups'){Object.values(state.students).forEach(s=>s.group='');save();}
+          else{requireValid(b.scope==='all','请明确重置范围');cleanupRoom(b,true);}
+          return send(res,200,{ok:true});
+        }
       }
       return send(res,404,{ok:false,error:'no api'});
     }catch(e){

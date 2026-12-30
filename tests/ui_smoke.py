@@ -277,6 +277,8 @@ def check_content(teacher):
     expect(page.locator('#rpj')).to_be_enabled()
     expect(page.locator('#rpj')).to_have_value('AI 办公实战课')
     page.fill('#rpj', '课件联调')
+    expect(page.locator('#toScreen')).not_to_be_checked()
+    page.check('#toScreen')
     page.set_input_files('#pptxFile', {
         'name': '三页演示.pptx', 'mimeType': 'application/octet-stream', 'buffer': slide_sample()
     })
@@ -690,6 +692,15 @@ def check_showcase(browser):
         assert before['students'] == 32
         page.goto('/grader?room=Q4T8')
         page.click('.danger-zone summary')
+        page.click('#resetAll')
+        page.fill('[data-name="room"]', 'Q4T8')
+        page.click('dialog [data-ok]')
+        expect(page.locator('.gtsc-msg')).to_contain_text('作业待评')
+        page.keyboard.press('Escape')
+        work = ctx.request.get('/api/admin/state?room=Q4T8&view=grading').json()['submissions']
+        for sub in work:
+            if not sub.get('score'):
+                post(ctx, 'score', {'key':sub['key'], 'score':{'total':0}, 'confirmBasis':True}, 'Q4T8')
         page.click('#resetAll')
         page.fill('[data-name="room"]', 'Q4T8')
         with page.expect_response('**/api/admin/reset?room=Q4T8') as reset:

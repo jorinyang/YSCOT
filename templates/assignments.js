@@ -68,13 +68,15 @@ window.YSAssignments=(()=>{
     const label=$('hwLabel');
     label.textContent=(d.hwOpen?'提交中':'未开放提交')+' · '+(d.reviewEnabled===false?'评审关闭':'可评分');
     label.dataset.live=String(d.hwOpen);
-    if(!$('hwOpenBtn').disabled)$('hwOpenBtn').textContent=d.hwOpen?'关闭作业提交':'开启作业提交';
+    const toggle=$('hwOpenBtn'),blank=!d.hwOpen&&!R.taskList(d).length;
+    toggle.textContent=d.hwOpen?'关闭作业提交':blank?'先保存作业':'开启作业提交';
+    toggle.disabled=blank;toggle.title=blank?'需要先保存一份作业才能开启提交':'';
     if(!$('reviewBtn').disabled)$('reviewBtn').textContent=d.reviewEnabled===false?'开启作业评审':'关闭作业评审';
     rail();status();
   }
   function reset(){
     tasks=clone(R.taskList(state));revision=state.taskRevision;
-    index=Math.min(index,tasks.length-1);dirty=false;restored=false;
+    index=Math.max(0,Math.min(index,tasks.length-1));dirty=false;restored=false;
     storage(storageKey,null);
   }
   function rail(){
@@ -95,7 +97,8 @@ window.YSAssignments=(()=>{
     $('hwDraftHint').dataset.tone=conflict?'error':dirty?'warn':'good';
     $('hwDraftHint').textContent=conflict?'课堂设置已变化，请导出草稿后重新载入':dirty?(restored?'已恢复本标签页草稿 · 尚未保存':'本次更改尚未保存'):'与课堂设置一致';
     $('hwDock').querySelector('[data-do=restore]').hidden=!dirty&&!conflict;
-    $('hwTaskSave').disabled=!dirty||conflict||editing;
+    $('hwTaskSave').disabled=!dirty||conflict||editing||!tasks.length;
+    $('hwDock').hidden=!tasks.length;
   }
   function change(){
     dirty=true;restored=false;
@@ -119,14 +122,21 @@ window.YSAssignments=(()=>{
     $('hwAddCriterion').disabled=t.rubric.length>=20;
   }
   function draw(direction=0){
+    if(!current()){
+      $('hwEditor').innerHTML=`<div class="st-stack"><div class="st-tag">准备第一份作业</div><h3>本场还没有作业</h3>
+        <p class="st-hint">可以从模板起步、手动新建，或从课程包选取作业。保存后再开启提交，学员就能看到任务与评分标准。</p>
+        <div class="st-actions"><button class="btn primary" data-do="template">选择模板 ${icon('arrow')}</button>
+        <a class="btn ghost" target="_top" href="${YSStudio.route('/packages')}">查看课程包</a></div></div>`;
+      return;
+    }
     const t=current(),cnt=linked(t);
     const name=`作业 ${String(index+1).padStart(2,'0')}`;
-    $('hwEditor').innerHTML=`<div class="st-row"><span class="st-tag">${e(name)} ${t.id?' / '+e(t.id):' / 草稿'}</span>
+    $('hwEditor').innerHTML=`<div class="st-row"><span class="st-tag">${e(name)} ${t.id?' / '+e(t.id)+' · 第 '+(t.versionNo||1)+' 版':' / 草稿'}</span>
       <div class="st-actions"><button class="btn sm ghost" data-do="download">${icon('download')} 存为模板</button>
         <button class="btn sm ghost" data-do="copy" ${tasks.length>=6?'disabled':''}>${icon('copy')} 复制</button>
         <button class="btn sm ghost st-icon st-danger" data-do="remove" aria-label="移除作业" ${tasks.length<=1?'disabled':''}>${icon('trash')}</button></div></div>
       <label>作业标题<input data-field="title" data-hw-title value="${e(t.title)}" maxlength="80" placeholder="学员要解决什么问题"></label>
-      ${cnt?`<p class="st-hint" data-tone="warn">已有 ${cnt} 份提交。修改标准会影响后续评分，原分数保留。布置另一项任务请点「新建作业」。</p>`:''}
+      ${cnt?`<p class="st-hint" data-tone="warn">已有 ${cnt} 份提交。修改要求或评分标准会建立新版。旧版按提交时的量表评分，原分数保留。布置另一项任务请点「新建作业」。</p>`:''}
       <div class="st-pair"><label>任务背景<textarea data-field="scenario" rows="3" maxlength="1000" placeholder="角色、目标和约束">${e(t.scenario)}</textarea></label>
       <label>任务要求 · 每行一条<textarea data-field="requirements" rows="3" placeholder="写出具体步骤">${e((t.requirements||[]).join('\n'))}</textarea></label></div>
       <div class="st-pair"><label>交付物<textarea rows="2" data-field="deliverable" maxlength="1000" placeholder="文件格式、篇幅或文字说明">${e(t.deliverable)}</textarea></label>
@@ -183,7 +193,8 @@ window.YSAssignments=(()=>{
     const show=t=>{
       option=t;
       dlg.q('[data-add]').disabled=!option||full;
-      dlg.q('[data-replace]').disabled=!option;
+      dlg.q('[data-replace]').disabled=!option||!current();
+      dlg.q('[data-replace]').hidden=!current();
       const panel=dlg.q('[data-preview]');
       panel.hidden=!t;
       panel.innerHTML=t?preview(t):'';
@@ -251,12 +262,12 @@ window.YSAssignments=(()=>{
     }
     const previous=R.taskList(state);
     const retired=previous.filter(x=>linked(x)&&!tasks.some(t=>t.id===x.id));
-    const changed=previous.filter(x=>linked(x)&&tasks.some(t=>t.id===x.id&&JSON.stringify(t)!==JSON.stringify(x)));
+    const changed=previous.filter(x=>(linked(x)||state.config?.openedTasks?.includes(x.id)||state.hwOpen)&&tasks.some(t=>t.id===x.id&&JSON.stringify(t)!==JSON.stringify(x)));
     if(retired.length||changed.length||state.hwOpen){
       const lines=[];
       if(state.hwOpen)lines.push('当前允许提交，学员会看到已保存的新要求。');
       if(retired.length)lines.push(retired.length+' 份作业将停止接收提交，已有记录保留在评分页。');
-      if(changed.length)lines.push(changed.length+' 份已有提交的作业将更新要求，原评分保留。');
+      if(changed.length)lines.push(changed.length+' 份作业将另存为新版，旧版保留原要求和评分，学员可找回旧稿。');
       if(!(await confirm('确认更新本课堂作业？',lines.join('\n'),'保存并同步')))return;
     }
     editing=true;root.inert=true;

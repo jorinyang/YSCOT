@@ -83,7 +83,7 @@
   <div id="pane-teachers" class="hidden"></div>
 </main>
 <script src="/wave.js"></script>
-<script src="/dialog.js"></script>
+<script src="/dialog.js"></script><script src="/lifecycle.js"></script>
 <script src="/teachers.js"></script>
 <script src="/model-room.js"></script>
 <script>
@@ -237,7 +237,7 @@ function renderRooms(){
       <details><summary aria-label="${code} 更多操作">${YS.icon('more')}</summary>
         <div class="action-menu">${x.role==='manager'&&code!=='ROOM0'&&x.hasMetadata!==false&&!x.readError?`<button data-edit="${code}">${YS.icon('edit')}编辑场次</button>`:''}
         <a href="/report?room=${url}" target="_blank" rel="noopener">${YS.icon('chart')}课堂报告</a>
-        ${code==='ROOM0'?`<a href="/grader?room=ROOM0#room-reset">${YS.icon('refresh')}重置设置</a>`:x.role!=='manager'||x.hasMetadata===false||x.readError?'':`<button class="remove" data-del="${code}">${YS.icon('trash')}删除场次</button>`}</div>
+        ${code==='ROOM0'?`<a href="/grader?room=ROOM0#room-reset">${YS.icon('refresh')}重置设置</a>`:x.role!=='manager'||x.hasMetadata===false||x.readError?'':`<button class="remove" data-del="${code}">${YS.icon('trash')}移出场次</button>`}</div>
       </details></div></article>`;
   }).join('');
 }
@@ -308,12 +308,13 @@ function openCreateRoom(){
       {name:'project',label:'客户或项目名称',required:true,full:true,placeholder:'例如：三花集团 AI 培训'},
       {name:'date',label:'日期',type:'date',value:todayISO()},
       {name:'province',label:'省份',type:'select',options:provinceOptions(),value:'浙江省'},
-      {name:'city',label:'城市',type:'select',options:cityOptions('浙江省'),value:'杭州市'}
+      {name:'city',label:'城市',type:'select',options:cityOptions('浙江省'),value:'杭州市'},
+      {name:'start',type:'select',full:true,label:'作业起点',value:'blank',options:[{value:'blank',label:'空白课 · 手动布置或应用课程包'},{value:'example',label:'示例课 · 载入六份示例作业'}]}
     ],
     submitText:'创建场次',
     onReady:bindCitySelect,
     onSubmit:function(v,close){
-      return YS.json('/api/rooms/create',{project:v.project,date:v.date,province:v.province,city:v.city}).then(d=>{location.href='/room?code='+encodeURIComponent(d.code)});
+      return YS.json('/api/rooms/create',{sample:v.start==='example',project:v.project,date:v.date,province:v.province,city:v.city}).then(d=>{location.href='/room?code='+encodeURIComponent(d.code)});
     }
   });
 }
@@ -337,10 +338,13 @@ function editRoom(code){
     }
   });
 }
-function delRoom(code){
-  GTSC.confirm({title:'删除场次',message:'删除场次 '+code+'？该场次的学员、投票、作业、报告都会一并删除，不可恢复。',submitText:'删除',danger:true,onConfirm:function(){
-    return YS.json('/api/rooms/delete',{code}).then(()=>loadRooms());
-  }});
+async function delRoom(code){
+  try{
+    const x=await YSLifecycle.inspect(code,'room');
+    if(x.blockers.length)return GTSC.alert(x.summary,'请先完成教学交接');
+    GTSC.confirm({title:'移出场次 '+code+'？',message:x.summary,submitText:'移出并留存',danger:true,
+      onConfirm:()=>YS.json('/api/rooms/delete',{code,impactRevision:x.revision}).then(()=>loadRooms())});
+  }catch(e){YS.notice(e.message,true)}
 }
 const loadTeachers=teacherDirectory($('pane-teachers'));
 async function modelAction(action){

@@ -73,7 +73,7 @@
   </details>
 </main>
 <script src="/ui.js"></script>
-<script src="/dialog.js"></script>
+<script src="/dialog.js"></script><script src="/lifecycle.js"></script>
 <script src="/assessment-rules.js"></script>
 <script src="/studio.js"></script>
 <script src="/grading.js"></script>
@@ -242,12 +242,15 @@ function bindSwitch(id,action,open){
 }
 bindSwitch('hwToggle','hw',function(){return hwOpen});
 bindSwitch('reviewToggle','review',function(){return reviewOpen});
-$('resetAll').onclick=function(){
+$('resetAll').onclick=async function(){
+  let impact;
+  try{impact=await YSLifecycle.inspect(ROOM,'reset')}catch(e){YS.notice(e.message,true);return}
   GTSC.dialog({title:'重置整个场次 '+ROOM,danger:true,fields:[
-    {name:'room',label:'输入场次码 '+ROOM+' 确认重置',hint:'将重置学员、分组、投票、答题、作业、评分和课堂设置。操作无法直接撤销。',required:true,full:true}
+    {name:'room',label:'输入场次码 '+ROOM+' 确认重置',hint:impact.summary,required:true,full:true}
   ],submitText:'重置整个场次',onSubmit:async function(values){
     if(values.room.trim().toUpperCase()!==ROOM)throw Error('场次码不匹配');
-    await post('/api/admin/reset',{scope:'all'});
+    if(impact.blockers.length)throw Error(impact.blockers.join('。'));
+    await post('/api/admin/reset',{scope:'all',impactRevision:impact.revision});
     YSStudio.storage('assignment-draft-v1',null);
     await refresh();
     YS.notice('已重置 '+ROOM);

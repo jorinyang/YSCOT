@@ -104,8 +104,13 @@ def check_integrity(browser):
         prior = next(s for s in history if s['key'] == new + '||T2')
         assert api.get('/api/file?room=K7P2&i=0&record=' + prior['id']).body() == b'first document'
         original = admin('Q4T8')['students']
+        assert enrolled(new, 'delete').status==409
+        post(ctx, 'score', {'key':new+'||T2','score':{'total':16}})
         assert enrolled(new, 'delete').ok
         assert all(a['key'] != new for a in api.get('/api/report?room=K7P2').json()['quiz']['answers'])
+        assert enrolled('', 'clear').status==409
+        for sub in admin()['submissions']:
+            if not sub.get('score'):post(ctx,'score',{'key':sub['key'],'score':{'total':0}})
         assert enrolled('', 'clear').ok
         stale='/api/state?room=K7P2&'+urlencode({'name':'学员 02','tail':'1001'})
         assert api.get(stale).status==409

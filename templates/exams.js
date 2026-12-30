@@ -164,8 +164,10 @@ window.YSExam=(()=>{
     const q=state.quiz,action=reset?'resetbank':'clear';
     const title=reset?'清空本场题库？':'归档本次考试？';
     const message=reset?'将移除本场题库中的全部试题。建议先导出 JSON。已有考试会转入历史记录。':'成绩和答卷移入历史记录，当前排名会清空。题库仍可继续使用。';
-    if(!await confirm(title,message,reset?'确认清空':'移入历史',true))return;
-    const result=await run($(reset?'quizResetBank':'quizClear'),()=>api('quiz',{action,revision:q.revision,paperId:q.paper?.id||q.paper?.at||''}),$('examStatusMsg'));
+    let impact;
+    try{impact=await YSLifecycle.inspect(window.ROOM,'exam')}catch(e){YS.notice(e.message,true);return}
+    if(!await confirm(title,impact.summary+'\n'+message,reset?'确认清空':'移入历史',true))return;
+    const result=await run($(reset?'quizResetBank':'quizClear'),()=>api('quiz',{action,impactRevision:impact.revision,revision:q.revision,paperId:q.paper?.id||q.paper?.at||''}),$('examStatusMsg'));
     if(result){await refresh();select('bank');YS.notice(reset?'题库已清空':'考试已归档');}
   }
   function header(){

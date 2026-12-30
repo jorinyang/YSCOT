@@ -67,8 +67,14 @@ window.YSGrading=(()=>{
       <div class="st-row"><span data-excerpt-msg role="status" class="st-hint">${s.partial?'目前只提取到部分文字，请核对原件。':''}</span>
         <button class="btn ghost sm" data-restore>还原提交内容</button></div></details>`;
   }
+  function basisFor(s){
+    const t=taskOf(s.task);
+    if(!s.basis?.rubric)return t;
+    const b=s.basis;
+    return {...t,...b,name:b.title+' · 第 '+(b.versionNo||1)+' 版',pts:R.sum(b.rubric.map(c=>c.pts))};
+  }
   function card(s,i){
-    const t=taskOf(s.task), score=savedScore(s), note=content(s);
+    const t=basisFor(s), score=savedScore(s), note=content(s);
     const existing=s.score?.items||[];
     const items=existing.length===t.rubric.length&&existing.every((x,i)=>x.t===t.rubric[i].t&&x.pts===t.rubric[i].pts)?existing:[];
     const history=(s.reviews||[]).slice(-3).reverse();
@@ -77,6 +83,7 @@ window.YSGrading=(()=>{
         <strong class="grade-saved">${score==null?'待评 · '+t.pts+' 分':score+' / '+(s.score.max||t.pts)+' 分'}</strong></div>
       <div class="st-hint">${e(String(s.at||"").includes("T")?new Date(s.at).toLocaleString("zh-CN"):s.at)} · ${s.score?.source==='assisted'?'模型建议经讲师确认':score!=null?'已保存成绩':'等待讲师评分'}${s.partial?' · 部分附件未完整提取，请核对原件':''}</div>
       <div class="st-actions">${files(s)}</div>
+      ${t.unverified?`<label class="st-feedback" data-tone="warn"><span>旧记录缺少原量表。请展开逐项评分核对，无法核实时请暂缓评分。</span><span><input type="checkbox" data-basis> 我已核对原作业的 ${t.pts} 分制及评分依据</span></label>`:t.recovered?'<p class="st-hint">评分项取自原成绩，未保留当时的说明。</p>':''}
       ${note?`<details class="grade-text" ${note.length<600?'open':''}><summary>提交内容 · ${note.length} 字</summary><p>${e(note)}</p></details>`:'<p class="st-hint">未提取到正文。请下载原件后人工评分，或在下方准备助评摘录。</p>'}
       ${s.jsonScore?.total!=null?`<p class="st-feedback">文件自带分数 ${e(s.jsonScore.total)} 分，仅供核对。</p>`:''}
       ${history.length?`<details><summary>最近的评分记录</summary>${history.map(h=>`<p class="st-hint">${e(new Date(h.at).toLocaleString('zh-CN'))} 调整前 · ${e(h.previous?.total)} 分　${e(h.previous?.feedback)}</p>`).join('')}</details>`:''}
@@ -96,7 +103,7 @@ window.YSGrading=(()=>{
     </section>`;
   }
   function wire(el,i){
-    const s=work[i],t=taskOf(s.task);
+    const s=work[i],t=basisFor(s);
     const q=sel=>el.querySelector(sel), total=q('[data-score-total]'),detail=q('.grade-criteria');
     const rows=Array.from(el.querySelectorAll('[data-row-index]'));
     const status=q('[data-grade-msg]'),note=q('[data-mode-note]'),feedback=q('[data-feedback]');
@@ -166,7 +173,7 @@ window.YSGrading=(()=>{
         const controls=Array.from(el.querySelectorAll('.grade-excerpt textarea,.grade-excerpt button,.grade-excerpt select,[data-style],[data-focus]'));
         controls.forEach(b=>b.disabled=true);
         try{
-          const result=await api('assist',{kind:'homework-grade',key:s.key,revision:s.revision,excerpt:text.value.trim(),...reviewParams(el)});
+          const result=await api('assist',{kind:'homework-grade',key:s.key,revision:s.revision,confirmBasis:!!q('[data-basis]')?.checked,excerpt:text.value.trim(),...reviewParams(el)});
           suggestions.set(s.key,{...result,excerpt:text.value});sync(st);
           if(el.isConnected)showDraft(result);
         }finally{controls.forEach(b=>b.disabled=false)}
@@ -191,7 +198,7 @@ window.YSGrading=(()=>{
       try{
         await run(btn,async()=>{
           const score={total:Number(total.value),feedback:feedback.value.trim(),assisted,items:byItem?read():[]};
-          const result=await api('score',{key:s.key,revision:s.revision,score});
+          const result=await api('score',{key:s.key,revision:s.revision,confirmBasis:!!q('[data-basis]')?.checked,score});
           suggestions.delete(s.key);
           work[i]={...s,score:result.score,revision:result.revision,reviews:[...(s.reviews||[]),...(s.score?[{at:result.score.at,previous:s.score}]:[])]};
           // The save response is authoritative. Allow reopening immediately even on a slow list refresh.
@@ -241,12 +248,12 @@ window.YSGrading=(()=>{
     });
   }
   function batch(){
-    const entries=st.submissions.filter(s=>savedScore(s)==null&&content(s)&&!suggestions.has(s.key));
+    const entries=st.submissions.filter(s=>!s.basis?.unverified&&savedScore(s)==null&&content(s)&&!suggestions.has(s.key));
     if(!entries.length){
       YS.notice('没有可生成建议的待评正文，请查看已有建议或核对附件。');return;
     }
     const dlg=dialog({title:'批量生成评分建议',kicker:'仅待评作业 · 每次最多 8 份',wide:true,
-      html:`<p class="st-hint">仅列出有可读正文且尚未生成建议的作业。请逐份展开检查文字，移除个人信息后再发送。</p>
+      html:`<p class="st-hint">仅列出量表可核对、有可读正文且尚未生成建议的作业。旧版缺少量表的作业请逐份核对。请逐份展开检查文字，移除个人信息后再发送。</p>
         <label>按作业筛选<select data-filter><option value="">所有待评</option>${TASKS.filter(t=>entries.some(s=>s.task===t.id)).map(t=>`<option value="${e(t.id)}">${e(t.name)}</option>`).join('')}</select></label>
         <div class="grade-picks">${entries.map((s,i)=>`<div class="grade-candidate"><label class="grade-pick"><input type="checkbox" data-pick="${i}" ${i<8&&!s.partial?'checked':''}><span>${e(s.name)} · ${e(taskOf(s.task).name)} ${s.partial?'（部分正文）':''}</span><small data-result></small></label>
           <details><summary>核对摘录 · ${content(s).length} 字</summary><textarea data-snippet="${i}" maxlength="20000" rows="4" aria-label="第 ${i+1} 份发送摘录">${e(content(s))}</textarea></details></div>`).join('')}</div>

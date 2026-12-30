@@ -149,7 +149,8 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 
 
   <div class="card" style="margin-top:14px">
-    <div class="k">课程素材</div>
+    <div class="section-title"><div class="k">课程素材</div><button type="button" class="btn sm ghost" id="matToggle">发放状态</button></div>
+    <p id="matScope" class="small muted">新上传仅供备课。勾选发送前可核对学员实际领取清单。</p>
     <div class="rowflex"><input id="matFile" aria-label="上传课程素材" type="file" multiple /><span class="muted small" id="matMsg"></span></div>
     <div id="matProgress" class="mat-progress"><div class="mat-progress-row"><span id="matProgressName">准备上传…</span><span id="matProgressPct">0%</span></div><div class="mat-progress-track"><i id="matProgressBar"></i></div></div>
     <div class="rowflex" style="gap:8px;margin-top:8px;align-items:center"><button class="btn sm primary" id="matSend">发送选中</button><button class="btn sm ghost" id="matWithdraw">撤回选中</button><span class="muted small" id="matBatchMsg"></span></div>
@@ -202,8 +203,8 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   </div>
 <div id="pane-hw" class="hidden"><iframe id="hwFrame" title="作业评分"></iframe></div></div>
 <script src="/ui.js"></script>
-<script src="/dialog.js"></script>
-<script src="/ops.js"></script>
+<script src="/dialog.js"></script><script src="/lifecycle.js"></script>
+<script src="/materials.js"></script><script src="/ops.js"></script>
 <script src="/assessment-rules.js"></script>
 <script src="/studio.js"></script>
 <script src="/assignments.js"></script>
@@ -322,6 +323,7 @@ function render(){
   if(!row||!editingKey||row.dataset.row!==editingKey)YSOps.html('studentsBox',sb);
   YSOps.filter();
   bind();
+  if(state.role==='assistant'){document.querySelectorAll('#studentsBox [data-del],#clearStudents,#resetGroups').forEach(el=>{el.disabled=true;el.title='请联系场次负责人处理'});}
 }
 function bind(){
   [].slice.call(document.querySelectorAll('[data-perf]')).forEach(function(b){YSOps.listen(b,'click',async function(){
@@ -352,8 +354,7 @@ function bind(){
   if(wsPush)YSOps.listen(wsPush,'click',async function(){ var open=!(state&&state.config&&state.config.workshopOpen); await post('/api/admin/workshop',{open:open}); refresh(); });
   var btnClear=document.getElementById('clearStudents');
   if(btnClear)YSOps.listen(btnClear,'click',async function(){
-    if(!confirm('清空本场名单并结束互动？当前投票、点名、抢答、答卷与作业将从课堂移除。保留题库、分组设置和已归档记录。'))return;
-    await post('/api/admin/student',{action:'clear'});refresh();
+    await YSLifecycle.roster(ROOM,'',refresh);
   });
   [].slice.call(document.querySelectorAll('[data-group]')).forEach(function(sel){YSOps.listen(sel,'change',async function(){
     var key=sel.getAttribute('data-group');
@@ -374,8 +375,7 @@ function bind(){
   })});
   [].slice.call(document.querySelectorAll('[data-del]')).forEach(function(b){YSOps.listen(b,'click',async function(){
     var key=b.getAttribute('data-del');
-    if(!confirm('删除学员 '+key.split('|')[0]+'？本场投票、抢答、答卷与作业会从当前记录移除，作业转入历史。'))return;
-    await post('/api/admin/student',{action:'delete',key:key});refresh();
+    await YSLifecycle.roster(ROOM,key,refresh);
   })});
 }
 (function(){
@@ -473,48 +473,13 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
       ['groupMax','addGroup','resetGroups'].forEach(function(id){var el=document.getElementById(id);if(el)el.disabled=(d.groupsEnabled===false)});
       var cl=document.getElementById('cardList');
       if(cl){ window.__extMaterials=d.materials||[]; window.__cards=d.cards||[]; cl.innerHTML=(window.__cards.length?window.__cards.map(function(c){return '<div style="border:1px solid #2A2A32;border-radius:10px;padding:8px 10px;margin-bottom:8px"><div style="display:flex;justify-content:space-between;gap:8px"><b>'+c.theme+'</b><span class="small muted">'+c.type+'</span></div><div class="small" style="margin-top:4px">'+c.content+'</div><div class="small muted" style="margin-top:4px">'+c.attrs+'</div><div style="margin-top:6px"><button class="btn sm" onclick="editCard(\''+c.id+'\')">编辑</button> <button class="btn sm danger" onclick="delCard(\''+c.id+'\')">删除</button></div></div>'}).join(''):'<span class="muted small">还没有卡片</span>'); }
+      const manager=d.role!=='assistant';
+      document.getElementById('matFile').disabled=!manager;
+      document.getElementById('matFile').title=manager?'':'请联系负责人上传文件';
       var mt=document.getElementById('matToggle');
       if(mt){mt.textContent='素材发放：'+(d.config&&d.config.materialOpen?'已开启':'已关闭');}
   };
-  function loadMaterials(){
-    fetch('/api/rooms',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
-      var room=(d.rooms||[]).filter(function(x){return x.code===ROOM})[0]||{}; var fs=room.files||[];
-      if(room.title)YSOps.title(room.title);
-      var ext=window.__extMaterials||[];
-      var items=fs.map(function(f){
-        var sent=f.released!==false, status=sent?('已发送'+(f.batch?(' · 第'+f.batch+'批'):'')):'待发送';
-        var checked=matSelected[f.stored]?' checked':'';
-        return '<div class="mat-row"><label class="mat-check"><input type="checkbox" class="mat-pick" data-matpick value="'+encodeURIComponent(f.stored)+'"'+checked+' /><a class="mat-name" href="'+f.url+'" target="_blank">'+escHtml(f.name)+'</a></label><span class="mat-status">'+status+'</span><button class="btn sm danger mat-del" data-mdel="'+encodeURIComponent(f.stored)+'" data-mname="'+encodeURIComponent(f.name)+'">删除</button></div>'}).concat(ext.map(function(f){return '<div class="mat-row"><a class="mat-name" href="'+f.url+'" target="_blank">'+escHtml(f.name)+'</a><span class="mat-status">外链</span></div>'}));
-      var ml=document.getElementById('matList');
-      if(ml&&ml.ysContent!==items.join('')){
-        ml.ysContent=items.join('');
-        ml.innerHTML=items.length?items.join(''):'<span class="muted">还没有素材文件</span>';
-        ml.querySelectorAll('[data-matpick]').forEach(function(cb){ cb.addEventListener('change',function(){
-          var k=decodeURIComponent(cb.value); if(cb.checked)matSelected[k]=1; else delete matSelected[k];
-        }); });
-        ml.querySelectorAll('[data-mdel]').forEach(function(b){b.onclick=function(){
-          var stored=decodeURIComponent(b.getAttribute('data-mdel'));
-          var shown=decodeURIComponent(b.getAttribute('data-mname')||stored);
-          if(!confirm('删除素材「'+shown+'」？删除后学员端和大屏将无法访问。'))return;
-          post('/api/room/deletefile?room='+ROOM,{stored:stored}).then(function(d){ if(d.ok){delete matSelected[stored];load();} else alert(d.error||'删除失败'); });
-        }});
-      }
-    }).catch(function(){});
-  }
-  function selectedMaterials(){
-    return [].slice.call(document.querySelectorAll('[data-matpick]:checked')).map(function(x){return decodeURIComponent(x.value)});
-  }
-  function releaseMaterials(open){
-    var arr=selectedMaterials(); if(!arr.length){alert('先勾选要发送的素材');return}
-    post('/api/admin/material-release',{stored:arr,released:!!open}).then(function(d){
-      var msg=document.getElementById('matBatchMsg');
-      if(!d.ok){if(msg)msg.textContent=d.error||'操作失败';return}
-      if(msg)msg.textContent=(open?('已发送 '+d.count+' 个 · 第 '+d.batch+' 批'):('已撤回 '+d.count+' 个'));
-      matSelected={}; load();
-    });
-  }
-  document.getElementById('matSend').onclick=function(){ releaseMaterials(true); };
-  document.getElementById('matWithdraw').onclick=function(){ releaseMaterials(false); };
+  const loadMaterials=YSMaterials.init(ROOM,refresh,()=>state?.role);
   function matProgressShow(name,pct,err){
     var box=document.getElementById('matProgress'), nm=document.getElementById('matProgressName'), pc=document.getElementById('matProgressPct'), bar=document.getElementById('matProgressBar');
     if(!box)return; box.classList.add('on'); box.classList.toggle('err',!!err);

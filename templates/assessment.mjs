@@ -35,26 +35,57 @@ function cleanTask(raw,id,prev={}) {
   task.pts=sum(task.rubric.map(c=>c.pts));
   return task;
 }
+// Compare only fields a learner or a reviewer uses. An edit to another assignment
+// must not silently change the grading basis of this one.
+export function taskContent(t) {
+  return [t.title,t.scenario||'',t.deliverable||'',t.acceptance||'',t.requirements||[],
+    (t.rubric||[]).map(c=>[c.t,Number(c.pts),c.desc||''])];
+}
 export function prepareTasks(st,{tasks,revision},fromPackage=false) {
   checkVersion(revision,taskVersion(st));
   requireValid(Array.isArray(tasks)&&tasks.length>=1&&tasks.length<=6,'每个课堂可设置 1 至 6 份作业');
-  const old=taskList(st), ids=new Set(), rubrics={...st.rubrics}, retiredTasks={...st.retiredTasks};
+  const old=taskList(st),ids=new Set(),selected=new Set(),rubrics={...st.rubrics},retiredTasks={...st.retiredTasks};
+  const linked=new Set([...Object.keys(st.submissions||{}).map(k=>k.split('||')[1]),
+    ...(st.history?.submissions||[]).map(h=>h.task)]);
+  const exposed=t=>st.config?.hwOpen || st.config?.openedTasks?.includes(t.id) || linked.has(t.id);
   const list=tasks.map((raw,i)=>{
     requireValid(raw&&typeof raw==='object','请检查第 '+(i+1)+' 份作业');
     const previous=fromPackage ? null : old.find(t=>t.id===raw.id);
     requireValid(fromPackage || !raw.id || previous,'作业编号不存在，请刷新后重试',409);
-    const id=previous?.id || nextTaskId(st,Array.from(ids));
-    requireValid(!ids.has(id),'同一份作业不能重复保存');
-    ids.add(id);
-    const t=cleanTask(raw,id,previous||{});
-    rubrics[id]=t.rubric;
+    if(previous){
+      requireValid(!selected.has(previous.id),'同一份作业不能重复保存');
+      selected.add(previous.id);
+    }
+    const t=cleanTask(raw,previous?.id||nextTaskId(st,[...ids]),previous||{});
+    if(previous && exposed(previous) && version(taskContent(t))!==version(taskContent(previous))){
+      t.previousId=previous.id;
+      t.id=nextTaskId(st,[...ids]);
+      t.versionNo=(previous.versionNo||1)+1;
+    }
+    t.rootId=previous?.rootId||previous?.id||t.id;
+    t.versionNo=t.versionNo||1;
+    ids.add(t.id);
+    rubrics[t.id]=t.rubric;
     return t;
   });
   requireValid(new Set(list.map(t=>t.title)).size===list.length,'作业标题重复，请改成便于识别的名称');
   for(const t of old){
-    if(!ids.has(t.id) && Object.keys(st.submissions||{}).some(k=>k.endsWith('||'+t.id)))retiredTasks[t.id]=t;
+    if(!ids.has(t.id) && exposed(t)) retiredTasks[t.id]={...t,versionNo:t.versionNo||1,rootId:t.rootId||t.id};
   }
-  return {tasks:list,rubrics,retiredTasks,config:{...st.config,hwCount:list.length},updatedAt:stamp()};
+  const config={...st.config,hwCount:list.length};
+  if(config.hwOpen)config.openedTasks=[...ids];
+  return {tasks:list,rubrics,retiredTasks,config,updatedAt:stamp()};
+}
+
+// Legacy records may only have the old score. Never infer a different maximum
+// or send an unverified marking guide to the model.
+export function basis(st,sub,id) {
+  if(sub.taskSnapshot)return sub.taskSnapshot;
+  const old=sub.score;
+  const known=old?.items?.length && old.items.every(c=>c.t&&c.pts>0);
+  if(known)return {...taskFor(st,id),rubric:old.items.map(({t,pts})=>({t,pts,desc:''})),recovered:true};
+  const task=taskFor(st,id);
+  return {...task,unverified:true,rubric:old?.max>0?[{t:'原成绩满分',pts:old.max,desc:''}]:task.rubric};
 }
 
 export function prepareBank(st,{bank,action,revision}) {
@@ -142,7 +173,8 @@ export function gradeHomework(st,b) {
   const sub=st.submissions[b.key];
   requireValid(sub,'提交记录已变更，请刷新后重试',404);
   checkVersion(b.revision,submissionVersion(st,b.key));
-  const task=taskFor(st,b.key.split('||')[1]);
+  const task=basis(st,sub,b.key.split('||')[1]);
+  requireValid(!task.unverified||b.confirmBasis===true,'旧记录没有原量表，请核对满分和评分依据后确认',409);
   const max=sum(task.rubric.map(c=>c.pts));
   const score=b.score||{};
   requireValid(points(score.total,max,true),'总分应在 0 至 '+max+' 之间，最多一位小数');
@@ -235,7 +267,8 @@ export async function assist(st,b,chat,limit=12000) {
     requireValid(st.config?.reviewEnabled!==false,'作业评审已关闭');
     const sub=st.submissions[key];
     requireValid(sub,'未找到提交记录',404);
-    const task=taskFor(st,key.split('||')[1]);
+    const task=basis(st,sub,key.split('||')[1]);
+    requireValid(!task.unverified||b.confirmBasis===true,'缺少原量表，请先核对评分依据',409);
     revision=submissionVersion(st,key);
     checkVersion(b.revision,revision,true);
     const content=Object.hasOwn(b,'excerpt')?text(b.excerpt):submissionText(sub);

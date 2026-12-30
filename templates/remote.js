@@ -205,6 +205,7 @@
       }});
     }
     const cfg=state.config||{};
+    if(b.id==='matToggle'&&!cfg.materialOpen)return YSLifecycle.release(room,{open:true},()=>refresh());
     const controls={
       matToggle:['material',{open:!cfg.materialOpen}],hwToggle:['hw',{open:!state.hwOpen}],
       rollStart:['roll',{action:'start'}],rollStop:['roll',{action:'stop'}],

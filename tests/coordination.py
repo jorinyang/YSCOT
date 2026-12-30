@@ -38,12 +38,15 @@ def check_channels(browser):
         edited=call('homework.update',id=task['id'],title='协作演练')['task']
         assert edited['title']=='协作演练'
         items=[{'t':'验收','pts':13,'desc':'结果可以验证'}]
-        call('rubric.put',task=task['id'],items=items)
+        assert edited['id']!=task['id'] and edited['versionNo']==2
+        call('rubric.put',task=task['id'],items=items,fail=True)
+        revised=call('rubric.put',task=edited['id'],items=items)['task']
+        assert revised!=edited['id']
         assert call('homework.list')['tasks'][0]['pts']==13
         assert state()['tasks'][0]['pts']==13==http.get(student).json()['tasks'][0]['pts']
         call('rubric.put',task='none',items=items,fail=True)
         call('homework.delete',id=second['id'])
-        assert [t['id'] for t in state()['tasks']]==[task['id']]
+        assert [t['id'] for t in state()['tasks']]==[revised]
         assert not state('D8N4')['tasks']
         print('PASS  MCP task IDs, current defaults and rubric match the workshop, other rooms stay independent')
         prev=state()['votePresets']
@@ -81,6 +84,10 @@ def check_channels(browser):
         fits(page)
         new=call('room.create',project='协作示例',city='深圳市',date='2026-09-01')['code']
         assert new in [x['code'] for x in call('room.list')]
+        assert not call('homework.list',new)['tasks']
+        call('remote.control',new,action='hw.open',fail=True)
+        first=call('homework.add',new,title='唯一一项')
+        assert first['count']==1 and not call('homework.list',new)['usingDefaults']
         assert call('screen.url',new)['url']=='/screen?room='+new
         assert call('room.state',new)['room']==new and call('remote.state',new)['room']==new
         call('poll.stop')
@@ -94,9 +101,9 @@ def check_channels(browser):
         from io import BytesIO
         from zipfile import ZipFile
         identity={'name':'Guide','tail':'8778'}
-        upload=urlencode({**identity,'room':'K7P2','task':task['id'],'filename':'proof.txt','staged':1,'batch':'proof'})
+        upload=urlencode({**identity,'room':'K7P2','task':revised,'filename':'proof.txt','staged':1,'batch':'proof'})
         token=http.post('/api/upload?'+upload,data=b'original text').json()['token']
-        assert http.post('/api/homework?room=K7P2',data={**identity,'tokens':[token],'task':task['id'],'batch':'proof'}).ok
+        assert http.post('/api/homework?room=K7P2',data={**identity,'tokens':[token],'task':revised,'batch':'proof'}).ok
         result=call('homework.download',student='Guide|8778')
         assert result['count']==1 and result['url'].startswith(url+'/')
         with ZipFile(BytesIO(http.get(result['url']).body())) as files:
