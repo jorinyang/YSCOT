@@ -11,7 +11,7 @@
   });
   async function generate(path,body){
     const route=scope.route(path),revision=scope.revision();
-    const lock=[$('pkgScope'),$('pkgRetry'),$('genFile'),...tabs];
+    const lock=[$('pkgScope'),$('pkgRetry'),$('genFile'),...tabs,...document.querySelectorAll('#builder textarea,#genTitle')];
     const flags=lock.map(x=>x.disabled);
     lock.forEach(x=>x.disabled=true);
     try{return await YS.json(route,{...body,modelRevision:revision})}
@@ -66,8 +66,8 @@
   $('tbl').onclick=e=>{
     const btn=e.target.closest('[data-del]');if(!btn)return;
     const item=available.find(x=>x.id===btn.dataset.del);if(!item)return;
-    GTSC.confirm({title:'删除课程包',message:'确认删除“'+item.title+'”？课程内容和相关素材将一起删除，无法撤销。',submitText:'删除',danger:true,
-      onConfirm:async()=>{await YS.json('/api/packages/delete',{id:item.id});await load();YS.notice('已删除课程包')}});
+    GTSC.confirm({title:'移出备课库',message:'确认移出“'+item.title+'”？原分享地址将停止访问，已复制到课堂的内容会保留。',submitText:'确认移出',danger:true,
+      onConfirm:async()=>{await YS.json('/api/packages/delete',{id:item.id});await load();YS.notice('已移出备课库')}});
   };
   function submit(form,button,status,busy,action){
     $(form).onsubmit=async e=>{
@@ -78,7 +78,7 @@
       $(status).textContent=busy;
       $(status).classList.remove('failure');
       try{
-        await action();
+        if(await action()===false)return;
         $('pkgSearch').value='';
         await load();
         YS.reveal($('tbl').firstElementChild);
@@ -99,11 +99,61 @@
     $('msg').textContent='已上传 '+title;
     $('uploadForm').reset();
   });
+  function showCandidate(job){
+    const {series,fallback,course,errors,counts}=job;
+    const status=$(series?'genMsg':'aimsg'),form=$(series?'seriesForm':'singleForm');
+    const route=scope.route('/api/generate/confirm'),q=counts.quiz;
+    const message=fallback?'未得到合格大纲 · 以下为原文排版':errors.length?'部分内容需核对':'大纲已通过格式检查';
+    status.textContent=message+'，尚未保存';
+    const dlg=YSStudio.dialog({title:job.title,kicker:scope.current()+' · '+(series?'整套课程':'课程页')+'预览',wide:true,
+      html:`<div class="preview-grade" data-warning="${fallback||!!errors.length}">
+        <strong>${message}</strong><p>${errors.map(esc).join('。')}</p>
+        <span>${esc(job.model)} · ${course.sections.length} 页 · 预览保留 20 分钟</span>
+        ${fallback?'<p>下方按你输入的文字分页，未生成有效大纲。可以重试、明确采用原文，或退出并保留输入。</p>':''}</div>
+        ${series?`<div class="st-hint">题库 ${Object.values(q).reduce((a,b)=>a+b,0)} 道 · 素材 ${counts.materials} 份 · 作业 ${counts.homework} 项
+        <p>宣传页　${esc(job.promo||'未生成')}</p></div>`:''}
+        <div class="outline-preview">${course.sections.slice(1).map((p,i)=>`<section><small>${String(i+2).padStart(2,'0')}</small>
+          <div><strong>${esc(p.title)}</strong>${p.items.map(t=>`<p>${esc(t)}</p>`).join('')}</div></section>`).join('')}</div>
+        ${job.work.length?`<details><summary>核对作业与量表 · ${job.work.length} 项</summary>${job.work.map(t=>
+          `<p>${esc(t.title)} · ${t.pts} 分${t.needsConfirmation?' · 待确认建议分配':''}</p>
+          <p class="st-hint">${t.rubric.map(c=>esc(c.t)+' '+c.pts+' 分').join('　')}</p>`).join('')}</details>`:''}
+        ${job.examples.length?`<details><summary>查看题库样例</summary>${job.examples.map(t=>`<p>${esc(t)}</p>`).join('')}</details>`:''}`,
+      foot:`<button type="button" class="btn ghost" data-dismiss>放弃预览</button>
+        <button type="button" class="btn" data-try-again>重新生成</button>
+        <button type="button" class="btn primary" data-accept-outline>${fallback?'采用原文排版并保存':series&&errors.length?'保存已通过的部分':'确认保存到课程包'}</button>`});
+    let saved=false,retry=false;
+    const ok=dlg.q('[data-accept-outline]'),again=dlg.q('[data-try-again]');
+    const action=name=>YS.json(route,{previewId:job.previewId,action:name,useOriginal:fallback});
+    dlg.node.addEventListener('close',()=>{
+      if(saved)return;
+      status.textContent='预览已放弃，输入已保留';
+      action('discard').catch(()=>{});
+      if(retry)form.requestSubmit();
+    },{once:true});
+    again.onclick=()=>{retry=true;dlg.close();};
+    ok.onclick=()=>dlg.act(ok,async()=>{
+      again.disabled=true;
+      try{
+        const d=await action('save');
+        saved=true;dlg.close();
+        status.textContent=fallback?'已保存原文排版 · '+d.title:'生成完成 · '+d.model;
+        if(series){
+          const links={course:'课程页',promo:'宣传页',quiz:'题库文件',homework:'作业文件'};
+          $('genResult').innerHTML='<div class="row">'+Object.entries(links).filter(([k])=>d.urls[k]).map(([k,text])=>
+            '<a href="'+esc(d.urls[k])+'" class="ys-link" target="_blank" rel="noopener">'+text+YS.icon('upRight')+'</a>').join('')+'</div>'+
+            '<div>选择 '+q.choice+' 题 · 判断 '+q.judge+' 题 · 填空 '+q.blank+' 题 · 简答 '+q.short+' 题 · 素材 '+counts.materials+' 份 · 作业 '+counts.homework+' 项</div>'+
+            '<a class="ys-link" href="/package-edit?pkg='+encodeURIComponent(d.id)+'&amp;type=quiz&amp;room='+encodeURIComponent(scope.current())+'">核对内容并应用到课堂 '+YS.icon('arrow')+'</a>';
+          if(d.errors?.length)status.textContent=(fallback?'已采用原文排版。':'部分内容未生成。')+d.errors.join('。');
+        }
+        $('pkgSearch').value='';await load();YS.reveal($('tbl').firstElementChild);
+      }finally{again.disabled=false;}
+    });
+  }
   submit('singleForm','ai','aimsg','正在生成课程页…',async()=>{
     const content=$('content').value.trim();
     if(!content)throw Error('请填写课程素材');
     const d=await generate('/api/packages/ai',{content});
-    $('aimsg').textContent='已生成 '+d.title;
+    showCandidate(d);return false;
   });
   $('genFile').onchange=async function(){
     const file=this.files[0];if(!file)return;
@@ -130,14 +180,7 @@
     $('genResult').replaceChildren();
     if(outline.length>8000||courseware.length>8000)throw Error('大纲和课件各限 8000 字，当前为 '+outline.length+' 和 '+courseware.length+' 字，请先删减。');
     const d=await generate('/api/generate/course',{title,outline,courseware});
-    const c=d.counts||{},q=c.quiz||{};
-    $('genMsg').textContent='生成完成 · '+d.model;
-    const links={course:'课程页',promo:'宣传页',quiz:'题库文件',homework:'作业文件'};
-    $('genResult').innerHTML='<div class="row">'+Object.entries(links).map(([k,text])=>
-      '<a href="'+esc(d.urls[k])+'" class="ys-link" target="_blank" rel="noopener">'+text+YS.icon('upRight')+'</a>').join('')+'</div>'+
-      '<div>选择 '+(q.choice||0)+' 题 · 判断 '+(q.judge||0)+' 题 · 填空 '+(q.blank||0)+' 题 · 简答 '+(q.short||0)+' 题 · 素材 '+(c.materials||0)+' 份 · 作业 '+(c.homework||0)+' 项</div>'+
-      '<a class="ys-link" href="/package-edit?pkg='+encodeURIComponent(d.id)+'&type=quiz">选择场次，应用题库或作业 '+YS.icon('arrow')+'</a>';
-    if(d.errors?.length)$('genMsg').textContent='部分内容未生成。'+d.errors.join('。');
+    showCandidate(d);return false;
   });
   addEventListener('resize',()=>YS.slideMark(document.querySelector('.pkg-tabs'),document.querySelector('[data-kind][aria-pressed=true]')));
   load();

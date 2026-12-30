@@ -60,6 +60,8 @@ def model_fixture():
                     self.server.waiting.set()
                     self.server.resume.wait(timeout=8)
                 content = json.dumps(answer, ensure_ascii=False)
+            if self.server.mode == 'empty':
+                content = '  '
             if self.server.mode == 'bad':
                 content = 'incomplete {'
             if self.server.mode == 'unavailable':

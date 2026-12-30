@@ -60,6 +60,9 @@ def check_scope(browser):
         p.fill('#genOutline','请演练复盘')
         assert settings('K7P2') == original
         p.click('#genBtn')
+        expect(p.locator('dialog[open]')).to_contain_text('大纲已通过格式检查')
+        assert not any(x['title']=='模型课程' for x in http.get('/api/packages').json()['packages'])
+        p.click('[data-accept-outline]')
         expect(p.locator('#genMsg')).to_contain_text('生成完成')
         expect(p.locator('#genResult')).to_contain_text('素材 4 份 · 作业 6 项')
         assert len(model.calls) == 5
@@ -70,6 +73,8 @@ def check_scope(browser):
         assert len(bundle['quiz']['choice']) == 6
         assert bundle['quiz']['short'][0]['explanation']
         assert len(bundle['homework']) == 6
+        assert [c['pts'] for c in bundle['homework'][0]['rubric']]==[6,8,6]
+        assert all(c['desc'] for c in bundle['homework'][0]['rubric'])
         assert bundle['course']['sections'][1]['title'] == '热身'
         assert bundle['promo']['headline'] == '课程示例'
         model.mode = 'unavailable'
@@ -81,6 +86,8 @@ def check_scope(browser):
         model.mode = 'wrong count'
         p.fill('#genTitle','保留可用部分')
         p.click('#genBtn')
+        expect(p.locator('dialog[open]')).to_contain_text('部分内容需核对')
+        p.click('[data-accept-outline]')
         expect(p.locator('#genMsg')).to_contain_text('部分内容未生成。题库')
         expect(p.locator('#genResult')).to_contain_text('选择 0 题')
         assert len(model.calls) == 13
@@ -118,6 +125,7 @@ def check_scope(browser):
         p.click('[data-type=homework]')
         p.click('#applyHw')
         expect(p.locator('dialog')).to_contain_text('将替换')
+        p.click('[data-plan=replace]')
         p.click('dialog [data-ok]')
         expect(p.locator('#applyMsg')).to_contain_text('已应用 6 道作业题')
         assert len(http.get('/api/admin/tasks?room=D8N4').json()['tasks'])==6

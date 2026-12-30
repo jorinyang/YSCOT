@@ -26,19 +26,18 @@ export function taskFor(st,id) {
     {id,title:'历史作业 '+id,rubric:Rules.criteria({id},st.rubrics)};
 }
 function cleanTask(raw,id,prev={}) {
-  const task={...prev,id,title:text(raw.title),scenario:text(raw.scenario),deliverable:text(raw.deliverable),
-    acceptance:text(raw.acceptance),requirements:(Array.isArray(raw.requirements)?raw.requirements:[]).map(text).filter(Boolean)};
-  const rubric=raw.rubric ?? prev.rubric ?? Rules.criteria({...task,pts:raw.pts});
-  const error=Rules.taskIssue({...task,rubric});
+  const fields={...raw,goal:raw.goal??prev.goal,reference:raw.reference??prev.reference,
+    rubric:raw.rubric??prev.rubric};
+  if(fields.rubric!=null)requireValid(Array.isArray(fields.rubric)&&fields.rubric.length&&fields.rubric.every(x=>x&&typeof x==='object'),'请填写评分标准');
+  const task={...prev,id,...Rules.templateTask(fields)};
+  const error=Rules.taskIssue(task);
   requireValid(!error,error);
-  task.rubric=rubric.map(c=>({t:text(c.t),pts:Number(c.pts),desc:text(c.desc)}));
-  task.pts=sum(task.rubric.map(c=>c.pts));
   return task;
 }
 // Compare only fields a learner or a reviewer uses. An edit to another assignment
 // must not silently change the grading basis of this one.
 export function taskContent(t) {
-  return [t.title,t.scenario||'',t.deliverable||'',t.acceptance||'',t.requirements||[],
+  return [t.title,t.goal||'',t.reference||'',t.scenario||'',t.deliverable||'',t.acceptance||'',t.requirements||[],
     (t.rubric||[]).map(c=>[c.t,Number(c.pts),c.desc||''])];
 }
 export function prepareTasks(st,{tasks,revision},fromPackage=false) {
@@ -50,6 +49,7 @@ export function prepareTasks(st,{tasks,revision},fromPackage=false) {
   const exposed=t=>st.config?.hwOpen || st.config?.openedTasks?.includes(t.id) || linked.has(t.id);
   const list=tasks.map((raw,i)=>{
     requireValid(raw&&typeof raw==='object','请检查第 '+(i+1)+' 份作业');
+    requireValid(!raw.needsConfirmation,'请先核准评分标准的建议分配');
     const previous=fromPackage ? null : old.find(t=>t.id===raw.id);
     requireValid(fromPackage || !raw.id || previous,'作业编号不存在，请刷新后重试',409);
     if(previous){
@@ -231,9 +231,9 @@ export async function assist(st,b,chat,limit=12000) {
     const max=Number(b.max??sum(preset.rubric.map(c=>c.pts)));
     requireValid(Number.isInteger(max)&&max>=3&&max<=1000,'模型需生成至少三项评分标准，请填写 3 至 1000 的整数总分');
     const {parsed,model,ms}=await ask(chat,kind,
-      '围绕提供的素材设计一份中文作业，参照给定任务结构。给出可操作要求、可检查的产物和具体验收方法，设置 3 至 6 项评分标准，项数不超过 max，每项正整数，分值合计必须等于 max。标题最多 80 字，每条要求限 300 字。',
+      '围绕提供的素材设计一份中文作业，参照给定任务结构。给出可操作要求、可检查的产物和具体验收方法，列明学习目标与讲师内部参考，设置 3 至 6 项评分标准，项数不超过 max，每项正整数，分值合计必须等于 max。标题最多 80 字，每条要求限 300 字。',
       {...source,template:preset.name,exampleCriteria:preset.rubric,max},
-      {title:'标题',scenario:'场景',requirements:['要求'],deliverable:'交付物',acceptance:'验收说明',rubric:[{t:'评分项',pts:5,desc:'可观察依据'}]});
+      {title:'标题',goal:'学习目标',reference:'内部参考答案或示例',scenario:'场景',requirements:['要求'],deliverable:'交付物',acceptance:'验收说明',rubric:[{t:'评分项',pts:5,desc:'可观察依据'}]});
     const issue=Rules.taskIssue(parsed);
     requireValid(!issue && Array.isArray(parsed.requirements) && parsed.requirements.length && text(parsed.deliverable) && text(parsed.acceptance) &&
       text(parsed.scenario) && parsed.rubric.length>=3 && parsed.rubric.length<=6 && parsed.rubric.every(c=>Number.isInteger(c.pts)&&text(c.desc)),
@@ -275,7 +275,7 @@ export async function assist(st,b,chat,limit=12000) {
     requireValid(content,'请先核对助评摘录，或下载原件后手动评分');
     requireValid(content.length<=20000,'正文超过 20000 字，请人工核对原件');
     criteria=task.rubric.map((c,i)=>({no:i+1,criterion:c.t,description:c.desc,max:c.pts}));
-    context={title:task.title,scenario:task.scenario,requirements:task.requirements,deliverable:task.deliverable,acceptance:task.acceptance,content};
+    context={title:task.title,goal:task.goal,reference:b.includeReference===true?task.reference:undefined,scenario:task.scenario,requirements:task.requirements,deliverable:task.deliverable,acceptance:task.acceptance,content};
     unchanged=()=>submissionVersion(st,key);
   }else if(kind==='quiz-grade') {
     const detail=quizDetail(st.quiz,key);
@@ -347,16 +347,23 @@ export async function bundleQuiz(source,chat) {
 }
 
 export async function bundlePractice(source,chat) {
-  const {parsed}=await ask(chat,'practice','生成 4 条可直接发放的中文课堂素材和 6 份不同作业。每份有 2 至 4 个可操作要求、验收标准、具体交付物，标题不超过 80 字。',{source},{
+  const {parsed}=await ask(chat,'practice','生成 4 条可直接发放的中文课堂素材和 6 份不同作业。每份有学习目标、内部参考、2 至 4 个可操作要求、验收标准和交付物。每份 3 至 6 项评分标准，注明给分依据，每项正整数且合计 20 分。标题不超过 80 字。',{source},{
     materials:[{title:'素材名',content:'案例正文'}],
-    homework:[{title:'作业名',scenario:'情境',requirements:['任务要求'],deliverable:'交付物',acceptance:'验收标准'}]
+    homework:[{title:'作业名',goal:'学习目标',reference:'内部参考答案或示例',scenario:'情境',requirements:['任务要求'],deliverable:'交付物',acceptance:'验收标准',rubric:[{t:'评分项',pts:5,desc:'可观察依据'}]}]
   },5200);
   const {materials,homework}=parsed;
   requireValid(Array.isArray(materials)&&materials.length&&materials.length<=12&&materials.every(x=>text(x?.title)&&text(x?.content)),
     '素材内容不完整',502);
   requireValid(Array.isArray(homework)&&homework.length&&homework.length<=6&&homework.every(x=>text(x?.title)&&text(x?.scenario)&&
     Array.isArray(x.requirements)&&x.requirements.length&&text(x.deliverable)&&text(x.acceptance)),'作业要求不完整',502);
-  const tasks=prepareTasks({},{tasks:homework},true).tasks;
+  const drafts=homework.map(raw=>{
+    const hasRubric=Array.isArray(raw.rubric)&&raw.rubric.length&&raw.rubric.every(x=>x&&typeof x==='object');
+    const t=Rules.templateTask({...raw,rubric:hasRubric?raw.rubric:undefined,pts:20});
+    const error=Rules.taskIssue(t);
+    requireValid(!error,'作业草稿不完整。'+error,502);
+    return {...t,needsConfirmation:!hasRubric||t.pts!==20||t.rubric.some(c=>!c.desc)};
+  });
+  requireValid(new Set(drafts.map(t=>t.title)).size===drafts.length,'作业标题重复，请重新生成',502);
   return {materials:materials.map(m=>({title:text(m.title).slice(0,64),content:text(m.content)})),
-    homework:tasks.map(({id,rubric,pts,...rest})=>rest)};
+    homework:drafts};
 }

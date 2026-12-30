@@ -6,12 +6,11 @@ window.YSAssignments=(()=>{
   const current=()=>tasks[index];
   const max=t=>R.sum(t.rubric.map(x=>x.pts));
   const linked=t=>t.id?state.submissions.filter(s=>s.task===t.id).length:0;
-  const empty=()=>({title:'',scenario:'',requirements:[],deliverable:'',acceptance:'',rubric:[{t:'完成任务要求',pts:20,desc:''}]});
+  const empty=()=>({title:'',goal:'',reference:'',scenario:'',requirements:[],deliverable:'',acceptance:'',rubric:[{t:'完成任务要求',pts:20,desc:''}]});
   function clean(raw){
     if(!raw||typeof raw!=='object')throw Error('请选择一份作业模板');
-    const t={...empty(),...Object.fromEntries(['title','scenario','deliverable','acceptance'].map(k=>[k,R.text(raw[k])]))};
-    t.requirements=Array.isArray(raw.requirements)?raw.requirements.map(R.text).filter(Boolean):[];
-    t.rubric=R.criteria({...t,rubric:raw.rubric,pts:raw.pts});
+    const t=R.templateTask(raw);
+    if(!Array.isArray(raw.rubric)||!raw.rubric.length||raw.needsConfirmation)t.needsConfirmation=true;
     const issue=R.taskIssue(t);
     if(issue)throw Error(issue);
     return t;
@@ -137,10 +136,13 @@ window.YSAssignments=(()=>{
         <button class="btn sm ghost st-icon st-danger" data-do="remove" aria-label="移除作业" ${tasks.length<=1?'disabled':''}>${icon('trash')}</button></div></div>
       <label>作业标题<input data-field="title" data-hw-title value="${e(t.title)}" maxlength="80" placeholder="学员要解决什么问题"></label>
       ${cnt?`<p class="st-hint" data-tone="warn">已有 ${cnt} 份提交。修改要求或评分标准会建立新版。旧版按提交时的量表评分，原分数保留。布置另一项任务请点「新建作业」。</p>`:''}
+      <label>学习目标<input data-field="goal" maxlength="500" placeholder="完成后，学员应能独立做什么？" value="${e(t.goal)}"></label>
       <div class="st-pair"><label>任务背景<textarea data-field="scenario" rows="3" maxlength="1000" placeholder="角色、目标和约束">${e(t.scenario)}</textarea></label>
       <label>任务要求 · 每行一条<textarea data-field="requirements" rows="3" placeholder="写出具体步骤">${e((t.requirements||[]).join('\n'))}</textarea></label></div>
       <div class="st-pair"><label>交付物<textarea rows="2" data-field="deliverable" maxlength="1000" placeholder="文件格式、篇幅或文字说明">${e(t.deliverable)}</textarea></label>
       <label>验收说明<textarea rows="2" data-field="acceptance" maxlength="1000" placeholder="如何判断作业合格">${e(t.acceptance)}</textarea></label></div>
+      <label>讲师内部参考<textarea data-field="reference" maxlength="4000" rows="3" placeholder="参考解法、示例成果或常见误区，不向学员显示">${e(t.reference)}</textarea></label>
+      ${t.needsConfirmation?'<label class="st-feedback" data-tone="warn"><span>待确认的建议分配，请核对下方评分标准。</span><span><input type="checkbox" data-approve-rubric> 我已确认分项与总分</span></label>':''}
       <div class="st-row st-split"><h3>评分标准</h3><b class="hw-points" id="hwPoints"></b></div>
       <div id="hwWeights"></div><div id="hwCrit">${t.rubric.map(row).join('')}</div>
       <div class="st-row"><button class="btn ghost sm" data-do="criterion" id="hwAddCriterion">${icon('plus')} 评分项</button><span class="st-hint">满分按分项相加，学员可见名称与分值。</span></div>`;
@@ -148,6 +150,9 @@ window.YSAssignments=(()=>{
     if(direction)YS.animate($('hwEditor'),[{opacity:0,transform:'translateX('+(direction*12)+'px)'},{opacity:1,transform:'none'}],285);
   }
   function input(ev){
+    if(ev.target.hasAttribute('data-approve-rubric')){
+      current().needsConfirmation=!ev.target.checked;change();return;
+    }
     const el=ev.target,t=current();
     if(el.dataset.field){
       const field=el.dataset.field;
@@ -161,6 +166,7 @@ window.YSAssignments=(()=>{
     return `<div class="st-preview"><div class="st-row"><h3>${e(t.title||'未命名作业')}</h3><strong class="hw-points">${max(t)} 分</strong></div>
       ${t.scenario?`<p>${e(t.scenario)}</p>`:''}
       ${t.requirements?.length?`<ol>${t.requirements.map(x=>`<li>${e(x)}</li>`).join('')}</ol>`:''}
+      ${t.goal?`<p><b>学习目标　</b>${e(t.goal)}</p>`:''}
       <p><b>交付物　</b>${e(t.deliverable||'文字或附件')}</p>
       ${t.acceptance?`<p><b>验收说明　</b>${e(t.acceptance)}</p>`:''}
       ${segments(t.rubric.map(x=>x.pts),max(t),'enter')}
@@ -173,7 +179,7 @@ window.YSAssignments=(()=>{
   }
   function useTemplate(t,replace){
     const value=clean(t);
-    if(replace){tasks[index]=value;draw(1);change();}
+    if(replace){tasks[index]={...value,id:tasks[index].id};draw(1);change();}
     else add(value);
   }
   function choose(ai=false){
@@ -257,7 +263,7 @@ window.YSAssignments=(()=>{
   }
   async function save(){
     for(const [i,t] of tasks.entries()){
-      const issue=R.taskIssue(t);
+      const issue=t.needsConfirmation?'请先核准评分标准的建议分配':R.taskIssue(t);
       if(issue){index=i;draw();msg($('hwMessage'),'第 '+(i+1)+' 份 · '+issue,'error');return;}
     }
     const previous=R.taskList(state);

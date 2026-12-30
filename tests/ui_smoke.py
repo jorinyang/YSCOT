@@ -425,6 +425,8 @@ def check_packages(teacher):
             assert page.locator('#preview').get_attribute('href').endswith('/promo.html')
         fits(page)
     page.click('#applyHw')
+    expect(page.locator('[data-ok]')).to_be_disabled()
+    page.check('[data-approve]')
     page.click('[data-ok]')
     expect(page.locator('#applyMsg')).to_contain_text('已应用 1 道作业题')
     record = teacher.request.get('/api/package?pkg=' + pkg).json()

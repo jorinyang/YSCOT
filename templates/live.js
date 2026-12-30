@@ -245,6 +245,7 @@ function renderHw(){
     const rubric=task.rubric||[],req=task.requirements||[];
     return `<article class="hw" data-work="${h}"><div class="info">
       <div class="work-name"><span>${String(i+1).padStart(2,'0')}</span><b>${escHtml(task.title)}${task.versionNo?' · 第 '+task.versionNo+' 版':''}</b>${task.pts?`<strong>${task.pts} 分</strong>`:''}</div>
+      ${task.goal?`<p class="small"><b>学习目标　</b>${escHtml(task.goal)}</p>`:''}
       <p class="small">${escHtml(task.deliverable||'')}</p>
       ${task.retired?'':`<details class="work-brief" data-keep="brief-${h}" ${keep('brief-'+id)}><summary>任务要求与评分标准</summary>
         ${task.scenario?`<p>${escHtml(task.scenario)}</p>`:''}

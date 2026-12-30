@@ -76,8 +76,17 @@
       return {...t,rubric,pts:sum(rubric.map(c=>c.pts))};
     });
   }
+  // Portable shape. No room identifiers, submissions or staff assignments.
+  function templateTask(raw={}){
+    const t=Object.fromEntries(['title','goal','scenario','deliverable','acceptance','reference'].map(k=>[k,text(raw[k])]));
+    t.requirements=Array.isArray(raw.requirements)?raw.requirements.map(text).filter(Boolean):[];
+    t.rubric=criteria({...t,rubric:raw.rubric,pts:raw.pts});
+    t.pts=sum(t.rubric.map(c=>c.pts));
+    return t;
+  }
   function taskIssue(task) {
     if(!text(task?.title) || text(task.title).length>80) return '请填写 1 至 80 字的作业标题';
+    if(text(task.goal).length>500||text(task.reference).length>4000)return '学习目标限 500 字，内部参考限 4000 字';
     if(['scenario','deliverable','acceptance'].some(k=>text(task[k]).length>1000))return '背景、交付物和验收说明各限 1000 字';
     if(!Array.isArray(task.requirements) || task.requirements.length>20 || task.requirements.some(x=>!text(x)||text(x).length>300)) return '任务要求限 20 条，每条 1 至 300 字';
     const r=task.rubric;
@@ -202,5 +211,5 @@
     if(count>200)errors.push('每卷最多 200 道题');
     return {errors,count,points:sum(parts),config:{mode:config.mode==='seq'?'seq':'random',counts,scores,...(config.results==='manual'?{results:'manual'}:{})}};
   }
-  return {names,types,byType,counts,empty,sum,mean,percent,text,points,rows,templates,examPresets,reviewStyles,styleNames,defaults,criteria,taskList,taskIssue,question,questionKey,questionIssue,inspect,acceptsBlank,paperPlan};
+  return {names,types,byType,counts,empty,sum,mean,percent,text,points,rows,templates,examPresets,reviewStyles,styleNames,defaults,criteria,taskList,templateTask,taskIssue,question,questionKey,questionIssue,inspect,acceptsBlank,paperPlan};
 });

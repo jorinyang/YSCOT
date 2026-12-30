@@ -83,6 +83,7 @@ window.YSGrading=(()=>{
         <strong class="grade-saved">${score==null?'待评 · '+t.pts+' 分':score+' / '+(s.score.max||t.pts)+' 分'}</strong></div>
       <div class="st-hint">${e(String(s.at||"").includes("T")?new Date(s.at).toLocaleString("zh-CN"):s.at)} · ${s.score?.source==='assisted'?'模型建议经讲师确认':score!=null?'已保存成绩':'等待讲师评分'}${s.partial?' · 部分附件未完整提取，请核对原件':''}</div>
       <div class="st-actions">${files(s)}</div>
+      ${t.reference?`<details class="grade-text"><summary>讲师内部参考</summary><p>${e(t.reference)}</p><label><input data-include-reference type="checkbox"> 本次助评同时发送内部参考</label></details>`:''}
       ${t.unverified?`<label class="st-feedback" data-tone="warn"><span>旧记录缺少原量表。请展开逐项评分核对，无法核实时请暂缓评分。</span><span><input type="checkbox" data-basis> 我已核对原作业的 ${t.pts} 分制及评分依据</span></label>`:t.recovered?'<p class="st-hint">评分项取自原成绩，未保留当时的说明。</p>':''}
       ${note?`<details class="grade-text" ${note.length<600?'open':''}><summary>提交内容 · ${note.length} 字</summary><p>${e(note)}</p></details>`:'<p class="st-hint">未提取到正文。请下载原件后人工评分，或在下方准备助评摘录。</p>'}
       ${s.jsonScore?.total!=null?`<p class="st-feedback">文件自带分数 ${e(s.jsonScore.total)} 分，仅供核对。</p>`:''}
@@ -196,7 +197,7 @@ window.YSGrading=(()=>{
         const controls=Array.from(el.querySelectorAll('.grade-excerpt textarea,.grade-excerpt button,.grade-excerpt select,[data-style],[data-focus]'));
         controls.forEach(b=>b.disabled=true);
         try{
-          const result=await api('assist',{kind:'homework-grade',key:s.key,revision:s.revision,confirmBasis:!!q('[data-basis]')?.checked,excerpt:text.value.trim(),...reviewParams(el)});
+          const result=await api('assist',{kind:'homework-grade',key:s.key,revision:s.revision,confirmBasis:!!q('[data-basis]')?.checked,includeReference:!!q('[data-include-reference]')?.checked,excerpt:text.value.trim(),...reviewParams(el)});
           suggestions.set(s.key,{...result,excerpt:text.value});sync(st);
           if(el.isConnected)showDraft(result);
         }finally{controls.forEach(b=>b.disabled=false)}

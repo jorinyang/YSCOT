@@ -5,6 +5,7 @@
 <style>@view-transition{navigation:auto}</style>
 <link rel="stylesheet" href="/ui.css">
 <link rel="stylesheet" href="/dialog.css">
+<link rel="stylesheet" href="/studio.css">
 <link rel="stylesheet" href="/packages.css">
 </head><body data-page="package-edit">
 <header class="ys-head">
@@ -46,6 +47,8 @@
       <div class="row">
         <label>目标场次<select id="room"><option value="">请选择场次</option></select></label>
         <button class="btn" id="applyQuiz" disabled>应用已保存的题库</button>
+        <button class="btn" id="applyCourse" disabled>引用课程页</button>
+        <button class="btn" id="applyMaterials" disabled>选择素材</button>
         <button class="btn" id="applyHw" disabled>应用已保存的作业</button>
       </div>
       <p class="small" role="status" id="applyMsg"></p>
@@ -54,5 +57,7 @@
 </main>
 <script src="/ui.js"></script>
 <script src="/dialog.js"></script>
+<script src="/assessment-rules.js"></script>
+<script src="/studio.js"></script>
 <script src="/package-edit.js"></script>
 </body></html>

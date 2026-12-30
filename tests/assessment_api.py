@@ -115,7 +115,7 @@ def check(browser):
             suggestion(prompt,502)
             assert sub()['score'] is None
         model.mode='good'
-        call('admin/score',{'key':workkey,'score':{'total':21}},400)
+        call('admin/score',{'key':workkey,'revision':prompt['revision'],'score':{'total':21}},400)
         score={**draft,'assisted':True}
         post(teacher,'score',{'revision':prompt['revision'],'key':workkey,'score':score})
         assert sub()['score']['total']==10 and own()['submissions'][0]['feedback']==score['feedback']
