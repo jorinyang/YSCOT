@@ -195,6 +195,13 @@ window.YSBank=(()=>{
     if(!solution)return false;
     return !!solution.issue||(q.type!=='short'&&(q.type==='blank'?!R.acceptsBlank(q,solution.answer):solution.answer!==q.answer));
   }
+  function reviewGap(draft,rows){
+    if(!draft?.brief)return '';
+    const pending=rows.filter(row=>!row.solution);
+    const compared=rows.filter(row=>row.solution?.basis).length;
+    const progress='独立试做 '+(rows.length-pending.length)+'/'+rows.length+' 道，已对照材料 '+compared+' 道。';
+    return progress+(pending.length?'第 '+pending.map(row=>row.i+1).join('、')+' 题尚未试做。可按页试做或自行核对。':'请另行核实算式、题意和跨题提示。');
+  }
   function blindVerdict(q,solution){
     if(!solution)return '';
     const same=q.type==='blank'?R.acceptsBlank(q,solution.answer):solution.answer===q.answer;
@@ -359,6 +366,7 @@ window.YSBank=(()=>{
       if(!size)warn.push('至少保留一道题。');
       const cues=checked.filter(row=>row.hints.length).map(row=>row.i+1);
       if(cues.length)warn.push('第 '+cues.slice(0,10).join('、')+(cues.length>10?' 等':'')+' 题有命题提示，请在入库前核对。');
+      if(draft.brief)warn.push(reviewGap(draft,checked));
       msg($('examWarning'),warn.join('\n'),'warn');
       $('quizCommit').disabled=closed||!!invalid.length||stale||!!active||size>2000||!checked.length;
       $('quizCommit').textContent=draft.mode==='replace'?'确认替换':'确认追加';
@@ -433,7 +441,12 @@ window.YSBank=(()=>{
       let applied;
       if(!draft || checked.some(x=>x.error))return;
       const concerns=checked.filter(needsCheck);
-      if(concerns.length&&!await confirm('已核对 '+concerns.length+' 道题的提示？','第 '+concerns.slice(0,20).map(r=>r.i+1).join('、')+(concerns.length>20?' 等':'')+' 题有命题或试做提示。请检查题干、考点和答案。继续将按草稿原答案入库。','已核对，沿用原答案'))return;
+      const gap=draft.brief&&checked.some(row=>!row.solution);
+      if(concerns.length||gap){
+        const title=concerns.length?'已核对 '+concerns.length+' 道题的提示？':'已自行核对未试做的题目？';
+        const note=concerns.length?'第 '+concerns.slice(0,20).map(r=>r.i+1).join('、')+(concerns.length>20?' 等':'')+' 题有命题或试做提示。':'';
+        if(!await confirm(title,note+reviewGap(draft,checked)+'请检查题干、考点和答案。继续将按草稿原答案入库。','已核对，沿用原答案'))return;
+      }
       const overwrite=draft.mode==='replace'&&bank.length;
       if(overwrite&&!await confirm('替换当前 '+bank.length+' 道试题？','将保存 '+draft.list.length+' 道题。已经结束的考试仍可查看原卷。可先取消并导出原题库。','确认替换',true))return;
       const payload={bank:group(draft.list),action:draft.mode,revision:draft.revision};

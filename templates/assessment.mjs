@@ -243,24 +243,26 @@ const publicInstructions='学员只能看到 title、goal、scenario、requireme
   +'acceptance 只写核验方法或交付清单，不填验算结果。具体解法和结果仅放 reference，评分细则仅放 desc。'
   +'逐项复算并写出可独立计分的得分点及各点分数，和要求一一对应，禁止增加未要求的考核项。没有数据支撑的事实不得编造。';
 const questionInstructions='根据 source 按 counts 生成独立可答的中文试题，未要求的题型用空数组。遵循 itemPlan 每个位置的任务意图，知识点以 slots 为准。'
-  +'每题只有 given、q 和选项对学员可见。given 只放必要的原始数据、决策目标或限制，建议限100字，解法、要选择的流程、题目的答案只能写进解析或选项。禁止用“上述/本期数据”代替必要输入。'
+  +'每题只有 given、q 和选项对学员可见。given 是精简题设，通常不超过 80 字。只给独立解题所需的事实、数据和边界。禁止整段抄写材料、复述待考的正确流程、提供待求结果、用“上述/本期数据”代替输入。'
   +'只有第1道选择题可复用原始案例。其他题在遵守原规则的前提下，用独立、明确以“假设”开头的新情境。涉及数字时每题更换原始数值、日期或时刻，严禁更改政策阈值、适用对象等原规则。纯概念课可用新的正反例。'
-  +'同批各题不得重复考查同一结果，不得在其他题透露答案。先复算比较关系、依原文核准前提。核验是否按时须给实际完成时间和观察时点，尚未完成或未知时只能问截止时间。已知数量不能移用为下一期计划量。差距的方向须与计算相符。单次观察不能排除偶然波动，不得据此直接断定因果。'
+  +'各题只考对应知识点。题干涉及已算出的结果时逐式验算，不能按错数编出正确选项。求最小值时列清允许改变和保持不变的条件，考虑所有可行路径。简答题单独保留一项迁移任务，禁止其他题干或选项列出该任务的做法。每题用不同的假设输入，不要借用本套其他题的数据或结论。先复算比较关系、依原文核准前提。核验是否按时须给实际完成时间和观察时点，尚未完成或未知时只能问截止时间。已知数量不能移用为下一期计划量。差距的方向须与计算相符。单次观察不能排除偶然波动，不得据此直接断定因果。'
   +'choice 是单选题。先独立解题给出简短 explanation 和唯一正解 correct，再写三个必错但合理的 distractors，每项 reason 具体说明违反哪个条件。错项不能只是正确答案的换算、换个说法或另一种可行解。问能否达标时先实际验算所有方案。所有文字都不写选项序号，系统安排选项顺序。'
   +'judge 为单个明确陈述，解析最后写“结论为对”或“结论为错”，answer 与之相同。只给检查后的最终题目，禁止在解释中附改题过程。'
-  +'blank 恰有一处 ____，优先让学员计算新数值，注明单位或精确格式、字数，answer 只填空内值，不用二选一或可照抄的原文。short 必须给出条件完整、明确独立的新案例，ref 写完整解答，explanation 列出所有独立得分点和分值。';
+  +'blank 恰有一处 ____，先检查给定数据中未出现待填数字或答案。优先让学员计算新数值，注明单位或精确格式、字数，answer 只填空内值，不用二选一或可照抄的原文。short 必须给出条件完整、明确独立的新案例，ref 写完整解答，explanation 列出所有独立得分点和分值。';
 // Give each item a distinct task within its existing topic allocation. Reusing
 // the original example in every format makes the answer to one a cue for another.
 function itemPlan(counts){
   const approaches={
-    choice:['读原始案例，判断一项关键结论','给出实际目标和限制，让学员选择可行方案，题面不写做法','改变一个关键条件，只问可得出的唯一结论','问下一步该收集的证据'],
-    judge:['辨别一条推论是否超出了证据','核查边界条件或例外','判断替代流程是否合规','辨别适用范围'],
-    blank:['由新输入推出唯一结果或精确条件','换一组输入，反推达标所需的量或关键限制','推导不同的截止值或术语'],
-    short:['给足所有事实和观察时点，明确要求哪些计算、决策及依据，不把解法写进题面','处理实际变化，要求给出方案和可核验的理由']
+    choice:['读原始案例，判断一项关键结论','给出一个局部失误，选出其直接影响或缺失证据。只描述错误的操作，不附正确流程，不复用其他题的数据','改变一个关键条件，只问可得出的唯一结论','问下一步该收集的证据'],
+    judge:['根据一项新观察判断一个有限推断，不复述操作流程','核查边界条件或例外','判断替代流程是否合规','辨别适用范围'],
+    blank:['仅给推导所需的原始输入，待求结果绝不能出现在 given。优先求一个数量或时刻','换一组输入，反推达标所需的量或关键限制','推导不同的截止值或术语'],
+    short:['只考分配的知识点。与选择题完全不同的规模和条件，以新的约束改变决策，要求推导和解释，不照搬其他题的操作方案。涉及状态判断须给足时间和完成事实','处理实际变化，要求给出方案和可核验的理由']
   };
+  let slot=0;
   return Rules.byType(t=>Array.from({length:counts[t]},(_,i)=>{
     const approach=approaches[t][i%approaches[t].length];
-    return (t==='choice'&&!i?'':'独立假设情境 '+(i+1)+'，')+approach;
+    slot++;
+    return (t==='choice'&&!i?'':'独立假设情境 '+slot+'，')+approach;
   }));
 }
 // Supply an explicit sequence, avoiding a second weighted allocation by the model.
@@ -270,8 +272,39 @@ function topicSlots(targets,counts) {
     for(const target of targets)if(i<target.count)labels.push(target.label);
   return Rules.byType(t=>labels.splice(0,counts[t]));
 }
+// Select a passage by number. The model sees only the instructor's submitted
+// source and a short index. Only the server can supply the exact quoted text.
+function sourcePassages(source){
+  const out=[], min=Math.max(12,Math.ceil(source.length/120));
+  let start=0;
+  for(let i=0;i<source.length;i++){
+    const end=i+1;
+    const width=end-start;
+    if(end<source.length && width<166 &&
+      (width<min||!/[。！？；\n]/.test(source[i])&&!(/\s/.test(source[end])&&/[.!?;]/.test(source[i]))))continue;
+    // Avoid splitting a surrogate pair at the length limit.
+    if(/[\uD800-\uDBFF]/.test(source[i])&&/[\uDC00-\uDFFF]/.test(source[end]))continue;
+    const part=source.slice(start,end).trim();
+    if(part)out.push(part);
+    start=end;
+  }
+  return out;
+}
+function passageIndex(parts){
+  return parts.map((s,i)=>{
+    const chars=Array.from(s);
+    return {id:i+1,hint:chars.length<=36?s:chars.slice(0,21).join('')+'…'+chars.slice(-12).join('')};
+  });
+}
+function selectPassage(row,parts){
+  if(!parts)return row;
+  if(!Object.hasOwn(row,'basisId'))return row; // Existing direct quote format.
+  const id=typeof row.basisId==='string'&&/^[1-9]\d{0,3}$/.test(row.basisId)?Number(row.basisId):row.basisId;
+  const found=Number.isSafeInteger(id)&&id>0&&id<=parts.length;
+  return {...row,quote:found?parts[id-1]:''};
+}
 function questionSchema(bp){
-  const fields=bp?{...(bp.targets.length?{topic:'指定知识点'}:{}),quote:'素材中一段连续原文'}:{};
+  const fields=bp?{...(bp.targets.length?{topic:'指定知识点'}:{}),basisId:'最相关规则所在段的编号（整数）'}:{};
   const common={given:'学员可见的原始条件，概念题可空',q:'问题'};
   return {choice:[{...common,explanation:'解题依据',correct:'唯一正确的选项文本',
       distractors:Array.from({length:3},()=>({option:'错误选项文本',reason:'违反的条件'})),...fields}],
@@ -494,15 +527,16 @@ export async function assist(st,b,chat,limit=12000) {
     const source=sourceData(bp?{...bp.config,source:b.source}:b,limit);
     const plan=Rules.paperPlan(bp?.config||{counts:b.counts,scores:Rules.byType(()=>1)});
     requireValid(!plan.errors.length && plan.count<=20,'单次生成 1 至 20 道题，每种题型数量应为非负整数');
+    const parts=bp?sourcePassages(source.source):null;
     const {parsed,model,ms}=await ask(chat,kind,
       questionInstructions+
-      (bp?'根据 scores 设置各题分值，简答题各点必须合计为该题满分。每题额外返回 quote，逐字复制素材原文中一处连续依据（保留原有空格标点，不超过 180 字），缺乏依据时留空。':'')+
+      (bp?'根据 scores 设置各题分值，简答题各点必须合计为该题满分。材料规定的目标、时限、判断标准对所有假设题仍然生效，原样保留这些数值。passages 是同一原文的定位提示。basisId 填支撑该题核心规则的原文段 id，整数。假设题选规则出处，不给假设数据冒充原文。没有依据时填 0。':'')+
       (bp?.targets.length?'按 slots 的标签顺序安排各题的考点，topic 原样填写该标签。':''),
-      {...source,counts:plan.config.counts,itemPlan:itemPlan(plan.config.counts),...(bp?{scores:bp.config.scores,targets:bp.targets,...(bp.targets.length?{slots:topicSlots(bp.targets,plan.config.counts)}:{})}:{})},
+      {...source,counts:plan.config.counts,itemPlan:itemPlan(plan.config.counts),...(bp?{passages:passageIndex(parts),scores:bp.config.scores,targets:bp.targets,...(bp.targets.length?{slots:topicSlots(bp.targets,plan.config.counts)}:{})}:{})},
       questionSchema(bp),Math.min(16384,3200+plan.count*630));
     requireValid(types.every(t=>Array.isArray(parsed[t]??[]) && (parsed[t]?.length||0)===plan.config.counts[t]),
       '返回的题型或数量不符合要求，请重试或减少题数',502);
-    const draft=inspect(rows(parsed).map(generatedQuestion)).map(({q,error,duplicate,variant},i)=>{
+    const draft=inspect(rows(parsed).map(row=>generatedQuestion(selectPassage(row,parts)))).map(({q,error,duplicate,variant},i)=>{
       requireValid((!error||duplicate||variant||error===Rules.judgeConflict(q)||error===Rules.choiceConflict(q)) && q.explanation && (q.type!=='choice'||q.options.length===4),
         '模型第 '+(i+1)+' 题不完整。'+(error||'缺少选项、解析或评分要点'),502);
       delete q.keepVariant;

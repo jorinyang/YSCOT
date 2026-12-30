@@ -366,6 +366,8 @@ def examination(browser):
         expect(p.locator('#examPreviewTitle')).to_contain_text('5 道')
         expect(p.locator('#savedBankTitle')).to_contain_text('4 道')
         p.click('#quizCommit')
+        expect(p.locator('dialog[open]')).to_contain_text('尚未试做')
+        p.click('[data-proceed]')
         expect(p.locator('#savedBankTitle')).to_contain_text('9 道')
         p.click('[data-proceed]')
         p.click('#quizManual')
