@@ -190,6 +190,11 @@ window.YSBank=(()=>{
     for(const q of list)bank[q.type].push(R.question(q));
     return bank;
   }
+  function needsCheck({q,solution,hints}){
+    if(hints?.length)return true;
+    if(!solution)return false;
+    return !!solution.issue||(q.type!=='short'&&(q.type==='blank'?!R.acceptsBlank(q,solution.answer):solution.answer!==q.answer));
+  }
   function blindVerdict(q,solution){
     if(!solution)return '';
     const same=q.type==='blank'?R.acceptsBlank(q,solution.answer):solution.answer===q.answer;
@@ -323,7 +328,7 @@ window.YSBank=(()=>{
       $('quizGen').disabled=$('pickQuizFile').disabled=closed||!!draft;
       $('quizManual').disabled=closed;
       if(!draft){drawBank();return;}
-      const hints=R.draftHints(draft.list);
+      const hints=R.draftHints(draft.list,draft.mode==='append'?bank:[]);
       checked=R.inspect(draft.list,draft.mode==='append'?bank:[]).map((row,i)=>({...row,i,hints:hints[i],solution:solutions.get(draft.list[i]),source:[draft.list[i].importRow,draft.list[i].source].filter(Boolean).join(' · ')}));
       const invalid=checked.filter(row=>row.error), duplicates=checked.filter(row=>row.duplicate);
       $('briefCoverage').hidden=!draft.brief;
@@ -334,11 +339,12 @@ window.YSBank=(()=>{
         el.setAttribute('aria-pressed',String(el.dataset.mode===draft.mode));
         el.disabled=draft.editing&&el.dataset.mode==='append';
       });
-      $('examIssues').hidden=!invalid.length;
-      if(!invalid.length)onlyIssues=false;
+      const issues=checked.filter(row=>row.error||needsCheck(row));
+      $('examIssues').hidden=!issues.length;
+      if(!issues.length)onlyIssues=false;
       $('examIssues').textContent=onlyIssues?'看全部':'只看问题';
       $('examDedupe').hidden=!duplicates.length;
-      const display=onlyIssues?invalid:checked;
+      const display=onlyIssues?issues:checked;
       previewPage=Math.max(1,Math.min(previewPage,Math.ceil(display.length/8)));
       visible=display.slice((previewPage-1)*8,previewPage*8);
       $('quizBlind').disabled=!visible.length||closed;
@@ -352,7 +358,7 @@ window.YSBank=(()=>{
       if(size>2000)warn.push('题库将超过 2000 道，请减少题数。');
       if(!size)warn.push('至少保留一道题。');
       const cues=checked.filter(row=>row.hints.length).map(row=>row.i+1);
-      if(cues.length)warn.push('第 '+cues.slice(0,10).join('、')+(cues.length>10?' 等':'')+' 题可能直接提示答案，请在入库前核对。');
+      if(cues.length)warn.push('第 '+cues.slice(0,10).join('、')+(cues.length>10?' 等':'')+' 题有命题提示，请在入库前核对。');
       msg($('examWarning'),warn.join('\n'),'warn');
       $('quizCommit').disabled=closed||!!invalid.length||stale||!!active||size>2000||!checked.length;
       $('quizCommit').textContent=draft.mode==='replace'?'确认替换':'确认追加';
@@ -426,8 +432,8 @@ window.YSBank=(()=>{
       const btn=ev.currentTarget;
       let applied;
       if(!draft || checked.some(x=>x.error))return;
-      const concerns=checked.filter(({q,solution:s})=>s&&(s.issue||(q.type!=='short'&&(q.type==='blank'?!R.acceptsBlank(q,s.answer):s.answer!==q.answer))));
-      if(concerns.length&&!await confirm('已核对 '+concerns.length+' 道试做疑点？','第 '+concerns.map(r=>r.i+1).join('、')+' 题需要核对。继续将按草稿原答案入库。','已核对，沿用原答案'))return;
+      const concerns=checked.filter(needsCheck);
+      if(concerns.length&&!await confirm('已核对 '+concerns.length+' 道题的提示？','第 '+concerns.slice(0,20).map(r=>r.i+1).join('、')+(concerns.length>20?' 等':'')+' 题有命题或试做提示。请检查题干、考点和答案。继续将按草稿原答案入库。','已核对，沿用原答案'))return;
       const overwrite=draft.mode==='replace'&&bank.length;
       if(overwrite&&!await confirm('替换当前 '+bank.length+' 道试题？','将保存 '+draft.list.length+' 道题。已经结束的考试仍可查看原卷。可先取消并导出原题库。','确认替换',true))return;
       const payload={bank:group(draft.list),action:draft.mode,revision:draft.revision};

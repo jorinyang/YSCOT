@@ -90,5 +90,32 @@ def mandatory_review(browser, teacher, base):
         p.close()
 
 
+
+def review_cues(browser, teacher, base):
+    r = Room(teacher)
+    page = r.pg('/ops?room={room}#quiz/bank', mobile=True)
+    given = '甲登记80人到场60人，乙登记20人到场10人。按总人数计算。'
+    data = dict(
+        choice=[dict(q=given+'\n总体到场率为多少？', options=['50%','70%','65%','75%'], answer='B')],
+        judge=[dict(q='若两组到场率有差异，即可证明提醒导致提升。', answer='对'),
+               dict(q='到场人数可以大于会场容量吗？', answer='错')],
+        blank=[dict(q=given+'\n总体到场率为____%。', answer='70')],
+    )
+    page.set_input_files('#quizFile',dict(name='自测.json',mimeType='application/json',buffer=json.dumps(data).encode()))
+    expect(page.locator('[data-cue]')).to_have_count(3)
+    page.click('#examIssues')
+    expect(page.locator('#examPreviewList .exam-bank-row')).to_have_count(3)
+    expect(page.locator('#examPreviewList')).to_contain_text('因果推断')
+    page.click('#quizCommit')
+    expect(page.locator('dialog[open]')).to_contain_text('已核对 3 道题')
+    page.keyboard.press('Escape')
+    assert not r.get('admin/quizbank')['bank']['choice']
+    page.click('#examIssues')
+    page.click('[data-draft-remove="3"]')
+    expect(page.locator('[data-cue]')).to_have_count(1)
+    expect(page.locator('#examPreviewList')).not_to_contain_text('材料和答案相同')
+    page.close()
+
+
 if __name__=='__main__':
-    check(blind_attempt, mandatory_review)
+    check(blind_attempt, mandatory_review, review_cues)
