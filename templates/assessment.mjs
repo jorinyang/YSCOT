@@ -440,6 +440,24 @@ export function rubricParts(rule,max) {
   if(result.length>=2&&sum(result.map(p=>p.max))===max)return result;
 }
 
+// Free-form exam criteria can nest independent marks below a named
+// subtotal. Flag a matching row only when its explicit sub-marks add up.
+// This is a review cue, never a reason to invent weights or change a score.
+function groupedMarks(prose,parts){
+  const compact=s=>text(s).normalize('NFKC').replace(/\s/g,'');
+  const rule=compact(prose);
+  for(const p of parts){
+    const name=compact(p.name);
+    const label=name+'('+p.max+'分)';
+    const start=rule.indexOf(label);
+    if(start<0)continue;
+    const detail=rule.slice(start+label.length).split(/[。！？]/,1)[0];
+    if(/(?:任选|或|至多|最多|上限|封顶|酌情|另加|加分|扣分|倒扣|合计|共计)/.test(detail))continue;
+    const weights=Array.from(detail.matchAll(/(?<![\d.:])(\d+(?:\.\d)?)分(?!钟|之|米|贝|秒)/g),m=>Number(m[1]));
+    if(weights.length>=2&&weights.every(n=>n>0)&&sum(weights)===p.max)return text(p.name);
+  }
+}
+
 function matchParts(c,parts,notes){
   const fixed=c.fixedParts;
   if(!parts.length||parts.length>20){
@@ -465,6 +483,8 @@ function matchParts(c,parts,notes){
     const prose=c.criteria||c.description||'';
     if(parts.length===1&&(prose.match(/\d+(?:\.\d)?\s*分(?!钟|之)/g)||[]).length>1)
       notes.push('量表有多处分值，模型只返回一个得分点，请逐项核对');
+    const grouped=parts.length>1&&groupedMarks(prose,parts);
+    if(grouped)notes.push('「'+grouped+'」只列小计，量表还分配了细项分值，请逐点核对');
     if(max===c.max)return parts.map(p=>({name:text(p.name),earned:p.earned,max:p.max}));
     return;
   }

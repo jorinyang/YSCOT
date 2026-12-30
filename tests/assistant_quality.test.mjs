@@ -277,6 +277,33 @@ test('one closing comment must not erase allocated points; cue unsupported combi
   assert.equal((await check('依流程判断','9:55 已上报，顺序正确。可把“传”写成“上传”。')).needsReview,false);
 });
 
+test('ask for point-level review when free-form rubric sections collapse into subtotals',async()=>{
+  const key='模拟||HW1',answer='补齐源文件。';
+  const parts=[{name:'缺口识别',max:6,earned:3},{name:'后续处理',max:4,earned:0}];
+  async function grade(desc,rows=parts){
+    const st={submissions:{[key]:{text:answer,taskSnapshot:{rubric:[{t:'交接',desc,pts:10}]}}}};
+    const spec={kind:'homework-grade',key,revision:submissionVersion(st,key)};
+    const payload={no:1,score:rows.reduce((n,p)=>n+p.earned,0),parts:rows,reason:'已提出补齐材料。',evidence:answer};
+    return (await assist(st,spec,produce(payload))).draft.items[0];
+  }
+  const rule='缺口识别（6 分）指出缺少源文件 3 分，指出未确认 3 分。后续处理（4分）说明补交与验收的先后顺序。';
+  assert.equal(rubricParts(rule,10),undefined);
+  for(const value of [3,0]){
+    const item=await grade(rule,parts.map((p,i)=>({...p,earned:i?0:value})));
+    assert.equal(item.score,value);
+    assert.equal(item.parts.length,2);
+    assert(item.needsReview);
+    assert.match(item.uncertainty,/缺口识别.*小计/);
+  }
+  const exact=await grade(rule,[{name:'缺少源文件',max:3,earned:3},{name:'未确认',max:3,earned:0},parts[1]]);
+  assert.equal(exact.needsReview,false);
+  for(const suffix of ['须在3分钟内完成并给出3分钟的依据。','两项同时满足给6分。','准确3分或基本符合3分，最多按一个档次计分。','核对时间09:03分，手续完整3分。']){
+    assert.equal((await grade('缺口识别(6分)'+suffix+' 后续处理(4分)按顺序交接。')).needsReview,false,suffix);
+  }
+  const decimals=await grade('后续处理（4分）联合判断。缺口识别 ( 6分 ) 检查0.5分；核对文件5.5分。');
+  assert.match(decimals.uncertainty,/缺口识别.*小计/);
+});
+
 test('recognise equal independent weights and flag omitted time credit without changing a score',async()=>{
   const key='演练||HW1',desc='通知班组、最晚通知09:15、切换完成10:20，每点独立2分。';
   const fixed=rubricParts(desc,6);
