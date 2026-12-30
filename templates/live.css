@@ -146,3 +146,8 @@ h1,p{margin:0}
 .live-action p{white-space:pre-wrap;line-height:1.7}
 .live-action a{color:var(--lime);display:block;padding-block:5px}
 #workshopTime:not([hidden]){display:inline-flex;margin-top:10px;font:600 16px var(--mono)}
+
+.work-return{border-left:3px solid #f6be6c;background:#65512229;padding:12px}
+.work-return b{color:#f5c47a}
+.work-receipt .work-summary,.receipt-files{overflow-wrap:anywhere;font-size:14px;line-height:1.65}
+.receipt-files{padding-inline-start:19px;margin:6px 0;color:var(--ink2)}

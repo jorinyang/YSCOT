@@ -174,12 +174,13 @@ function saveNote(id,value){
 function activeWork(){return stateData.tasks?.length?stateData.tasks:stateData.assignmentGuide||[];}
 function workFiles(id){return pending.filter(x=>x.task===id);}
 function hasDraft(id){return !!(noteFor(id).trim()||workFiles(id).length);}
-function pendingWork(){return activeWork().filter(t=>hasDraft(t.id));}
+function maySubmit(t){return !t.retired&&(stateData.hwOpen||!!t.extension);}
+function pendingWork(){return activeWork().filter(t=>maySubmit(t)&&hasDraft(t.id));}
 function renderWorkActions(){
   const n=pendingWork().length;
   $('hwPendingN').textContent=n;
-  $('hwConfirm').disabled=uploading||!n||!stateData.hwOpen;
-  $('hwConfirm').hidden=!stateData.hwOpen;
+  $('hwConfirm').disabled=uploading||!n;
+  $('hwConfirm').hidden=!activeWork().some(maySubmit);
   if(!uploading&&!n)$('hwAction').textContent='确认提交';
 }
 function describeWork(id,sub){
@@ -191,7 +192,10 @@ function describeWork(id,sub){
 }
 function reviewReceipt(sub){
   if(!sub)return '';
-  return `<div class="work-receipt"><div class="small">${escHtml(sub.at)} 已收件${sub.feedback?' · 讲师反馈':''}</div>
+  return `<div class="work-receipt"><div class="small">${escHtml(sub.at)} 已收件${sub.versionNo?' · 第 '+sub.versionNo+' 版':''}${sub.replaced?' · 已替换上一稿':sub.replaced===false?' · 首次提交':''}${sub.feedback?' · 讲师反馈':''}</div>
+    ${sub.receipt?`<div class="small">回执号 ${escHtml(sub.receipt)}</div>`:''}
+    ${sub.summary?`<p class="work-summary"><b>正文摘录　</b>${escHtml(sub.summary)}</p>`:''}
+    ${sub.attachments?.length?`<ul class="receipt-files">${sub.attachments.map(f=>`<li>${escHtml(f.name)} ${f.size!=null?' · '+Math.max(1,Math.ceil(f.size/1024))+' KB':''}</li>`).join('')}</ul>`:''}
     ${sub.feedback?`<p>${escHtml(sub.feedback)}</p>`:''}
     ${sub.items?.length?`<details><summary>查看分项得分</summary>${sub.items.map(x=>`<p><b>${escHtml(x.t)}　${escHtml(x.score)} / ${escHtml(x.pts)}</b> ${escHtml(x.reason||'')}</p>`).join('')}</details>`:''}</div>`;
 }
@@ -200,14 +204,15 @@ function renderHw(){
   const tasks=activeWork(), group=stateData.me?.group;
   const past=stateData.pastTasks||[];
   const recover=[...tasks,...past].filter(t=>hasDraft(t.id));
-  const show=open||stateData.submissions?.length||recover.length||stateData.older;
+  const limited=!open&&tasks.some(maySubmit);
+  const show=open||limited||stateData.submissions?.length||recover.length||stateData.older;
   $('workScope').hidden=!stateData.older&&stateData.scope!=='all';
   $('pastSummary').textContent=stateData.scope==='all'?'同一版只统计最后一次提交':'往期还有 '+stateData.older+' 份作业记录';
   $('hwCard').style.display=show?'':'none';
   if(!show)return;
   $('hwGroup').textContent=(group?group+' 组 · ':'')+tasks.filter(t=>submissions[t.id]).length+' / '+tasks.length+' 本轮已交';
-  $('hwTitle').textContent=open?'提交作业':'作业记录';
-  $('workHint').textContent=open?'可写文字或添加附件，每项最多 12 个，每个不超过 25 MB。重交会替换该项的整份内容。':'提交已关闭，仍可查看已交作业与讲师反馈。';
+  $('hwTitle').textContent=open?'提交作业':limited?'指定补交':'作业记录';
+  $('workHint').textContent=limited?'全班收件已结束。仅标注了补交期限的任务可以再交一次。':open?'可写文字或添加附件，每项最多 12 个，每个不超过 25 MB。重交会替换该项的整份内容。':'提交已关闭，仍可查看已交作业与讲师反馈。';
   renderWorkActions();
   const list=$('hwList');
   if(!updated(list,[tasks,past,submissions,open,pending.map(x=>[x.task,x.file.name,x.file.size,x.file.lastModified]),uploading]))return;
@@ -223,14 +228,14 @@ function renderHw(){
   list.innerHTML=tasks.concat(retired).map((task,i)=>{
     const {id}=task, h=escHtml(id), files=workFiles(id);
     const sub=submissions[id],note=noteFor(id);
-    if(!open&&!sub&&!hasDraft(id))return '';
-    const readOnly=task.retired||!open;
+    if(!maySubmit(task)&&!sub&&!hasDraft(id))return '';
+    const readOnly=!maySubmit(task);
     const newer=task.rootId&&tasks.find(t=>t.rootId===task.rootId&&t.id!==id);
     const draft=readOnly&&hasDraft(id)?`<div class="work-receipt" data-old-draft="${h}">
       <b>${task.retired?'旧版草稿':'未交草稿'} · 仅本标签页可见</b>
       ${note?`<textarea aria-label="未交正文" rows="3" readonly>${escHtml(note)}</textarea>`:''}
       ${files.length?`<p>${escHtml(files.map(x=>x.file.name).join('、'))} · 新版请重新选择附件</p>`:''}
-      ${newer&&open&&note?`<button class="btn ghost sm" data-copy-note="${h}" data-to="${escHtml(newer.id)}">核对后复制到第 ${newer.versionNo} 版</button>`:''}
+      ${newer&&maySubmit(newer)&&note?`<button class="btn ghost sm" data-copy-note="${h}" data-to="${escHtml(newer.id)}">核对后复制到第 ${newer.versionNo} 版</button>`:''}
     </div>`:'';
     const pendingHere=hasDraft(id)&&!readOnly;
     const rubric=task.rubric||[],req=task.requirements||[];
@@ -247,6 +252,8 @@ function renderHw(){
         </details>`}</div>
       <span class="stat ${pendingHere?'pending':sub?'ok':''}">${escHtml(describeWork(id,sub))}</span>
       ${readOnly?'':`<label class="pick btn sm">${YS.icon('plus')}${files.length?'再加附件':sub?'重新提交':'添加附件'}<input aria-label="${escHtml(task.title)} 添加附件" type="file" multiple data-hw="${h}" ${uploading?'disabled':''}></label>`}
+      ${task.extension?`<div class="work-receipt work-return"><b>${task.extension.replace?'退回修改':'补交机会'} · ${escHtml(new Date(task.extension.until).toLocaleString('zh-CN',{hour12:false}))} 前</b><p>${escHtml(task.extension.reason)}</p>
+      <p>${open?'全班仍可提交，期限仅用于额外补交。':'本次可补交一次。'}${task.extension.replace?'重交前原稿和已评分数保留。':''}</p></div>`:''}
       ${reviewReceipt(sub)}${draft}
       ${readOnly?'':`${files.map((x,j)=>`<div class="work-file"><span>${escHtml(x.file.name)} · ${Math.max(1,Math.ceil(x.file.size/1024))} KB</span><button data-unstage="${h}" data-index="${j}" class="undo" ${uploading?'disabled':''}>移除</button></div>`).join('')}
       <details class="work-writing" data-keep="text-${h}" ${note||keep('text-'+id)?'open':''}>
@@ -296,7 +303,7 @@ $('hwList').addEventListener('click',ev=>{
   const {unstage,index,outline,copyNote,to}=el.dataset;
   if(copyNote){
     const dest=activeWork().find(t=>t.id===to);
-    if(!dest||!stateData.hwOpen)return;
+    if(!dest||!maySubmit(dest))return;
     if(noteFor(to).trim())return showHwToast('新版已有正文，已保留。请手动复制需要的部分。',true);
     GTSC.confirm({title:'核对新版要求',message:[dest.title+' · '+dest.pts+' 分',...(dest.requirements||[]),dest.deliverable,
       '只复制文字，不会自动提交。请核对评分标准并重新选择附件。'].filter(Boolean).join('\n'),
@@ -354,8 +361,8 @@ $('hwConfirm').addEventListener('click',function(){
   if(!tasks.length||uploading)return;
   const before=submittedTasks();
   const revision=stateData.tasksVersion;
-  const queue=tasks.map(t=>({id:t.id,title:t.title,prior:before[t.id]?.revision||'',files:workFiles(t.id),text:noteFor(t.id).trim()}));
-  const summary=queue.map(x=>x.title+' · '+[x.text?'文字':'',x.files.length?x.files.length+' 个附件':''].filter(Boolean).join('和')).join('\n');
+  const queue=tasks.map(t=>({id:t.id,title:t.title+' · 第 '+(t.versionNo||1)+' 版',prior:before[t.id]?.revision||'',files:workFiles(t.id),text:noteFor(t.id).trim()}));
+  const summary=queue.map(x=>x.title+' · '+[x.text?'文字':'',x.files.length?x.files.map(f=>f.file.name).join('、'):''].filter(Boolean).join('和')).join('\n');
   const replaces=queue.some(x=>x.prior);
   GTSC.confirm({title:'提交 '+tasks.length+' 份作业',message:summary+(replaces?'\n\n重交会替换该项原有正文和全部附件，原评分将归档，新作业需重新评审。':''),submitText:'确认提交',
     onConfirm:()=>{uploadFiles(queue,revision);}});
