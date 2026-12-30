@@ -1,4 +1,8 @@
 /* Assessment workspace */
+.question-contrast{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));gap:12px;min-width:0}
+.question-contrast section{min-width:0;padding:14px;background:var(--bg2);border:1px solid var(--line);border-radius:var(--r-in);overflow-wrap:anywhere}
+.question-contrast section>b{display:block;color:var(--blue);font-size:13px;margin-bottom:10px}
+.question-contrast section+section>b{color:var(--lime)}
 .exam-saved{gap:8px;padding:14px 0;border-block:var(--st-border)}
 .exam-saved [role=status]{white-space:pre-line;overflow-wrap:anywhere}
 .exam-saved [data-tone=good]{color:var(--lime)}

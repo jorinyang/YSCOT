@@ -491,6 +491,7 @@ function render(){
           qh+='<label class="q-opt"><input type="radio" name="r-'+escH(q.id)+'" value="对" '+(pk==='对'?'checked ':'')+(qz.submitted?'disabled':'')+' /><span>对</span></label>'
             +'<label class="q-opt"><input type="radio" name="r-'+escH(q.id)+'" value="错" '+(pk==='错'?'checked ':'')+(qz.submitted?'disabled':'')+' /><span>错</span></label>';
         }else if(q.type==='blank'){
+          qh+='<p class="small">'+(q.numeric?'数字作答 · 容差 ±'+escH(q.numeric.tolerance)+(q.numeric.unit?' · 单位 '+escH(q.numeric.unit)+'（可省略）':''):'文字作答 · 请注意大小写和前导零')+'</p>';
           qh+='<input type="text" data-blank="'+escH(q.id)+'" value="'+escH(pk)+'" '+(qz.submitted?'disabled':'')+' maxlength="5000" aria-label="第 '+(i+1)+' 题答案" placeholder="填写答案" />';
         }else{
           qh+='<textarea data-short="'+escH(q.id)+'" '+(qz.submitted?'disabled':'')+' maxlength="5000" aria-label="第 '+(i+1)+' 题答案" placeholder="写出结论、依据和过程">'+escH(pk)+'</textarea>';

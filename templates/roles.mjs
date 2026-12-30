@@ -30,7 +30,7 @@ export function routeAction(p,view) {
   if(p==='/api/teachers'||p.startsWith('/api/teachers/'))return 'admin';
   if(p.startsWith('/api/dingtalk/'))return 'account';
   if(p==='/api/report')return 'read';
-  if(['/api/report.csv','/api/quiz-export.csv','/api/admin/homework/zip'].includes(p))return 'export';
+  if(['/api/report.csv','/api/quiz-export.csv','/api/admin/homework/zip','/api/admin/reviews.json'].includes(p))return 'export';
   if(p.startsWith('/api/room/')&&!['/api/room/file','/api/room/asset'].includes(p))return 'manage';
   if(['/api/admin/model','/api/admin/reset','/api/admin/team','/api/admin/package-impact'].includes(p))return 'manage';
   if(p==='/api/admin/state'&&view==='settings')return 'manage';

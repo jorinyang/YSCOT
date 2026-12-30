@@ -128,7 +128,7 @@ export function submittedAnswer(paper,questions,submitted={}) {
     answers[q.id]=a;
     // Blank short answers can be scored with certainty. Everything else needs a teacher.
     const pending=q.type==='short' && !!a;
-    const correct=!!a && q.type!=='short' && a===(q.type==='choice'?text(q.answer).toUpperCase():text(q.answer));
+    const correct=q.type==='blank'?Rules.acceptsBlank(q,a):!!a && q.type!=='short' && a===(q.type==='choice'?text(q.answer).toUpperCase():text(q.answer));
     detail.push({id:q.id,type:q.type,score:pending?null:correct?Number(q.score):0,ratio:correct?1:0,via:pending?'pending':'rule'});
   }
   const pending=detail.some(d=>d.via==='pending');
@@ -143,7 +143,7 @@ export function quizDetail(quiz,key) {
   const items=questions.map((q,i)=>{
     const d=details.get(q.id)||{};
     return {no:i+1,id:q.id,type:q.type,question:q.q,options:q.options||[],reference:q.type==='short'?q.ref:q.answer,
-      explanation:q.explanation||'',userAnswer:a.answers?.[q.id]??'',score:d.via==='pending'?null:(d.score??(questions.length===1?a.score:null)),
+      rule:q.rule,explanation:q.explanation||'',userAnswer:a.answers?.[q.id]??'',score:d.via==='pending'?null:(d.score??(questions.length===1?a.score:null)),
       max:Number(q.score)||0,ratio:d.ratio||0,via:d.via||'rule',feedback:d.feedback||''};
   });
   return {score:a.pending?null:a.score??0,total:a.total||0,pending:!!a.pending,at:a.at||'',mode:quiz.paper?.mode||'',
@@ -253,10 +253,11 @@ export async function assist(st,b,chat,limit=12000) {
         blank:[{q:'题干',answer:'正确答案',explanation:'解析'}],short:[{q:'题干',ref:'参考答案',explanation:'评分要点'}]},Math.min(8200,1500+plan.count*355));
     requireValid(types.every(t=>Array.isArray(parsed[t]??[]) && (parsed[t]?.length||0)===plan.config.counts[t]),
       '返回的题型或数量不符合要求，请重试或减少题数',502);
-    const draft=inspect(rows(parsed)).map(({q,error},i)=>{
-      requireValid(!error && q.explanation && (q.type!=='choice'||q.options.length===4),
+    const draft=inspect(rows(parsed)).map(({q,error,duplicate,variant},i)=>{
+      requireValid((!error||duplicate||variant) && q.explanation && (q.type!=='choice'||q.options.length===4),
         '模型第 '+(i+1)+' 题不完整。'+(error||'缺少选项、解析或评分要点'),502);
-      return q;
+      delete q.keepVariant;
+      return {...q,source:'模型草稿 · 第 '+(i+1)+' 题'};
     });
     return {draft,model,ms};
   }

@@ -4,8 +4,8 @@ window.YSExamReview=(()=>{
   const date=s=>s&&/^\d{4}-\d{2}-\d{2}T/.test(s)?new Date(s).toLocaleString('zh-CN'):s||'—';
   const modeName=m=>m==='random'?'随机组卷':'统一试卷';
   const method={rule:'客观判分',model:'历史模型分',pending:'待讲师复核',teacher:'讲师核定',assisted:'模型建议经讲师确认'};
-  function renderItem(q,readOnly){
-    const description=YSBank.describe({type:q.type,q:q.question,options:q.options,answer:q.reference,ref:q.reference,explanation:q.explanation});
+  function renderItem(q,readOnly,closed){
+    const description=YSBank.describe({type:q.type,q:q.question,options:q.options,answer:q.reference,ref:q.reference,rule:q.rule,explanation:q.explanation});
     const via=q.via==='rule'&&q.type==='short'?'空答或历史判分':method[q.via]||'历史记录';
     return `<article class="exam-item" data-exam-index="${q.no-1}" data-open="${q.score==null}">
       <div class="st-row"><b>${q.no} · ${R.names[q.type]||'试题'}</b><span class="st-chip ${q.score==null?'warn':''}">${e(via)}</span></div>
@@ -14,7 +14,35 @@ window.YSExamReview=(()=>{
       ${readOnly?`<p>得分　<b>${q.score??'—'} / ${q.max}</b>　${e(q.feedback)}</p>`:`<div class="exam-score-fields">
         <label>得分 / ${q.max}<input data-quiz-score type="number" step=".1" min="0" max="${q.max}" aria-label="第 ${q.no} 题得分" inputmode="decimal" placeholder="待评" value="${q.score??''}"></label>
         <label>给学员的反馈<textarea data-quiz-feedback rows="1" placeholder="评分依据或改进建议（可选）" maxlength="1000">${e(q.feedback)}</textarea></label></div>`}
+      ${q.type==='blank'&&q.userAnswer&&!readOnly&&closed?'<button type="button" class="btn sm ghost" data-compare-blank>核对同题同答案</button>':''}
     </article>`;
+  }
+  async function compareBlank(q,paperId,finish){
+    const dlg=dialog({title:'同题同答案复核',kicker:'仅调整本轮自动判分，保留人工复核结果',
+      html:`<p>${e(q.question)}</p><p class="st-hint">原作答　<strong>${e(q.userAnswer)}</strong>　·　标准答案　${e(q.reference)}</p>
+        <label>统一得分（满分 ${q.max}）<input data-target type="number" value="${q.score===q.max?0:q.max}" step=".1" min="0" max="${q.max}"></label>
+        <label>调整理由<textarea data-batch-note rows="2" maxlength="500" placeholder="例如，原题没有限定必须使用半角数字"></textarea></label>
+        <div class="st-stack" data-effects></div>`,
+      foot:`<button class="btn ghost" data-dismiss>取消</button><button class="btn" data-check>预览影响</button><button class="btn primary" data-batch disabled>确认调整</button>`});
+    const apply=dlg.q('[data-batch]'),preview=dlg.q('[data-check]'),target=dlg.q('[data-target]');
+    let impact;
+    const params=()=>({itemId:q.id,paperId,answer:q.userAnswer,score:target.value});
+    target.oninput=()=>{impact=null;apply.disabled=true;dlg.q('[data-effects]').textContent='分值已变动，请重新预览';};
+    preview.onclick=()=>dlg.act(preview,async()=>{
+      const request=params();
+      const result=await api('quiz/adjust',{...request,preview:true});
+      if(request.score!==target.value)return;
+      impact=result;
+      dlg.q('[data-effects]').innerHTML=`<b>将调整 ${impact.affected} 人 · 保留人工评分 ${impact.protectedCount} 人</b>`+
+        impact.rows.map(x=>`<div class="st-row"><span>${e(x.name)} · ${e(x.tail)}</span><b>${x.old} → ${x.score} 分</b></div>`).join('');
+      apply.disabled=!impact.affected;
+    });
+    apply.onclick=()=>dlg.act(apply,async()=>{
+      const reason=dlg.q('[data-batch-note]').value.trim();
+      if(!reason||!impact?.affected)throw Error('请填写理由并预览调整名单');
+      const result=await api('quiz/adjust',{...params(),reason,revision:impact.revision});
+      dlg.close();YS.notice('已更新 '+result.affected+' 人的得分，原始作答保留');await finish();
+    });
   }
   async function open(key,archive,model,after,owner){
     const data=await api('quiz/student',{key,archive});
@@ -33,7 +61,7 @@ window.YSExamReview=(()=>{
         ${canAssist?reviewTools(model,'已作答的简答题题干、参考答案、评分要点及相应作答','建议简答题得分'):''}
         ${items.length?`<div class="st-row"><div class="st-button-row" data-scope><button data-part="all" aria-pressed="true">全部试题</button>${items.some(q=>q.type==='short')?'<button data-part="short" aria-pressed="false">只看简答</button>':''}</div>
         <span class="st-hint">${readOnly?'已归档，不修改原成绩':'可逐题调整，收卷后学员可查看反馈。'}</span></div>`:''}
-        ${items.length?items.map(q=>renderItem(q,readOnly)).join(''):'<div class="st-empty">这份历史记录只有成绩汇总，未保留对应试卷。</div>'}`,
+        ${items.length?items.map(q=>renderItem(q,readOnly,!data.active)).join(''):'<div class="st-empty">这份历史记录只有成绩汇总，未保留对应试卷。</div>'}`,
       foot:`<b id="reviewSum" class="st-hint" role="status"></b><button class="btn ghost" data-dismiss>${readOnly?'关闭':'取消'}</button>
         ${readOnly?'':'<button class="btn primary" id="reviewSave">确认成绩</button>'}`});
     const cards=Array.from(dlg.node.querySelectorAll('[data-exam-index]'));
@@ -44,6 +72,14 @@ window.YSExamReview=(()=>{
       YS.cascade(cards.filter(x=>!x.hidden));
     });
     if(readOnly)return;
+    cards.forEach((el,i)=>{
+      const button=el.querySelector('[data-compare-blank]');
+      if(!button)return;
+      button.onclick=()=>{
+        if(dirty){msg(dlg.status,'请先保存本份评分，再统一核对同答案。','warn');return;}
+        compareBlank(items[i],data.paperId,async()=>{dlg.close();if(after)await after();});
+      };
+    });
     const read=()=>cards.map((el,i)=>({id:items[i].id,score:el.querySelector('[data-quiz-score]').value,
       feedback:el.querySelector('[data-quiz-feedback]').value.trim(),assisted:el.dataset.assisted==='true'}));
     function totals(){

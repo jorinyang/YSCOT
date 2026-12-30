@@ -14,7 +14,9 @@
   const mean = (total,count) => count?Math.round(10*sum([total])/count)/10:null;
   const percent = (value,max) => max>0&&value!=null?Math.round(1000*value/max)/10:null;
   const text = s => ['string','number'].includes(typeof s) ? String(s).trim() : '';
-  const norm = s => text(s).normalize('NFKC').toLowerCase().replace(/[\s.。?？!！]+/g,'');
+  // Decimal points, unit symbols, signs, identifiers and internal punctuation
+  // carry meaning. Only fold whitespace and sentence-ending punctuation.
+  const norm = s => text(s).replace(/\s+/g,' ').replace(/[。?？!！]+$/u,'').replace(/(?<!\d)\.$/u,'').trim();
   const points = (v,max,zero=false) => text(v) !== '' && Number.isFinite(+v) && v <= max && (zero?v>=0:v>0) && Math.abs(v*10-Math.round(v*10)) < 1e-8;
   const rows = bank => types.flatMap(t => (bank?.[t] || []).map(q => ({...q,type:t})));
   const rubric = list => list.map(([t,pts,desc]) => ({t,pts,desc:desc||''}));
@@ -85,9 +87,35 @@
     if(sum(r.map(c=>c.pts))>1000)return '总分不能超过 1000 分';
     return '';
   }
+  // Compare bounded decimal strings as integers at the same scale. A numeric
+  // policy is always explicit. Strict text never folds case or leading zeros.
+  function fixedDecimal(value,unit=''){
+    let v=text(value).normalize('NFKC').replace(/^−/,'-');
+    const suffix=text(unit).normalize('NFKC');
+    if(suffix&&v.endsWith(suffix))v=v.slice(0,-suffix.length).trim();
+    if(!/^[+-]?(?:\d{1,24}(?:\.\d{1,12})?|\.\d{1,12})$/.test(v))return null;
+    const [whole,fraction='']=v.replace(/^[+-]/,'').split('.');
+    return BigInt((whole||'0')+fraction.padEnd(12,'0'))*(v.startsWith('-')?-1n:1n);
+  }
+  function acceptsBlank(q,value){
+    const raw=text(value);
+    if(!raw)return false;
+    const rule=q.rule||{},answers=[q.answer,...(rule.accepted||[])];
+    if(rule.mode!=='number')return answers.some(a=>text(a)===raw);
+    const v=fixedDecimal(raw,rule.unit),delta=fixedDecimal(rule.tolerance||'0');
+    if(v==null||delta==null||delta<0n)return false;
+    return answers.some(a=>{
+      const target=fixedDecimal(a,rule.unit);
+      return target!=null&&v>=target-delta&&v<=target+delta;
+    });
+  }
   function question(input={}) {
     const type=input.type;
     const q={type,q:text(input.q),explanation:text(input.explanation)};
+    const source=text(input.source),sourceId=text(input.sourceId||input.id);
+    if(source)q.source=source.slice(0,220);
+    if(sourceId)q.sourceId=sourceId.slice(0,120);
+    if(input.keepVariant===true)q.keepVariant=true;
     if(type==='choice') {
       q.options=Array.isArray(input.options)?input.options.map(text):[];
       while(q.options.length && !q.options.at(-1))q.options.pop();
@@ -96,7 +124,14 @@
     else if(type==='judge'){
       const a=text(input.answer);
       q.answer=/^(true|正确|对|是|√|✓)$/i.test(a)?'对':/^(false|错误|错|否|×|✗)$/i.test(a)?'错':a;
-    }else q.answer=text(input.answer);
+    }else{
+      q.answer=text(input.answer);
+      if(type==='blank'&&input.rule!=null){
+        const rule=input.rule;
+        q.rule={mode:text(rule.mode)||'strict',unit:text(rule.unit),tolerance:text(rule.tolerance)||'0',
+          accepted:Array.isArray(rule.accepted)?rule.accepted.map(text):rule.accepted==null?[]:null};
+      }
+    }
     return q;
   }
   function questionIssue(q) {
@@ -109,17 +144,44 @@
       if(!/^[A-D]$/.test(q.answer) || !q.options[q.answer.charCodeAt(0)-65])return '正确答案必须对应已填写的选项';
     }else if(q.type==='judge'&&!['对','错'].includes(q.answer))return '判断题答案请填对或错';
     else if(q.type==='short'&&(!q.ref||q.ref.length>3000))return '参考答案应为 1 至 3000 字';
-    else if(q.type==='blank'&&(!q.answer||q.answer.length>500))return '请填写唯一标准答案，限 500 字';
+    else if(q.type==='blank'){
+      if(!q.answer||q.answer.length>500)return '请填写标准答案，限 500 字';
+      if(q.rule){
+        const {mode,unit,tolerance,accepted}=q.rule;
+        if(!['strict','number'].includes(mode))return '匹配方式请选择严格或数字';
+        if(!Array.isArray(accepted)||accepted.length>20||accepted.some(x=>!x||x.length>500))return '其他可接受答案最多 20 个，每个限 500 字';
+        if(new Set([q.answer,...accepted]).size!==1+accepted.length)return '备选答案与标准答案或其他备选项重复';
+        if(mode==='strict'&&(unit||tolerance!=='0'))return '仅数字模式可指定单位和容差';
+        if(mode==='number'){
+          if(unit.length>24||/^[0-9.,+\-\s]/.test(unit.normalize('NFKC')))return '请填写合法单位，如 分钟 或 %';
+          const delta=fixedDecimal(tolerance);
+          if(delta==null||delta<0n)return '绝对容差应为非负数字，最多 12 位小数';
+          if([q.answer,...accepted].some(a=>fixedDecimal(a,unit)==null))return '请核对数字答案与单位，整数最多 24 位，小数最多 12 位';
+        }
+      }
+    }
     return '';
   }
+  function questionKey(item){
+    const q=question(item),r=q.rule;
+    return JSON.stringify([norm(q.q),q.type,q.options||[],q.answer||q.ref,q.explanation,
+      r?.mode||'strict',r?.unit||'',r?.tolerance||'0',[...(r?.accepted||[])].sort()]);
+  }
   function inspect(list,existing=[]) {
-    const seen=new Set(existing.map(q=>norm(q.q)));
-    return list.map(x=>{
-      const q=question(x||{});
-      const duplicate=seen.has(norm(q.q));
-      const error=questionIssue(q)||(duplicate?'与已有题目重复':'');
-      if(!error)seen.add(norm(q.q));
-      return {q,error,duplicate};
+    const exact=new Map(),similar=new Map();
+    function register(q,i,inBank){
+      const link={q,i,inBank};
+      exact.set(questionKey(q),link);
+      if(!similar.has(norm(q.q)))similar.set(norm(q.q),link);
+    }
+    existing.forEach((x,i)=>register(question(x),i,true));
+    return list.map((x,i)=>{
+      const q=question(x||{}),invalid=questionIssue(q);
+      const match=exact.get(questionKey(q)),peer=match||similar.get(norm(q.q));
+      const duplicate=!invalid&&!!match,variant=!invalid&&!match&&!!peer;
+      const error=invalid||(duplicate?'完全重复，请核对来源':variant&&!q.keepVariant?'同题干，内容不同，请比较后决定':'');
+      if(!invalid&&!duplicate)register(q,i,false);
+      return {q,error,duplicate,variant,peer:invalid?null:peer};
     });
   }
   function paperPlan(config={},available) {
@@ -140,5 +202,5 @@
     if(count>200)errors.push('每卷最多 200 道题');
     return {errors,count,points:sum(parts),config:{mode:config.mode==='seq'?'seq':'random',counts,scores}};
   }
-  return {names,types,byType,counts,empty,sum,mean,percent,text,points,rows,templates,examPresets,reviewStyles,styleNames,defaults,criteria,taskList,taskIssue,question,questionIssue,inspect,paperPlan};
+  return {names,types,byType,counts,empty,sum,mean,percent,text,points,rows,templates,examPresets,reviewStyles,styleNames,defaults,criteria,taskList,taskIssue,question,questionKey,questionIssue,inspect,acceptsBlank,paperPlan};
 });

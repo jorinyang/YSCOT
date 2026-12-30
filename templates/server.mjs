@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import Rules from './assessment-rules.js';
 import {classroomMetrics, quizGroupStats, reportSummary, scopeOf} from './metrics.mjs';
 import * as Assessment from './assessment.mjs';
+import {operator,auditEvent,blankAdjustment} from './reviews.mjs';
 import {planState, newPlan, confirmedPlan} from './exam-plan.mjs';
 import { requireValid, checkVersion } from './assessment.mjs';
 import { homeworkPack, classCSV, csvCell } from './homework-export.mjs';
@@ -281,6 +282,7 @@ function cleanupRoom(b,reset=false){
     const next=reset?blank():work;
     if(reset){
       next.history=work.history;
+      next.reviewEvents=work.reviewEvents||[];
       next.config.hwCount=0;
       if(work.config?.model)next.config.model=work.config.model;
       next.retiredTasks={...work.retiredTasks,...Object.fromEntries(Rules.taskList(work).map(t=>[t.id,t]))};
@@ -464,7 +466,8 @@ function studentExam(k){
   const result={id:paper?.id||paper?.at||'',active:!!paper?.active,submitted:!!a,pending:!!a?.pending,
     recordOpen:!!(q.audience?.[k]&&!q.audience[k].openedAt),
     myScore:a&&!a.pending?a.score:null,total:a?.total??Rules.sum(qs.map(x=>x.score))};
-  if(paper?.active) result.questions=qs.map(x=>({id:x.id,type:x.type,q:x.q,options:x.options||[],score:x.score}));
+  if(paper?.active) result.questions=qs.map(x=>({id:x.id,type:x.type,q:x.q,options:x.options||[],score:x.score,
+    numeric:x.rule?.mode==='number'?{unit:x.rule.unit||'',tolerance:x.rule.tolerance||'0'}:undefined}));
   // Release comments after the session has ended. Do not include the reference answer.
   if(a && !paper?.active && !a.pending)result.feedback=Assessment.quizDetail(q,k).items.map(x=>({
     no:x.no,question:x.question,answer:x.userAnswer,score:x.score,max:x.max,feedback:x.feedback
@@ -2023,6 +2026,9 @@ async function serve(req,res){
           const answers=Object.keys(quiz.answers||{}).map(k=>{const a=quiz.answers[k];return {key:k,score:a.pending?null:a.score,pending:!!a.pending,total:a.total,at:a.at}});
           return send(res,200,{ok:true,room:ctxRoom(),role:access(getTeacher(req),ctxRoom()),generatedAt:new Date().toISOString(),groupsEnabled:groupsOn(),students,groups:view.groups,poll:view.poll,quiz:{paper:view.quiz,answers},homework:work,submissions:{count:subs.length,byTask,list:subs},timer:state.timer||null});
         }
+        if(p==='/api/admin/reviews.json' && req.method==='GET'){
+          return send(res,200,{room:ctxRoom(),events:state.reviewEvents||[]},'application/json; charset=utf-8','attachment; filename="reviews-'+ctxRoom()+'.json"');
+        }
         if(p==='/api/quiz-export.csv'){
           const q=state.quiz||{}; const ans=q.answers||{}; const pz=q.paper||{};
           const head=['姓名','尾号','小组','提交时间','得分','总分','得分率','选择题','判断题','填空题','简答题','阅卷状态','复核时间'];
@@ -2363,8 +2369,15 @@ async function serve(req,res){
           const quiz=b.archive?getArchivedExam(b.archive):state.quiz;
           const detail=Assessment.quizDetail(quiz,key);
           const st=b.archive?{}:state.students[key]||{};
-          return send(res,200,{ok:true,...detail,archived:!!b.archive,
+          return send(res,200,{ok:true,...detail,operator:operator(getTeacher(req)),paperId:quiz.paper?.paperId||quiz.paper?.id||quiz.paper?.at,active:!!quiz.paper?.active,archived:!!b.archive,
             student:{key,name:st.name||key.split('|')[0],tail:st.tail||key.split('|')[1]||'',group:st.group||''}});
+        }
+        if(p==='/api/admin/quiz/adjust'){
+          const result=blankAdjustment(ctxState(),b,getTeacher(req));
+          if(b.preview===true)return send(res,200,{ok:true,...result});
+          saveRoom(ctxRoom(),{...ctxState(),...result.patch});
+          Object.assign(ctxState(),result.patch);
+          return send(res,200,{ok:true,...result.scope});
         }
         if(p==='/api/admin/quiz/review'){
           const item=Assessment.reviewQuiz(ctxState(),b);

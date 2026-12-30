@@ -24,16 +24,25 @@ window.YSBank=(()=>{
       if(mismatch!==-1)throw Error('「'+title+'」第 '+String.fromCharCode(65+mismatch)+' 列表头不匹配，请对照导入模板');
       const extra=required[type].length;
       const hasExtra=/^(解析|答案解析|评分要点|评分标准|说明)$/.test(headers[extra]||'');
+      const extended=type==='blank'&&headers[3]==='匹配方式';
+      const v2=['匹配方式','指定单位','绝对容差','其他可接受答案'];
+      if(extended&&(!hasExtra||!v2.every((label,j)=>headers[j+3]===label)))throw Error('填空题 D 至 G 列请使用最新模板的判分表头');
+      const width=extended?7:extra+(hasExtra?1:0);
       for(let i=1;i<data.length;i++){
         const fields=(data[i]||[]).map(v=>String(v).trim());
         if(!fields.some(Boolean))continue;
         const source=title+' · 第 '+(i+1)+' 行';
-        if(fields.slice(extra+(hasExtra?1:0)).some(Boolean))throw Error(source+' 有未识别的列，请核对解析或评分要点表头');
-        for(let c=0;c<=extra;c++)if(sheet[XLSX.utils.encode_cell({r:i,c})]?.f)throw Error(source+' 含公式，请先粘贴为值');
+        if(fields.slice(width).some(Boolean))throw Error(source+' 有未识别的列，请核对解析或评分要点表头');
+        for(let c=0;c<Math.max(width,fields.length);c++)if(sheet[XLSX.utils.encode_cell({r:i,c})]?.f)throw Error(source+' 含公式，请先粘贴为值');
         const q={type,q:fields[0],explanation:hasExtra?fields[extra]:'',source};
         if(type==='choice'){q.options=fields.slice(1,5);q.answer=fields[5]?.replace(/^答案\s*/,'');}
         else if(type==='short')q.ref=fields[1];
         else q.answer=fields[1];
+        if(extended&&fields.slice(3,7).some(Boolean)){
+          const m=fields[3]||'严格';
+          q.rule={mode:({严格:'strict',数字:'number'})[m]||m,unit:fields[4]||'',tolerance:fields[5]||'0',
+            accepted:(fields[6]||'').split(/\r?\n/).map(R.text).filter(Boolean)};
+        }
         list.push(q);
       }
     }
@@ -48,7 +57,7 @@ window.YSBank=(()=>{
       try{data=JSON.parse(await file.text());}catch{throw Error('JSON 结构不完整，请检查题库文件');}
       const bank=data?.bank||data;
       if(!bank||Object.keys(bank).some(t=>!types.includes(t)||!Array.isArray(bank[t])))throw Error('请选择导出的题库 JSON 文件');
-      const list=R.rows(bank).map((x,i)=>({...x,source:'JSON · 第 '+(i+1)+' 题'}));
+      const list=R.rows(bank).map((x,i)=>({...x,keepVariant:false,source:x.source||'JSON · 第 '+(i+1)+' 题'}));
       if(!list.length||list.length>2000)throw Error('请导入 1 至 2000 道题');
       return {list,warnings:[]};
     }
@@ -64,6 +73,7 @@ window.YSBank=(()=>{
     return `<div class="exam-question"><p>${e(q.q||'（题干为空）')}</p>
      ${answers?'<div class="exam-choices">'+answers+'</div>':''}
      <p class="exam-answer"><b>${q.type==='short'?'参考答案':'答案'}</b> ${e(q.type==='short'?q.ref:q.answer)}</p>
+     ${q.type==='blank'?`<p class="st-hint">${q.rule?.mode==='number'?'数字 · 绝对容差 '+e(q.rule.tolerance||0)+(q.rule.unit?' · 单位 '+e(q.rule.unit):''):'严格匹配'}${q.rule?.accepted?.length?' · 也接受 '+q.rule.accepted.map(e).join('、'):''}</p>`:''}
      ${q.explanation?`<p class="st-hint">${q.type==='short'?'评分要点':'解析'}　${e(q.explanation)}</p>`:''}</div>`;
   }
   function editor(original,save){
@@ -77,6 +87,7 @@ window.YSBank=(()=>{
       foot:`<button class="btn ghost" data-dismiss>取消</button><button class="btn primary" data-apply>${original?'确认修改':'加入草稿'}</button>`});
     const values={choice:[],judge:'',blank:'',short:'',answer:''};
     const clean=R.question(existing);
+    let rule=clean.rule||{};
     if(type==='choice'){values.choice=clean.options;values.answer=clean.answer;}
     else values[type]=clean.ref||clean.answer||'';
     function select(t){
@@ -87,7 +98,22 @@ window.YSBank=(()=>{
         ${choice?`<div class="st-pair">${opts.map((v,i)=>`<label>选项 ${v}${i>1?'（可选）':''}<input data-option="${i}" value="${e(values.choice[i]||'')}" maxlength="500"></label>`).join('')}</div>`:''}
         <label>正确答案<select data-answer><option value="">请选择</option>${opts.map(v=>`<option ${v===(choice?values.answer:values.judge)?'selected':''}>${v}</option>`).join('')}</select></label>`:
         short?`<label>参考答案<textarea data-answer rows="4" maxlength="3000">${e(values.short)}</textarea></label>`:
-          `<label>标准答案<input data-answer maxlength="500" value="${e(values.blank)}" placeholder="填写单个标准答案"></label>`;
+          `<div class="st-pair"><label>标准答案<input data-answer maxlength="500" value="${e(values.blank)}" placeholder="例如 45"></label>
+          <label>判分规则<select data-blank-mode><option value="strict">严格匹配</option><option value="number" ${rule.mode==='number'?'selected':''}>数字等价</option></select></label></div>
+          <div class="st-pair" data-numeric ${rule.mode==='number'?'':'hidden'}>
+            <label>指定单位（可选）<input data-unit maxlength="24" placeholder="例如 分钟" value="${e(rule.unit||'')}"></label>
+            <label>绝对容差<input data-tolerance inputmode="decimal" value="${e(rule.tolerance||'0')}"></label></div>
+          <p class="st-hint" data-rule-help></p>
+          <label>其他可接受答案 · 每行一个<textarea rows="2" data-accepted>${e((rule.accepted||[]).join('\n'))}</textarea></label>`;
+      if(t==='blank'){
+        const mode=dlg.q('[data-blank-mode]');
+        mode.onchange=()=>{
+          const numeric=mode.value==='number';
+          dlg.q('[data-numeric]').hidden=!numeric;
+          dlg.q('[data-rule-help]').textContent=numeric?'全半角数字等价。允许省略指定单位，不换算单位。容差为两数允许相差的最大值。':'仅忽略首尾空格。大小写和前导零均保留，适用于编号和代码。';
+        };
+        mode.onchange();
+      }
       dlg.q('[data-reason-label]').textContent=short?'评分要点':'解析（可选）';
       YS.reveal(dlg.q('[data-answer-fields]'));
     }
@@ -97,12 +123,17 @@ window.YSBank=(()=>{
         values.choice=Array.from(dlg.node.querySelectorAll('[data-option]')).map(el=>el.value);
         values.answer=dlg.q('[data-answer]').value;
       }else values[type]=dlg.q('[data-answer]').value;
+      if(type==='blank'){
+        const mode=dlg.q('[data-blank-mode]').value;
+        rule={mode,unit:mode==='number'?dlg.q('[data-unit]').value:'',tolerance:mode==='number'?dlg.q('[data-tolerance]').value:'0',
+          accepted:dlg.q('[data-accepted]').value.split(/\r?\n/).map(R.text).filter(Boolean)};
+      }
     }
     dlg.node.oninput=()=>{dirty=true;};
     dlg.node.querySelectorAll('[data-type]').forEach(el=>el.onclick=()=>{read();dirty=true;select(el.dataset.type);});
     dlg.q('[data-apply]').onclick=()=>{
       read();
-      const q=R.question({type,q:dlg.q('[data-question]').value,options:values.choice,
+      const q=R.question({type,rule,sourceId:clean.sourceId,q:dlg.q('[data-question]').value,options:values.choice,
         answer:type==='choice'?values.answer:values[type],ref:values.short,explanation:dlg.q('[data-explanation]').value});
       const issue=R.questionIssue(q);
       if(issue){msg(dlg.status,issue,'error');return;}
@@ -155,11 +186,15 @@ window.YSBank=(()=>{
   }
   function listHtml(rows,{prefix,page,limit=8,preview=false,editable=false}){
     const start=(page-1)*limit;
-    const body=rows.slice(start,start+limit).map(({q,error,source,i})=>`<article class="exam-bank-row" data-issue="${!!error}">
+    const body=rows.slice(start,start+limit).map(({q,error,source,i,peer,variant,duplicate})=>`<article class="exam-bank-row" data-issue="${!!error}">
       <div class="exam-number">${String(i+1).padStart(2,'0')}</div><div class="st-stack">
         <div class="st-actions"><span class="st-chip">${names[q.type]}</span>${source?`<span class="st-hint">${e(source)}</span>`:''}
           ${error?`<b class="st-danger">${e(error)}</b>`:''}</div>
-        ${describe(q)}</div>
+        ${q.sourceId?`<span class="st-hint">题号 ${e(q.sourceId)}</span>`:''}
+        ${peer?`<div class="question-contrast">
+          <section><b>${peer.inBank?'本场题库':'已有草稿'} · ${e(peer.q.source||'第 '+(peer.i+1)+' 题')}</b>${describe(peer.q)}</section>
+          <section><b>本题 · ${e(source||'第 '+(i+1)+' 题')}</b>${describe(q)}</section>
+        </div>${variant?`<button class="btn sm" data-variant="${i}" aria-pressed="${!!q.keepVariant}">${q.keepVariant?'已确认保留两题 · 撤销':'比较后保留两题'}</button>`:duplicate?'<span class="st-hint">题干、答案、选项、解析及判分规则一致。可从草稿移除这题。</span>':''}`:describe(q)}</div>
       ${editable?`<div class="st-actions"><button class="btn sm ghost" data-${prefix}-edit="${i}">编辑</button>
       ${preview?`<button class="btn sm ghost st-icon" aria-label="移除第 ${i+1} 题" data-${prefix}-remove="${i}">${icon('trash')}</button>`:''}</div>`:''}
       </article>`).join('');
@@ -220,7 +255,7 @@ window.YSBank=(()=>{
         update($('savedQuestions'),'<div class="st-empty"><b>还没有试题</b>从上方选择一种方式备题，校对后再组卷。</div>');return;
       }
       update($('bankFilters'),['',...types].map(t=>`<button data-filter="${t}" aria-pressed="${t===type}">${names[t]||'全部'} ${t?bank.filter(x=>x.type===t).length:bank.length}</button>`).join(''));
-      const display=bank.map((q,i)=>({q,i})).filter(({q})=>(!type||q.type===type)&&q.q.toLowerCase().includes(query));
+      const display=bank.map((q,i)=>({q,i,source:q.source})).filter(({q})=>(!type||q.type===type)&&q.q.toLowerCase().includes(query));
       page=Math.min(page,Math.max(1,Math.ceil(display.length/8)));
       update($('savedQuestions'),listHtml(display,{prefix:'saved',page,editable:!state.quiz.paper?.active&&!draft}));
     }
@@ -286,7 +321,7 @@ window.YSBank=(()=>{
     $('examIssues').onclick=()=>{onlyIssues=!onlyIssues;previewPage=1;drawDraft();};
     $('examDedupe').onclick=async()=>{
       const duplicates=checked.filter(x=>x.duplicate).length;
-      if(!await confirm('移除 '+duplicates+' 道重复题？','保留题库或草稿中先出现的同题干题目。','从草稿移除'))return;
+      if(!await confirm('移除 '+duplicates+' 道重复题？','仅移除选项、答案、解析和规则也相同的题。内容有差异的同题干试题将保留，等待比较。','从草稿移除'))return;
       draft.list=draft.list.filter((x,i)=>!checked[i].duplicate);
       remember();drawDraft();
     };
@@ -324,6 +359,10 @@ window.YSBank=(()=>{
       if(ds.filter!==undefined){type=ds.filter;page=1;drawBank();}
       if(ds.savedPage){page=+ds.savedPage;drawBank();$('savedBank').scrollIntoView();}
       if(ds.draftPage){previewPage=+ds.draftPage;drawDraft(true);}
+      if(ds.variant!==undefined){
+        const x=draft.list[+ds.variant];
+        x.keepVariant=!x.keepVariant;remember();drawDraft();
+      }
       if(ds.draftEdit!==undefined){
         const idx=+ds.draftEdit;
         editor(draft.list[idx],q=>{draft.list[idx]=q;remember();drawDraft();});
