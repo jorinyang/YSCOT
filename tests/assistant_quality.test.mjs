@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import R from '../templates/assessment-rules.js';
-import {assist, prepareBank, submissionVersion} from '../templates/assessment.mjs';
+import {assist, prepareBank, rubricParts, submissionVersion} from '../templates/assessment.mjs';
 
 const produce = (value, check=()=>{}) => async (messages, tokens, json, purpose)=>{
   const body=JSON.parse(messages[1].content);
@@ -59,6 +59,55 @@ test('source quotes must resolve to original text and only approved numeric vari
   assert(!R.acceptsBlank({answer:'两'},'2'));
   const hints=R.draftHints([percent,{type:'judge',q:blank[0].given+'\n总体是 70%。'}]);
   assert.equal(hints[0].length,2);
+});
+
+test('map the selected passage to the submitted text without trusting proposed quotes or ids',async()=>{
+  const source='本次模拟课程使用签到人数作为统计依据。\n总体到场率的目标为至少 72%。\n'+'甲'.repeat(165)+'😀记录。';
+  const brief={name:'课堂门槛',focus:'练习',level:'应用',topics:[{label:'验证',weight:100}],counts:{blank:6},scores:{blank:2}};
+  const blank=[2,'2',0,200.5,-1,'3.0'].map((basisId,i)=>({
+    basisId,topic:'验证',quote:'擅自写入的引文',q:'第 '+(i+1)+' 题，计算 ____ 人',answer:'6',explanation:'按原文计'
+  }));
+  const {draft}=await assist({},{kind:'questions',source,brief},produce({blank},data=>{
+    assert.equal(data.source,source);
+    assert.equal(data.passages[1].id,2);
+    assert.equal(data.passages[1].hint,'总体到场率的目标为至少 72%。');
+    for(const p of data.passages)assert(!/[\uD800-\uDFFF]/u.test(p.hint));
+  }));
+  assert.deepEqual(draft.map(x=>x.quote),[...Array(2).fill('总体到场率的目标为至少 72%。'),...Array(4).fill(undefined)]);
+  assert(draft.every(q=>!('basisId'in q)));
+  assert.match(R.draftHints(draft)[3].join(),/缺少可追溯/);
+  const noPlan=await assist({},{kind:'questions',source,counts:{blank:1}},produce({blank:[blank[0]]}));
+  assert.equal(noPlan.draft[0].quote,undefined);
+});
+
+test('warn teachers about a changed percentage target and cross-format clues, including stored questions',()=>{
+  const v={type:'blank',q:'假设报名 80 人，目标至少７０％。\n需签到____人。',answer:'56',quote:'总体目标至少 72.0%。'};
+  assert.match(R.draftHints([v])[0].join(),/70%.*72%/);
+  assert.deepEqual(R.draftHints([{...v,quote:'总体目标是 70.0%。'}]),[[]]);
+  assert.deepEqual(R.draftHints([{...v,quote:'目标为 85 人，到场率 46%。'}]),[[]]);
+  const text='将本期报名者随机等分为两组，一组提前一天发短信，另一组维持原样，比较同时段两组到场率。';
+  const numbers='报名 150 人到场105人，另一个班报名50人到场25人。';
+  const c={type:'choice',q:numbers+'\n哪种方法可行？',answer:'A',options:[text,'全部发短信']};
+  const s={type:'short',q:'允许调整一个班的提醒。请说明验证方法。',ref:'先选择较低的班级。'+text};
+  const flags=R.draftHints([s,c]);
+  assert.match(flags[0][0],/第 2 题.*简答参考/);
+  assert.match(flags[1][0],/第 1 题.*简答参考/);
+  assert.match(R.draftHints([s],[c])[0][0],/现有题库第 1 题/);
+  const same={...s,q:numbers+'\n请复算。',ref:'分别计算。'};
+  assert.match(R.draftHints([same,c])[1][0],/原始数据/);
+  assert.deepEqual(R.draftHints([same,{...c,q:c.q.replace('25人','26人')}]),[[],[]]);
+});
+
+test('detect a miscomputed mean and a minimum with alternate qualifying conditions',()=>{
+  const stem='甲渠报名 50 人、签到 35 人；乙渠报名 30 人、签到 15 人。把两渠道到场率直接平均，得到 65%。\n结论是什么？';
+  const q={type:'choice',q:stem,options:['总计高估','总计低估'],answer:'A'};
+  assert.match(R.draftHints([q])[0][0],/60%.*65%/);
+  assert.deepEqual(R.draftHints([{...q,q:stem.replace('65%', '60.0%')}]),[[]]);
+  assert.deepEqual(R.draftHints([{...q,q:stem.replace('50 人','0 人')}]),[[]]);
+  const v={type:'blank',answer:'4',quote:'影响至少 30 名学员或涉及两个班的故障定为红级。',
+    q:'一个班 26 人受影响。\n若要按红级处理，至少还需影响 ____ 名学员。'};
+  assert.match(R.draftHints([v])[0][0],/最小值/);
+  assert.deepEqual(R.draftHints([{...v,q:v.q.replace('若要','仍限该班，若要')}]),[[]]);
 });
 
 test('label the unique correct option locally and carry its distractor explanations through validation',async()=>{
@@ -166,4 +215,82 @@ test('verify arithmetic, direct evidence and new quantities without writing a gr
   assert.equal(correct.draft.items[0].needsReview,false);
   await assert.rejects(assist(state,spec,produce({...example,no:2})),/缺少依据/);
   await assert.rejects(assist(state,spec,produce({...example,score:10})),/超出分值/);
+});
+
+test('keep joint requirements together and honour only complete, unambiguous weights',()=>{
+  const combined='指标甲、指标乙、合并值、判断且选对组各1分，共4分。说明两组存在混杂2分。';
+  const check=rubricParts(combined,6);
+  assert.deepEqual(check.map(p=>p.name),['指标甲','指标乙','合并值','判断且选对组','说明两组存在混杂']);
+  assert.deepEqual(check.map(p=>p.max),[1,1,1,1,2]);
+  assert.equal(rubricParts('得分点：①按时提交，4 分；②通知的截止时间为 10:20，4 分。合计 8 分。',8)[1].max,4);
+  assert.equal(rubricParts('写明甲组（0.5分）、说明乙组（1.5分）。',2)[0].max,0.5);
+  for(const ambiguous of ['甲、乙各1分，共3分。丙3分。','甲3分；甲3分','综合酌情3分；乙3分',
+    '每项3分；乙3分','甲3分；乙3分。合计 7 分。','甲3分。乙2分。','甲3分；乙3分。必须给出过程。','甲3分、乙3分']){
+    assert.equal(rubricParts(ambiguous,6),undefined,ambiguous);
+  }
+});
+
+test('the server checks model point IDs and instructor weights, including equal-total swaps',async()=>{
+  const key='模拟|0000||HW1';
+  const desc='指标甲、指标乙、合并值、判断且选对组各1分，共4分。说明两组存在混杂2分。';
+  const sub={text:'甲乙总计，未达标选乙。两组存在混杂。',taskSnapshot:{title:'分项',rubric:[{t:'方法',pts:6,desc}]}};
+  const state={config:{},submissions:{[key]:sub}};
+  const spec={kind:'homework-grade',key,revision:submissionVersion(state,key)};
+  const parts=rubricParts(desc,6).map(p=>({name:p.id,max:p.max,earned:p.max}));
+  const reply={no:1,score:6,reason:'依据充分。',evidence:'未达标选乙',parts};
+  const grade=async ps=>(await assist(state,spec,produce({...reply,parts:ps},b=>{
+    assert.equal(b.criteria[0].fixedParts[3].name,'判断且选对组');
+  }))).draft.items[0];
+  const ok=await grade([...parts].reverse());
+  assert.equal(ok.parts[3].name,'判断且选对组');
+  const named=parts.map((p,i)=>({...p,name:rubricParts(desc,6)[i].name}));
+  assert.deepEqual((await grade(named)).parts,ok.parts);
+  const renamed=await grade(named.map((p,i)=>i===3?{...p,name:'选对组'}:p));
+  assert(renamed.needsReview&&!renamed.parts.length);
+  assert.equal(rubricParts('P2（2分）；复盘（4分）',6),undefined);
+  assert.equal(ok.needsReview,false);
+  const split=await grade([...parts,{name:'P6',max:1,earned:1}]);
+  assert(split.needsReview&&!split.parts.length);
+  assert.match(split.uncertainty,/合计 7 分.*量表为 6 分/);
+  const swap=await grade(parts.map((p,i)=>i===4?{...p,max:1,earned:1}:i===3?{...p,max:2,earned:2}:p));
+  assert.match(swap.uncertainty,/判断且选对组.*应为 1 分/);
+  assert.match((await grade(parts.slice(1))).uncertainty,/指标甲.*缺少对应编号/);
+  assert.match((await grade([])).uncertainty,/未提供完整/);
+  assert.equal(sub.score,undefined);
+});
+
+test('one closing comment must not erase allocated points; cue unsupported combined totals and swapped actors',async()=>{
+  const rule='结果（2分）；步骤（2分）；单位（1分）；差值（1分）。分子分母与口径可核对。';
+  assert.deepEqual(rubricParts(rule,6).map(p=>p.max),[2,2,1,1]);
+  const key='练习||HW1',content='缺材料，负责人退回，09:55 上报。';
+  async function check(desc,reason){
+    const st={submissions:{[key]:{text:content,taskSnapshot:{rubric:[{t:'操作',desc,pts:6}]}}}};
+    const spec={kind:'homework-grade',key,revision:submissionVersion(st,key)};
+    const reply={no:1,score:2,evidence:content,reason,parts:[{name:'综合判断',earned:2,max:6}]};
+    return (await assist(st,spec,produce(reply))).draft.items[0];
+  }
+  assert.match((await check(rule,'部分正确')).uncertainty,/应有 4 个/);
+  assert.match((await check(rule+'必须写明具体步骤。','部分正确')).uncertainty,/多处分值/);
+  for(const reason of ['指出了缺材料，但把退回写成原负责人，未让接收人退回。','通知主体写反。','责任人混淆。']){
+    assert.match((await check('依流程判断',reason)).uncertainty,/独立计分/);
+  }
+  assert.equal((await check('依流程判断','9:55 已上报，顺序正确。可把“传”写成“上传”。')).needsReview,false);
+});
+
+test('recognise equal independent weights and flag omitted time credit without changing a score',async()=>{
+  const key='演练||HW1',desc='通知班组、最晚通知09:15、切换完成10:20，每点独立2分。';
+  const fixed=rubricParts(desc,6);
+  assert.deepEqual(fixed.map(x=>x.max),[2,2,2]);
+  assert.equal(rubricParts(desc,5),undefined);
+  const compare=async answer=>{
+    const st={submissions:{[key]:{text:answer,taskSnapshot:{rubric:[{t:'时限',pts:6,desc}]}}}};
+    const spec={kind:'homework-grade',key,revision:submissionVersion(st,key)};
+    const reply={no:1,score:2,evidence:answer,reason:'只答对对象。',
+      parts:fixed.map((x,i)=>({name:x.id,max:x.max,earned:i?0:2}))};
+    return (await assist(st,spec,produce(reply))).draft.items[0];
+  };
+  const marked=await compare('9：15前通知班组。');
+  assert.equal(marked.score,2);
+  assert.match(marked.uncertainty,/最晚通知09:15.*边界/);
+  assert.equal((await compare('9:25前通知班组。')).needsReview,false);
 });

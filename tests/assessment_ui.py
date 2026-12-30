@@ -125,9 +125,24 @@ def assignment(browser):
         p.set_viewport_size(DESKTOP)
         p.goto('/grader?room=K7P2')
         p.click('#aiRescore')
+        model.mode='bad-once'
+        sent=len(model.seen)
+        first=p.locator('.grade-candidate').first
+        first.locator('summary').click()
+        first.locator('textarea').fill('保留的脱敏摘录')
         p.click('dialog[open] [data-assist]')
-        p.wait_for_selector('[data-check]')
+        expect(p.locator('dialog[open] [data-progress]')).to_contain_text('已生成 7 份，1 份未完成')
+        assert len(model.seen)==sent+8
+        expect(first.locator('textarea')).to_have_value('保留的脱敏摘录')
+        expect(first.locator('[data-result]')).to_contain_text('JSON')
+        expect(p.locator('[data-pick]:checked')).to_have_count(1)
+        expect(p.locator('[data-pick]:disabled')).to_have_count(7)
+        expect(p.locator('#proposedCount')).to_have_text('7')
+        p.get_by_role('button', name='仅重试未完成的 1 份').click()
+        expect(p.locator('dialog[open] [data-progress]')).to_contain_text('已生成 1 份，0 份未完成')
+        assert len(model.seen)==sent+9 and model.seen[-1]['content']=='保留的脱敏摘录'
         expect(p.locator('#proposedCount')).to_have_text('8')
+        print('PASS  One malformed result preserved seven drafts and retried just the reviewed excerpt')
         p.click('[data-check]')
         p.locator('.grade-choice').first.click()
         expect(p.locator('[data-adopt]')).to_be_visible()
@@ -322,8 +337,18 @@ def examination(browser):
         p.click('[data-proceed]')
         expect(p.locator('#examTitle')).to_have_text('收卷待复核')
         p.click('#nextQuiz')
+        copied=p.locator('[data-copy=answer]').first
+        copied.fill('本题答卷脱敏副本')
+        sent=len(model.seen)
+        model.mode='bad-once'
+        p.click('[data-assist]')
+        expect(p.locator('dialog[open]>.st-feedback')).to_contain_text('JSON')
+        expect(copied).to_have_value('本题答卷脱敏副本')
+        expect(p.locator('[data-adopt]')).to_have_count(0)
+        assert len(model.seen)==sent+1
         p.click('[data-assist]')
         p.wait_for_selector('[data-adopt]')
+        assert len(model.seen)==sent+2 and model.seen[-1]['criteria'][0]['answer']=='本题答卷脱敏副本'
         p.click('[data-adopt]')
         p.locator('[data-quiz-score]').last.fill('80')
         expect(p.locator('#reviewSave')).to_be_disabled()
@@ -366,6 +391,8 @@ def examination(browser):
         expect(p.locator('#examPreviewTitle')).to_contain_text('5 道')
         expect(p.locator('#savedBankTitle')).to_contain_text('4 道')
         p.click('#quizCommit')
+        expect(p.locator('dialog[open]')).to_contain_text('尚未试做')
+        p.click('[data-proceed]')
         expect(p.locator('#savedBankTitle')).to_contain_text('9 道')
         p.click('[data-proceed]')
         p.click('#quizManual')

@@ -78,8 +78,10 @@ def model_fixture():
                 content = json.dumps(answer, ensure_ascii=False)
             if self.server.mode == 'empty':
                 content = '  '
-            if self.server.mode == 'bad':
+            if self.server.mode in ('bad', 'bad-once'):
                 content = 'incomplete {'
+                if self.server.mode == 'bad-once':
+                    self.server.mode = 'good'
             if self.server.mode == 'unavailable':
                 self.send_error(503)
                 return

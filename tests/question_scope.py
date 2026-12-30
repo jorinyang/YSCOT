@@ -77,6 +77,10 @@ def generated_only(browser,teacher,base):
         p.fill('[data-source]','课程目标和交付物')
         p.click('[data-generate]')
         p.click('#quizCommit')
+        expect(p.locator('dialog[open]')).to_contain_text('尚未试做')
+        assert len(r.get('admin/quizbank')['bank']['judge'])==1
+        p.click('[data-proceed]')
+        expect(p.locator('dialog[open]')).to_contain_text('只用本批候选题组卷')
         p.click('[data-proceed]')
         p.click('[data-step=plan]')
         expect(p.locator('#poolInfo')).to_contain_text('限选 5 道')

@@ -289,8 +289,11 @@ window.YSGrading=(()=>{
     const picks=Array.from(dlg.node.querySelectorAll('[data-pick]'));
     const chosen=()=>picks.filter(p=>p.checked&&!p.closest('.grade-candidate').hidden&&!suggestions.has(entries[+p.dataset.pick].key));
     const btn=dlg.q('[data-assist]'), progress=dlg.q('[data-progress]');
+    const normal=btn.textContent,failed=new Set();
+    progress.setAttribute('role','status');
     function recount(){
-      const n=chosen().length;
+      const selection=chosen(),n=selection.length;
+      btn.textContent=n&&selection.every(el=>failed.has(el))?'仅重试未完成的 '+n+' 份':normal;
       btn.disabled=running||n===0||n>8;
       progress.textContent=n>8?'每次最多选择 8 份':'已选择 '+n+' / 8 份';
     }
@@ -300,7 +303,7 @@ window.YSGrading=(()=>{
       for(const [i,el] of picks.entries()){
         const hide=ev.target.value&&ev.target.value!==entries[i].task;
         el.closest('.grade-candidate').hidden=!!hide;
-        el.checked=!hide&&!entries[i].partial&&count++<8;
+        el.checked=!hide&&!el.disabled&&!entries[i].partial&&count++<8;
       }
       recount();
     };
@@ -322,16 +325,22 @@ window.YSGrading=(()=>{
             const excerpt=el.closest('.grade-candidate').querySelector('textarea').value.trim();
             if(!excerpt||excerpt.length>20000)throw Error('请核对摘录长度');
             const result=await api('assist',{kind:'homework-grade',key:s.key,revision:s.revision,excerpt,...params});
-            suggestions.set(s.key,{...result,excerpt});ready++;el.checked=false;
+            suggestions.set(s.key,{...result,excerpt});ready++;el.checked=false;failed.delete(el);
             msg(output,'建议 '+result.draft.total+' 分','good');
-          }catch(err){msg(output,err.message,'error');}
+          }catch(err){failed.add(el);msg(output,err.message,'error');}
           sync(st);
         }
       },dlg.status,'生成中');
       dlg.node.querySelectorAll('select,input,textarea').forEach(n=>n.disabled=false);
+      for(const el of picks){
+        if(!suggestions.has(entries[+el.dataset.pick].key))continue;
+        el.disabled=true;
+        el.closest('.grade-candidate').querySelector('textarea').readOnly=true;
+      }
       running=false;recount();
       dlg.q('[data-check]').hidden=!suggestions.size;
-      progress.textContent='已生成 '+ready+' 份，'+(picked.length-ready)+' 份未完成。未修改任何成绩。';
+      progress.textContent='已生成 '+ready+' 份，'+(picked.length-ready)+' 份未完成。未修改任何成绩。'+
+        (ready<picked.length?'已保留摘录，只勾选未完成项。确认重试会再次调用模型。':'');
     };
   }
   function mount(){

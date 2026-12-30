@@ -194,7 +194,8 @@
         if(!groups.has(k))groups.set(k,[]);
         groups.get(k).push(i);
       }
-      return {q,given,ask,stem,answer,key,keys};
+      const facts=given&&digits.length>=4&&new Set(digits.slice(0,4)).size>=3?digits.slice(0,4).join('|'):'';
+      return {q,given,ask,stem,answer,key,keys,facts};
     }
     // A long correct option copied almost verbatim makes a selection exercise
     // a reading cue. A phrase also repeated in distractors is weak evidence.
@@ -213,10 +214,69 @@
       return score>=.72&&q.options.slice(0,4).every((s,i)=>
         i==='ABCD'.indexOf(q.answer)||score-overlap(words(compact(s)))>=.14);
     }
+    // A procedural answer can appear in a choice even if both problems
+    // technically have different inputs. Index long fragments once instead
+    // of comparing each reference against every option in a large bank.
+    function linkedSolutions(entries){
+      const choices=new Map(),links=new Map(),n=18;
+      entries.forEach(({q,answer},i)=>{
+        if(q.type!=='choice')return;
+        const option=words(answer).slice(0,512);
+        for(let a=0;a<=option.length-n;a+=4){
+          const fragment=option.slice(a,a+n);
+          if(!choices.has(fragment))choices.set(fragment,i);
+        }
+      });
+      if(choices.size)entries.forEach(({q},j)=>{
+        if(q.type!=='short')return;
+        const response=words(compact(q.ref)).slice(0,3000);
+        for(let a=0;a<=response.length-n;a++){
+          const fragment=response.slice(a,a+n);
+          const i=choices.get(fragment);
+          if(i===undefined)continue;
+          links.set(i,j);
+          links.set(j,i);
+          break;
+        }
+      });
+      return links;
+    }
+    function targetRate(s){
+      const matches=Array.from(s.matchAll(/(?:目标|及格线|达标线|门槛|阈值)[^。，、；%！？\d]{0,12}(\d+(?:\.\d+)?)%/g));
+      return matches.length===1?Number(matches[0][1]):null;
+    }
+    // Check explicit claims about a simple mean, without solving the
+    // exercise or rewriting an intentionally incorrect example.
+    function rateMeanIssue(given){
+      const claim=given.match(/(?:直接平均|算术平均(?:值)?|简单平均)(?:[,，、]?(?:得出|得到|可得|结果|后|为|是|=|:)){1,3}(\d{1,3}(?:\.\d{1,4})?)%/);
+      if(!claim)return '';
+      const ratios=Array.from(given.matchAll(/(?:报名|登记|应到)(?:人数)?(?:为|共|有)?(\d{1,8})[人名]?[、,，:](?:实际到场|到场|签到|实到|到课|出席)(?:人数)?(?:为|共|有)?(\d{1,8})[人名]?/g));
+      if(ratios.length!==2||ratios.some(m=>Number(m[1])===0||Number(m[2])>Number(m[1])))return '';
+      const rate=ratios.reduce((n,m)=>n+Number(m[2])/Number(m[1])*50,0);
+      const places=claim[1].split('.')[1]?.length||0;
+      if(Math.abs(rate-Number(claim[1]))<=.5/10**places+1e-8)return '';
+      return '按两组原始人数直接平均约为 '+Number(rate.toFixed(4))+'%，与题设中的 '+claim[1]+'% 不同。请核对是否故意设置的错误示例';
+    }
     const entries=list.concat(existing).map(body);
+    const links=linkedSolutions(entries);
     const name=i=>i<list.length?'第 '+(i+1)+' 题':'现有题库第 '+(i-list.length+1)+' 题';
     list.forEach((_,i)=>{
       const row=entries[i],{q,given,ask,answer,key,keys,stem}=row;
+      if(links.has(i))notes[i].push('与'+name(links.get(i))+'的选项和简答参考有长段重合，请核对是否泄露解法');
+      if(q.source?.startsWith('模型草稿')&&!q.quote)notes[i].push('模型出题缺少可追溯的材料摘录，请核对原文');
+      const meanIssue=rateMeanIssue(given);
+      if(meanIssue)notes[i].push(meanIssue);
+      if(q.type==='blank'&&/(?:至少|最少|还需|还差).{0,18}_{2,}/.test(ask)&&
+          /(?:或者|或涉及|或影响|满足其一|任一(?:条件|项)|任一即可)/.test(compact(q.quote))&&
+          !/(?:其[他余]条件不变|仍(?:只|限|在|为)|仅(?:限|在|增加)|只考虑|不(?:得|能)(?:跨|新增)|不增加|保持.*不变)/.test(stem)){
+        notes[i].push('规则有多种达成方式，请写清哪些条件保持不变，核对最小值是否唯一');
+      }
+      if(q.quote&&given){
+        const original=targetRate(compact(q.quote)),current=targetRate(given);
+        if(original!=null&&current!=null&&original!==current){
+          notes[i].push('题设目标 '+current+'% 与材料摘录中的 '+original+'% 不同，请确认变式是否允许调整目标');
+        }
+      }
       if(q.type==='choice'&&echoes(row))notes[i].push('题干与正确选项高度重合，请删去直接提示做法的内容');
       if(q.type==='judge'&&q.answer==='对'&&
           /(?:高于|低于|多于|少于|差异|更高|更低|增加|下降|提高|变化|显著|只要|仅凭|相关).{0,48}(?:即可|足以|必定|就能|可直接|说明|证明|因此|一定).{0,32}(?:导致|造成|归因|引起|因果|有效|原因)/.test(stem)){
@@ -242,10 +302,15 @@
         if(group.length>100){notes[i].push('本组共用题干较多，请分批核对');return;}
         for(const j of group)if(i!==j)peers.add(j);
       }
-      let exposed=false,repeated=false;
+      let exposed=false,repeated=false,shared=false;
       const shown=q.type==='short'?new Set(compact(q.ref).match(/\d+(?:\.\d+)?(?:%|个百分点)/g)):null;
       for(const j of peers){
         const other=entries[j];
+        if(!shared&&row.facts&&row.facts===other.facts&&q.type!==other.q.type&&
+           [q.type,other.q.type].includes('short')&&!links.has(i)){
+          notes[i].push('与'+name(j)+'共用多项原始数据，请核对客观题会不会提示简答题的解法');
+          shared=true;
+        }
         if(!exposed&&q.type==='blank'&&answer.length>=2&&seen(other.ask,answer)){
           notes[i].push(name(j)+'使用相同材料且出现本题答案');
           exposed=true;
