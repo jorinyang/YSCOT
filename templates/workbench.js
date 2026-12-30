@@ -8,6 +8,7 @@ window.YSBench=(()=>{
   const received=row=>!['planned','missing'].includes(row.status);
   const date=value=>new Date(value).toLocaleString('zh-CN',{hour12:false});
   let step='design',data,version=0,busy=false,subset=[],pendingOpen=null,loadedAt=0;
+  let page=1,delay;
   const picked=new Set();
   const task=id=>data?.tasks.find(t=>t.id===id)||{};
   const nav=$('hwSteps'),list=$('workRows'),frame=$('hwFrame');
@@ -88,14 +89,13 @@ window.YSBench=(()=>{
         $('queueFilter').value=filter;
         const url=new URL(location.href);url.searchParams.delete('work');history.replaceState(null,'',url);
       }
-      if(data)draw();
-      load();
+      switchPage(1);
     }
   }
   function receive(d,force=false){
     loadedAt=Date.now();
-    if(!force&&data?.revision===d.revision)return;
-    data=d;
+    if(d.unchanged||!force&&data?.revision===d.revision)return;
+    data=d;page=d.page;
     const valid=new Set(data.rows.map(x=>x.token));
     for(const token of picked)if(!valid.has(token))picked.delete(token);
     const prev=$('queueTask').value;
@@ -103,10 +103,20 @@ window.YSBench=(()=>{
     if(d.tasks.some(t=>t.id===prev))$('queueTask').value=prev;
     draw();
   }
+  function view(){
+    return {page,filter:$('queueFilter').value||'all',task:$('queueTask').value,query:$('queueQuery').value};
+  }
+  function switchPage(next,wait=0){
+    clearTimeout(delay);
+    version++;busy=true;page=next;
+    data=null;picked.clear();draw();
+    if(wait)delay=setTimeout(load,wait);else load();
+  }
   async function load(){
-    const req=++version;busy=true;
+    clearTimeout(delay);
+    const req=++version;busy=true;list.setAttribute('aria-busy','true');
     try{
-      const d=await api('workbench');
+      const d=await api('workbench/page',{...view(),known:data?.revision});
       if(req!==version)return;
       $('queueError').hidden=true;receive(d);
     }catch(err){
@@ -115,11 +125,13 @@ window.YSBench=(()=>{
         $('queueError').hidden=false;
         if(err.status===403){data=null;picked.clear();draw();}
       }
-    }finally{if(req===version)busy=false;}
+    }finally{if(req===version){busy=false;list.setAttribute('aria-busy','false');}}
   }
   function selection(){
     const rows=subset.filter(row=>picked.has(row.token));
-    $('chosenWork').textContent=rows.length?'选中 '+rows.length+' / '+subset.length+' 份':'全选筛选结果 · '+subset.length+' 份';
+    const paged=data?.pages>1;
+    $('chosenWork').textContent=rows.length?'选中 '+rows.length+' / '+subset.length+' 份':
+      paged?'全选本页 '+subset.length+' 份 · 共 '+data.total+' 份':'全选筛选结果 · '+subset.length+' 份';
     $('allWork').closest('.work-bar').dataset.selected=String(rows.length>0);
     const all=$('allWork');
     all.disabled=!subset.length||!!data?.closed;all.checked=!!subset.length&&rows.length===subset.length;
@@ -136,11 +148,14 @@ window.YSBench=(()=>{
   }
 
   function draw(){
-    const filter=$('queueFilter').value,id=$('queueTask').value,query=$('queueQuery').value.trim().toLowerCase();
-    subset=(data?.rows||[]).filter(r=>
-      (!id||id===r.task)&&(!query||[r.name,r.tail,r.group,task(r.task).title,r.assignment?.to.name].join(' ').toLowerCase().includes(query))&&
-      (filter==='all'||filter===r.status||filter==='mine'&&r.mine||filter==='extended'&&r.extension||
-       filter==='sent'&&received(r)||filter==='assigned'&&r.assignment));
+    const filter=$('queueFilter').value;
+    subset=data?.rows||[];
+    $('workPager').hidden=!(data?.pages>1);
+    if(data?.pages>1){
+      $('workPageNumber').textContent=`第 ${page} / ${data.pages} 页`;
+      $('prevWork').disabled=page===1;
+      $('nextWork').disabled=page===data.pages;
+    }
     const rows=subset.map(r=>{
       const t=task(r.task),a=r.assignment;
       return `<article class="work-line" data-line="${r.token}">
@@ -156,7 +171,7 @@ window.YSBench=(()=>{
         ${step==='feedback'&&r.feedback?`<p class="work-quote">${e(r.feedback)}${r.feedback.length===360?'…':''}</p>`:''}
       </article>`;
     }).join('');
-    update(list,rows||`<p class="st-empty">${!data?'正在读取收件状态…':!data.tasks.length?'请先在「布置」保存作业':!data.rows.length?'还没有学员签到':filter==='scored'?'目前没有已评但缺评语的作业。可切换至「已反馈」核对评语。':'没有匹配的作业记录'}</p>`);
+    update(list,rows||`<p class="st-empty">${!data?'正在读取收件状态…':!data.tasks.length?'请先在「布置」保存作业':!data.unfiltered?'还没有学员签到':filter==='scored'?'目前没有已评但缺评语的作业。可切换至「已反馈」核对评语。':'没有匹配的作业记录'}</p>`);
     list.querySelectorAll('[data-work-pick]').forEach(el=>el.checked=picked.has(el.dataset.workPick));
     selection();
   }
@@ -180,7 +195,7 @@ window.YSBench=(()=>{
     ok.onclick=()=>dlg.act(ok,async()=>{
       const until=dlg.q('[data-deadline]')?.value;
       if(action==='extend'&&(!until||Date.parse(until)<=Date.now()))throw Error('请选择未来的截止时间');
-      const d=await api('workbench',{action,selected:rows.map(x=>x.token),
+      const d=await api('workbench',{action,view:view(),selected:rows.map(x=>x.token),
         until:until?new Date(until).toISOString():undefined,to:dlg.q('[data-reviewer]')?.value,
         reason:dlg.q('[data-instruction]')?.value.trim()});
       version++;busy=false;dlg.close();picked.clear();
@@ -206,7 +221,19 @@ window.YSBench=(()=>{
     selection();
   };
   document.querySelectorAll('[data-handoff]').forEach(b=>b.onclick=()=>handoff(b.dataset.handoff));
-  $('queueQuery').oninput=$('queueFilter').onchange=$('queueTask').onchange=()=>{picked.clear();draw();};
+  $('queueQuery').oninput=()=>switchPage(1,180);
+  $('queueFilter').onchange=$('queueTask').onchange=()=>switchPage(1);
+  function turn(delta){
+    const next=page+delta;
+    if(!data||next<1||next>data.pages)return;
+    switchPage(next);
+    const bar=$('allWork').closest('.work-bar');
+    bar.scrollIntoView({block:'start'});
+    $('queueQuery').focus({preventScroll:true});
+    if(!YS.reduce.matches)YS.reveal(list,delta);
+  }
+  $('prevWork').onclick=()=>turn(-1);
+  $('nextWork').onclick=()=>turn(1);
   $('queueRefresh').onclick=load;
   return {enter,renderStats};
 })();

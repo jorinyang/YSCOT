@@ -2675,11 +2675,17 @@ async function serve(req,res){
           Object.assign(ctxState(),patch);
           return send(res,200,{ok:true,score:item.score,total:item.total,reviewedAt:item.reviewedAt});
         }
+        if(p==='/api/admin/workbench/page'){
+          const page=Desk.queuePage(workDesk(getTeacher(req)),b);
+          return send(res,200,{ok:true,...page});
+        }
         if(p==='/api/admin/workbench'){
           const teacher=getTeacher(req),desk=workDesk(teacher);
+          if(b.view)Desk.queuePage(desk,b.view); // Validate the view before applying the change.
           const patch=Desk.changeWork(ctxState(),desk,b);
           applyPatch({...patch,updatedAt:new Date().toISOString()});
-          return send(res,200,{ok:true,...workDesk(teacher)});
+          const next=workDesk(teacher);
+          return send(res,200,{ok:true,...(b.view?Desk.queuePage(next,b.view):next)});
         }
         if(p==='/api/admin/tasks'){
           const tasks=saveTaskPlan(b);

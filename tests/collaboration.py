@@ -55,6 +55,7 @@ def queues(browser, teacher, base):
     do('finish',400,confirm=r.code,revision=after['revision'])
     before=r.get('report')
     shut=do('finish',confirm=r.code,revision=after['revision'],note='旁听人员无需交卷，教师已核实')
+    assert r.admin('workbench/page')['closed']
     assert shut['closure']['by']['name']=='本地讲师' and r.own()['closed']
     r.join(A)
     r.post('join',dict(name='迟到同学',tail='2048'),409)

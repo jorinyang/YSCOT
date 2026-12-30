@@ -247,7 +247,7 @@ export function change(st,d,b){
 
 // Ending a session is reversible. Keep reports, prior records, model settings,
 // correction requests, staff access changes and all original material available.
-const closedReads=new Set(['/api/admin/collaboration','/api/admin/history/quiz','/api/admin/history/submission',
+const closedReads=new Set(['/api/admin/workbench/page','/api/admin/collaboration','/api/admin/history/quiz','/api/admin/history/submission',
   '/api/admin/quiz/student','/api/admin/quiz/insights','/api/admin/homework/excerpt',
   '/api/admin/model','/api/admin/learning','/api/admin/team']);
 export function locks(path){

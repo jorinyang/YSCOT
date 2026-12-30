@@ -208,15 +208,20 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
     <div class="st-row"><h2 id="queueTitle">收件与分派</h2><button class="btn sm ghost" id="queueRefresh">刷新</button></div>
     <p class="st-hint" id="queueInfo"></p><p role="alert" id="queueError" hidden></p>
     <div class="work-filters">
-      <input id="queueQuery" type="search" aria-label="查找作业" placeholder="姓名、尾号、小组或评阅人">
+      <input id="queueQuery" type="search" maxlength="128" aria-label="查找作业" placeholder="姓名、尾号、小组或评阅人">
       <select id="queueTask" aria-label="按任务筛选"><option value="">全部当前任务</option></select>
       <select id="queueFilter" aria-label="按收件或反馈状态筛选"></select>
     </div>
-    <div class="work-bar"><label><input type="checkbox" id="allWork" aria-label="全选当前筛选范围"> <span id="chosenWork" role="status"></span></label>
+    <div class="work-bar"><label><input type="checkbox" id="allWork" aria-label="全选本页作业"> <span id="chosenWork" role="status"></span></label>
       <button class="btn sm" data-handoff="extend" disabled>退回或补交</button><button class="btn sm ghost" data-handoff="cancel" disabled>取消补交</button>
       <button class="btn sm" data-handoff="assign" disabled hidden>分派评审</button><button class="btn sm ghost" data-handoff="unassign" disabled hidden>撤回分派</button>
     </div>
     <div id="workRows"></div>
+    <nav class="work-pager" id="workPager" aria-label="作业分页" hidden>
+      <button class="btn ghost sm" id="prevWork" aria-controls="workRows">上一页</button>
+      <span role="status" id="workPageNumber"></span>
+      <button class="btn ghost sm" id="nextWork" aria-controls="workRows">下一页</button>
+    </nav>
   </section>
   <iframe id="hwFrame" title="作业评分" hidden></iframe>
 </section></div>

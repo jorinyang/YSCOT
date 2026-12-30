@@ -200,3 +200,8 @@ td:last-child,th{white-space:nowrap}
   #hwQueue .work-line input{scroll-margin-top:125px}
 }
 @media(prefers-reduced-motion:reduce){.hw-steps button,.hw-steps i,.work-line{transition:none}}
+
+.work-pager:not([hidden]){display:flex;align-items:center;gap:12px;justify-content:center;flex-wrap:wrap;padding:16px 0 6px}
+.work-pager span{font-variant-numeric:tabular-nums;color:var(--ink2);font-size:14px}
+.work-pager .btn{min-height:44px}
+#hwQueue .work-bar{scroll-margin-top:92px}

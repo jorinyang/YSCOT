@@ -147,3 +147,34 @@ export function closeHandoff(st,learner,task,sub,by=null){
   else delete handoffs[ref];
   return {handoffs,workEvents:[...st.workEvents||[],...events]};
 }
+
+// Keep search text (including names) out of request URLs and access logs.
+// A poll compares just this page, so unrelated changes don't resend the roster.
+export function queuePage(desk,request={}){
+  const {rows,...info}=desk;
+  const size=48;
+  const {query='',filter='all',task='',known}=request;
+  requireValid(typeof query==='string'&&query.length<=128,'请缩短搜索词');
+  const needle=query.trim().toLowerCase();
+  const names=new Map(desk.tasks.map(t=>[t.id,t.title]));
+  const matches=rows.filter(r=>{
+    if(task&&task!==r.task)return false;
+    if(needle&&![r.name,r.tail,r.group,names.get(r.task),r.assignment?.to?.name].join(' ').toLowerCase().includes(needle))return false;
+    switch(filter){
+      case 'all':return true;
+      case 'mine':return r.mine;
+      case 'extended':return !!r.extension;
+      case 'sent':return !['planned','missing'].includes(r.status);
+      case 'assigned':return !!r.assignment;
+      default:return filter===r.status;
+    }
+  });
+  const total=matches.length,pages=Math.max(1,Math.ceil(total/size));
+  const page=Math.max(1,Math.min(pages,Number.isInteger(request.page)?request.page:1));
+  const list=matches.slice((page-1)*size,page*size);
+  // The whole-class revision stays on the full API and in closure checks.
+  delete info.revision;
+  const revision=version([info,list,total,page,query,filter,task,rows.length]);
+  if(known===revision)return {revision,unchanged:true};
+  return {...info,rows:list,revision,total,page,pages,size,unfiltered:rows.length};
+}

@@ -85,5 +85,50 @@ def journey(browser, teacher, base):
     staff.c.close()
 
 
+def large_queue(browser,teacher,base):
+    r=Room(teacher,code='K7P2')
+    raw=r.get('admin/workbench')
+    first=r.admin('workbench/page')
+    assert first['total']==240 and first['pages']==5 and len(first['rows'])==48
+    assert r.admin('workbench/page',dict(known=first['revision']))=={
+        'ok':True,'unchanged':True,'revision':first['revision']}
+    rows=[]
+    for page in range(1,6):
+        result=r.admin('workbench/page',dict(page=page))
+        rows.extend(result['rows'])
+    assert rows==raw['rows']
+    assert r.admin('workbench/page',dict(page=22,filter='pending'))['page']==1
+    found=r.admin('workbench/page',dict(query='1059',known=first['revision']))
+    assert found['total']==4 and all(x['name']=='学员 60' for x in found['rows'])
+    assert r.admin('workbench/page',dict(task='T2',query='1059'))['total']==1
+    r.admin('workbench/page',dict(query='1'*129),400)
+    p=r.pg('/ops?room={room}#hw/intake',mobile=True)
+    expect(p.locator('#chosenWork')).to_have_text('全选本页 48 份 · 共 240 份')
+    expect(p.locator('.work-line')).to_have_count(48)
+    p.check('#allWork')
+    expect(p.locator('[data-work-pick]:checked')).to_have_count(48)
+    p.click('#nextWork')
+    expect(p.locator('#workPageNumber')).to_have_text('第 2 / 5 页')
+    expect(p.locator('[data-work-pick]:checked')).to_have_count(0)
+    expect(p.locator('.work-line').first).to_contain_text('学员 13')
+    p.click('#prevWork')
+    expect(p.locator('#workPageNumber')).to_have_text('第 1 / 5 页')
+    p.fill('#queueQuery','1059')
+    expect(p.locator('.work-line')).to_have_count(4)
+    expect(p.locator('#workPager')).to_be_hidden()
+    p.select_option('#queueTask','T2')
+    expect(p.locator('.work-line')).to_have_count(1)
+    p.fill('#queueQuery','')
+    p.select_option('#queueTask','')
+    p.select_option('#queueFilter','pending')
+    expect(p.locator('.work-line')).to_have_count(9)
+    p.check('#allWork')
+    p.click('#queueRefresh')
+    expect(p.locator('#workRows')).to_have_attribute('aria-busy','false')
+    expect(p.locator('[data-work-pick]:checked')).to_have_count(9)
+    fits(p)
+    p.close()
+
+
 if __name__=='__main__':
-    check(journey)
+    check(journey, large_queue)
