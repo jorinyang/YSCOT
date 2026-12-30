@@ -360,6 +360,13 @@ function checkSuggestions(parsed,criteria,context) {
       const source=(content??c.answer).replace(/\s/g,'');
       const missed=breakdown.find(p=>!p.earned&&p.name.replace(/\s/g,'').length>=5&&source.includes(p.name.replace(/\s/g,'')));
       if(missed)notes.push('原文出现未得分要点「'+missed.name+'」，请核对语境');
+      const omissions=reason.replace(/\s/g,'').split(/[。！？；，,;\n]/).map(s=>
+        s.match(/(?:未(?:列出|写明|写出|写|给出|说明|提到|提及|覆盖|提供|完成|包含|体现|比较|指出)|没有(?:写|说明|提供|提到|提及)|缺少|漏写|遗漏)(.+)/)?.[1]||'');
+      const disputed=breakdown.find(p=>{
+        const name=p.name.replace(/\s/g,'');
+        return p.earned>0&&name.length>=4&&omissions.some(s=>s.includes(name));
+      });
+      if(disputed)notes.push('评语称缺少「'+disputed.name+'」但明细给了分，请核对原文');
       score=sum(parts.map(p=>p.earned));
       if(score!==row.score)notes.push('模型报 '+row.score+' 分，已按得分点重算为 '+score+' 分，请逐点核对');
     }else notes.push('得分点缺失或分值不符，请核对量表');

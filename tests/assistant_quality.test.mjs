@@ -111,6 +111,11 @@ test('verify arithmetic, direct evidence and new quantities without writing a gr
   const mixed=await assist(state,spec,produce({...example,score:3,reason:'注明了缺口，但退回角色写成了原负责人。'}));
   assert.equal(mixed.draft.total,3);
   assert.match(mixed.draft.items[0].uncertainty,/独立计分/);
+  const disputed=await assist(state,spec,produce({...example,score:3,reason:'识别正确，也未写明在线验收确认。'}));
+  assert.equal(disputed.draft.total,3);
+  assert.match(disputed.draft.items[0].uncertainty,/验收确认.*明细给了分/);
+  const correct=await assist(state,spec,produce({...example,score:3,reason:'验收确认正确，未写明归档。'}));
+  assert.equal(correct.draft.items[0].needsReview,false);
   await assert.rejects(assist(state,spec,produce({...example,no:2})),/缺少依据/);
   await assert.rejects(assist(state,spec,produce({...example,score:10})),/超出分值/);
 });
