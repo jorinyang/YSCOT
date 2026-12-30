@@ -17,6 +17,7 @@
   </div>
 </header>
 <main class="ys-wrap">
+  <p class="ys-score-note" role="status" id="gradingEnded" hidden>本场已结束，成绩和原件可继续查阅。<a class="ys-link" id="gradeHandoff">本场协作</a></p>
   <div class="grade-header" data-reveal>
     <div class="rowflex"><h1>作业评分</h1><b id="gradeRoom" class="ys-chip"></b><span class="pill" id="svc" role="status">连接中…</span></div>
     <div class="rowflex">
@@ -147,6 +148,9 @@ async function refresh(){
   catch(e){if(id===version){$('svc').textContent='连接中断';$('svc').className='pill offline'}return}
   if(id!==version)return;
       st=next;
+    $('gradingEnded').hidden=!st.closed;
+    $('gradeHandoff').href=YSStudio.route('/collaboration')+'#overview/6';
+    $('room-reset').disabled=!!st.closed;
     ['exportBtn','downloadAll','room-reset'].forEach(id=>$(id).hidden=!YSAccess.can(st.role,id==='room-reset'?'manage':'export'));
   $('svc').textContent='已连接';$('svc').className='pill on';
   TASKS=YSGrading.tasksFor(st);

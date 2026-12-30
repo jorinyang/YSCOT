@@ -748,7 +748,7 @@ function remoteView(){
   const cards=(state.cards||[]).map(function(c){return {id:c.id,theme:c.theme,type:c.type}});
   const active=activeCard(ctxState());
   return {
-    ok:true,room:ctxRoom(),title:roomTitle,materialOpen:!!cfg.materialOpen,hwOpen:!!cfg.hwOpen,groupsEnabled:groupsOn(),reviewEnabled:reviewOn(),hwCount:hwCountOn(),screenView:cfg.screenView||'data',screenDataTab:cfg.screenDataTab||'base',
+    ok:true,room:ctxRoom(),title:roomTitle,closed:!!state.closure,materialOpen:!!cfg.materialOpen,hwOpen:!!cfg.hwOpen,groupsEnabled:groupsOn(),reviewEnabled:reviewOn(),hwCount:hwCountOn(),screenView:cfg.screenView||'data',screenDataTab:cfg.screenDataTab||'base',
     screenView:cfg.screenView||'data',workshopOpen:!!cfg.workshopOpen,
     groups:groups,
     roll:{active:!!roll.active,name:roll.name||'',round:roll.round||0},
@@ -808,7 +808,7 @@ function pptxPageCount(buf){
 function controllerView(){
   const v=remoteView(),metrics=totals(),cfg=state.config||{};
   return {
-    ok:true,room:v.room,courseFiles:courseFiles(),
+    ok:true,room:v.room,closed:v.closed,courseFiles:courseFiles(),
     config:{
       screenView:v.screenView,screenDataTab:v.screenDataTab,materialOpen:v.materialOpen,
       workshopOpen:v.workshopOpen,activeCard:v.activeCard?.id||'',wsMinutes:cfg.wsMinutes,slide:Number(cfg.slide)||0,
@@ -842,7 +842,7 @@ function adminView(fileStatus=false,compact=false,scope,teacher){
     const p=k.split('||'),st=state.students[p[0]]||{},sub=state.submissions[k];
     if(compact)return {task:p[1]};
     return {key:k,studentKey:p[0],name:st.name||p[0],tail:st.tail||'',task:p[1],slot:fileStatus?reviewSlot(ctxState(),'homework',k,teacher):undefined,basis:fileStatus?Assessment.basis(ctxState(),sub,p[1]):undefined,text:sub.text||'',note:sub.note||'',reviews:fileStatus?(sub.reviews||[]).slice(-3).map(r=>({at:r.at,by:r.by,reason:r.reason,previous:{total:r.previous?.total,feedback:r.previous?.feedback}})):undefined,jsonScore:sub.jsonScore,partial:!!sub.partial,revision:fileStatus?Assessment.submissionVersion(ctxState(),k):undefined,fileName:sub.fileName||'',q1:sub.q1||'',q2:sub.q2||'',q3:sub.q3||'',files:fileStatus?gradingFiles(sub,p[0]):sub.files||[],at:sub.at,manual:sub.manual||[],score:sub.score||null}; });
-  return {ok:true,title:cachedRoomMeta(ctxRoom()).title||'课堂 '+ctxRoom(),closed:!!state.closure,homework:work,currentHomework:compact&&work.scope==='all'?totals('current').work:undefined,courseFiles:courseFiles(),timer:Clock.state(state.timer),workshopOpen:!!(state.config&&state.config.workshopOpen),quiz:quizInfo,model:publicModel(),config:{...state.config,model:undefined},taskRevision:Assessment.taskVersion(ctxState()),retiredTasks:state.retiredTasks||{},groupsEnabled:groupsOn(),reviewEnabled:reviewOn(),hwCount:hwCountOn(),votePresets:state.votePresets||[],cards:state.cards||[],materials:state.materials||[],rubrics:state.rubrics||{},activeCard:(state.config&&state.config.activeCard)||'',activeCardData:(function(){var c=(state.cards||[]).filter(function(x){return x.id===(state.config&&state.config.activeCard)})[0];return c?{theme:c.theme,type:c.type,content:c.content,attrs:c.attrs}:null;})(),tasks:state.tasks||[],hwOpen:!!(state.config&&state.config.hwOpen),buzz:state.buzz||{enabled:false,running:false,winner:''},students:Array.from(members,([key,score])=>({...state.students[key],key,...score})),groups,counts,roll:state.roll||{active:false},poll:{active:state.poll.active,question:state.poll.question,options:state.poll.options,votes:state.poll.votes,results,startedAt:state.poll.startedAt},submissions:subs,updatedAt:state.updatedAt};
+  return {ok:true,title:cachedRoomMeta(ctxRoom()).title||'课堂 '+ctxRoom(),closed:!!state.closure,homework:work,currentHomework:compact&&work.scope==='all'?totals('current').work:undefined,courseFiles:courseFiles(),timer:Clock.state(state.timer),workshopOpen:!!(state.config&&state.config.workshopOpen),quiz:quizInfo,model:publicModel(),config:{...state.config,model:undefined},taskRevision:Assessment.taskVersion(ctxState()),retiredTasks:state.retiredTasks||{},groupsEnabled:groupsOn(),reviewEnabled:!state.closure&&reviewOn(),hwCount:hwCountOn(),votePresets:state.votePresets||[],cards:state.cards||[],materials:state.materials||[],rubrics:state.rubrics||{},activeCard:(state.config&&state.config.activeCard)||'',activeCardData:(function(){var c=(state.cards||[]).filter(function(x){return x.id===(state.config&&state.config.activeCard)})[0];return c?{theme:c.theme,type:c.type,content:c.content,attrs:c.attrs}:null;})(),tasks:state.tasks||[],hwOpen:!!(state.config&&state.config.hwOpen),buzz:state.buzz||{enabled:false,running:false,winner:''},students:Array.from(members,([key,score])=>({...state.students[key],key,...score})),groups,counts,roll:state.roll||{active:false},poll:{active:state.poll.active,question:state.poll.question,options:state.poll.options,votes:state.poll.votes,results,startedAt:state.poll.startedAt},submissions:subs,updatedAt:state.updatedAt};
 }
 /* 【JSON 解读模块·临时】解析考试结果 JSON，提取评分（总分/等级/姓名/提示次数/各题得分）。
    通用字段名匹配（中/英），兼容不同 JSON 结构；解析不出的字段留 null，raw 保留原始 JSON。
@@ -1008,7 +1008,7 @@ async function mcpHandle(msg, mcpTeacher, mcpBase){
     setRoom(room);
     if(!Roles.granted(mcpTeacher,Roles.mcpAction(name),()=>access(mcpTeacher,room))) return reply({isError:true,content:[{type:'text',text:'当前角色没有这项场次权限'}]});
     try{
-      if(scoped&&state.closure&&!['remote.state','room.state','homework.list','homework.download','report.export','screen.url'].includes(name))
+      if(scoped&&state.closure&&!(name==='quiz.plan'&&a.action!=='save')&&!['remote.state','room.state','homework.list','homework.download','report.export','screen.url'].includes(name))
         return reply({isError:true,content:[{type:'text',text:'本场已结束，请由场次负责人在协作图重新开启'}]});
       if(name==='room.create'){ const code=createRoom(a.title,a.city,a.date,mcpTeacher&&mcpTeacher.id,a.province,a.project,a.sample); return reply({content:[{type:'text',text:JSON.stringify({code,urls:{ops:'/ops?room='+code,screen:'/screen?room='+code}})}]}); }
       if(name==='room.list') return reply({content:[{type:'text',text:JSON.stringify(listRooms(mcpTeacher))}]});
@@ -2104,7 +2104,7 @@ async function serve(req,res){
     return send(res,200,{ok:true,group:g,perf});
   }
   if(p==='/api/screen/tab' && req.method==='POST'){ const b=await readBody(req); const t=String(b.tab||''); if(['base','poll','groups','homework','quiz'].indexOf(t)<0) return send(res,400,{ok:false,error:'tab 不支持'}); state.config=state.config||{}; state.config.screenDataTab=t; state.config.screenView='data'; state.updatedAt=new Date().toISOString(); save(); return send(res,200,{ok:true,screenView:'data',screenDataTab:t}); }
-  if(p==='/api/screen')return send(res,200,{...screenView(u.searchParams.get('scope')),canOperate:Roles.allows(access(getTeacher(req),ctxRoom()),'operate')});
+  if(p==='/api/screen')return send(res,200,{...screenView(u.searchParams.get('scope')),canOperate:!state.closure&&Roles.allows(access(getTeacher(req),ctxRoom()),'operate')});
   if(p==='/api/stream'){
     res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-cache','Connection':'keep-alive','Access-Control-Allow-Origin':'*'});
     res.write('retry: 3000\n\n');

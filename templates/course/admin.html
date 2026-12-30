@@ -69,7 +69,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
       <a id="opsScreen" class="btn primary" href="#" target="_blank" rel="noopener"><i data-icon="screen"></i>打开大屏</a>
     </div>
   </div>
-  <p id="closedSession" class="ys-score-note" hidden>本场已结束，现有学习记录与原件保留。如需继续授课，请由负责人进入「本场协作」重新开启。</p>
+  <p id="closedSession" class="ys-score-note" hidden>本场已结束，现有学习记录与原件保留。如需继续授课，请由负责人到<a id="opsReopen" class="ys-link">本场协作</a>重新开启。</p>
   <nav class="tabs" aria-label="课堂后台">
     <button class="tabbtn on" data-tab="class">课堂管理</button>
     <button class="tabbtn" data-tab="hw">作业工作台</button>
@@ -91,6 +91,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
       <button data-zone="workshop" aria-label="工作坊与素材"><span>工作坊与素材</span><span>工作坊</span></button>
     </nav>
     <div id="zones">
+    <fieldset class="room-controls" id="opsLive" aria-label="课堂操作">
     <section class="zone zone-interact" data-panel="interact">
       <div class="poll-column">
         <div class="card" id="opsPoll">
@@ -169,6 +170,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   </div>
 
     </section>
+    </fieldset>
     <section class="zone" data-panel="students" hidden>
       <div class="card">
         <div class="section-title">
@@ -176,9 +178,10 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
           <label class="roster-filter"><i data-icon="search"></i><input id="rosterFilter" type="search" aria-label="搜索姓名、尾号或分组" placeholder="姓名、尾号或分组"></label>
         </div>
         <div class="ys-score-note"><select aria-label="作业统计范围" class="ys-scope" data-work-scope><option value="current">当前任务</option><option value="all">全部轮次</option></select><span id="scoreFormula"></span><span class="small" id="overLimit" data-tone="warn"></span></div>
-        <div id="studentsBox"></div>
+        <fieldset class="room-controls" id="opsRoster" aria-label="学员操作"><div id="studentsBox"></div>
         <p id="noMatches" class="ys-empty" hidden>没有匹配的学员</p>
         <div class="roster-clear"><button class="btn sm danger" id="clearStudents" disabled data-requires="manage">清空全部学员</button><span data-restriction="manage" class="muted small" hidden>移除学员与清空名单请联系场次负责人</span></div>
+        </fieldset>
       </div>
     </section>
     </div>
@@ -416,6 +419,9 @@ async function refresh(){
   state=data;
   document.getElementById('opsFlow').href=YSStudio.route('/collaboration');
   document.getElementById('closedSession').hidden=!data.closed;
+  document.getElementById('opsReopen').href=YSStudio.route('/collaboration')+'#overview/6';
+  document.getElementById('opsLive').disabled=document.getElementById('opsRoster').disabled=!!data.closed;
+  document.body.toggleAttribute('data-ended',!!data.closed);
   document.getElementById('reviewLog').hidden=!YSAccess.can(state.role,'export');
   document.getElementById('reviewLog').href=YSStudio.route('/api/admin/reviews.json');
   render();

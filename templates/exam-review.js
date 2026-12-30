@@ -61,7 +61,7 @@ window.YSExamReview=(()=>{
     const data=await api('quiz/student',{key,archive,original});
     if(owner&&!owner.open)return;
     const {student,items,revision}=data;
-    const readOnly=!!archive&&!amend||!items.length;
+    const closed=document.body.hasAttribute('data-ended'),readOnly=closed||!!archive&&!amend||!items.length;
     const short=items.filter(q=>q.type==='short'&&String(q.userAnswer||'').trim());
     const canAssist=short.length&&!readOnly&&!archive;
     let dirty=false,proposal;
@@ -73,12 +73,12 @@ window.YSExamReview=(()=>{
         ${data.reviews.map(x=>`<p class="st-hint">${e(date(x.at))}　${e(x.by?.name||'旧记录')} · ${e(x.reason||'无备注')}　调整前 ${x.previous==null?'待评':x.previous+' 分'}</p>`).join('')}</details>`:''}
         ${canAssist?reviewTools(model,'勾选题目的题干、参考、评分点与作答副本','建议简答题得分',excerptPreview(short)):''}
         ${items.length?`<div class="st-row"><div class="st-button-row" data-scope><button data-part="all" aria-pressed="true">全部试题</button>${items.some(q=>q.type==='short')?'<button data-part="short" aria-pressed="false">只看简答</button>':''}</div>
-        <span class="st-hint">${readOnly?'已归档，原卷与原分保持不变':archive?'另记补评，已公布的成绩会同步更新。':'可逐题调整，收卷并公布成绩后可查看反馈。'}</span></div>`:''}
-        ${items.length?items.map(q=>renderItem(q,readOnly,!archive&&!data.active)).join(''):'<div class="st-empty">这份历史记录只有成绩汇总，未保留对应试卷。</div>'}
+        <span class="st-hint">${closed?'本场已结束，原卷与成绩仅供查看':readOnly?'已归档，原卷与原分保持不变':archive?'另记补评，已公布的成绩会同步更新。':'可逐题调整，收卷并公布成绩后可查看反馈。'}</span></div>`:''}
+        ${items.length?items.map(q=>renderItem(q,readOnly,!closed&&!archive&&!data.active)).join(''):'<div class="st-empty">这份历史记录只有成绩汇总，未保留对应试卷。</div>'}
         ${readOnly?'':YSReview.recorder(amend||!data.pending)}`,
       foot:`<b id="reviewSum" class="st-hint" role="status"></b><button class="btn ghost" data-dismiss>${readOnly?'关闭':'取消'}</button>
         ${archive&&readOnly&&!original&&data.amended?'<button class="btn ghost" data-hist-original>查看原分</button>':''}
-        ${archive&&readOnly&&!original&&items.length?'<button class="btn" data-amend-exam>另记补评</button>':''}
+        ${!closed&&archive&&readOnly&&!original&&items.length?'<button class="btn" data-amend-exam>另记补评</button>':''}
         ${readOnly?'':'<button class="btn primary" id="reviewSave">确认成绩</button>'}`});
     const cards=Array.from(dlg.node.querySelectorAll('[data-exam-index]'));
     dlg.node.querySelectorAll('[data-part]').forEach(b=>b.onclick=()=>{

@@ -214,7 +214,7 @@ window.YSExam=(()=>{
     YS.change($('planCount'),count||0);YS.change($('planPoints'),points||0);
     const values=R.types.map(t=>config.counts[t]*config.scores[t]);
     update($('paperBalance'),segments(values,points)+`<div class="exam-legend">${R.types.map((t,i)=>`<span>${R.names[t]}　${R.sum([values[i]])} 分</span>`).join('')}</div>`);
-    const message=q.paper?.active?'本场考试进行中，请先收卷。':q.pending?'还有 '+q.pending+' 份答卷待复核，请先确认成绩。':
+    const message=state.closed?'本场已结束，仍可预览试题。重新开启后才能保存待发卷。':q.paper?.active?'本场考试进行中，请先收卷。':q.pending?'还有 '+q.pending+' 份答卷待复核，请先确认成绩。':
       held?'有未入库的草稿，请先返回题库确认或放弃。':!loaded?'正在核对题库版本…':errors.join('，');
     $('scorePolicy').textContent='选择、判断、填空按标准答案判分。'+(config.counts.short?'已作答的简答题由讲师复核，可选用模型建议。':'讲师可在阅卷时纠正单题评分。');
     msg($('planIssue'),message,'warn');
@@ -298,10 +298,10 @@ window.YSExam=(()=>{
     YS.change($('examAverage'),q.avg??'—');
     $('quizClose').hidden=!active;
     $('releaseGrades').hidden=active||q.paper?.published!==false;
-    $('releaseGrades').disabled=!!q.pending;
+    $('releaseGrades').disabled=!!q.pending||!!state.closed;
     if(q.paper?.published===false)$('examStatus').textContent+=' · 成绩待统一公布';
-    $('quizClear').disabled=!YSAccess.can(state.role,'manage')||active||!q.paper||!!q.pending;
-    $('quizResetBank').disabled=!YSAccess.can(state.role,'manage')||active||!!q.pending||!R.sum(Object.values(q.bank))||bankPanel.hasDraft();
+    $('quizClear').disabled=!!state.closed||!YSAccess.can(state.role,'manage')||active||!q.paper||!!q.pending;
+    $('quizResetBank').disabled=!!state.closed||!YSAccess.can(state.role,'manage')||active||!!q.pending||!R.sum(Object.values(q.bank))||bankPanel.hasDraft();
     const progress=state.students.length?Math.min(1,q.answered/state.students.length):0;
     shell.querySelector('.exam-head-track i').style.transform='scaleX('+progress+')';
     const mark=shell.querySelector('[data-step=review] b');
@@ -360,7 +360,7 @@ window.YSExam=(()=>{
     }
     if(first||assigned){select(assigned||((q.paper?.active||q.pending)&&!bankPanel.hasDraft()?'review':'bank'),false);assigned=false;}
     header();
-    const active=!!q.paper?.active, key=q.paper?.id||q.paper?.at||'';
+    const active=!!q.paper?.active, key=[q.paper?.id||q.paper?.at||'',!!state.closed].join(':');
     if(!bank||bank.revision!==q.revision)load();
     else if(active!==lastActive||key!==lastPaper||first)bankPanel.sync();
     if(step==='review')reviewPanel.sync();

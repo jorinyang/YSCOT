@@ -84,6 +84,9 @@ function conditions(st,meta,desk,counts,model,plan){
   const current=assets.open?assets.items.filter(f=>f.released).length:0;
   const counted=counts.quizReceived+counts.quizMissing;
   const published=paper&&paper.published!==false;
+  const heldRounds=(st.history?.quizzes||[]).filter(x=>x.published===false&&!st.supplements?.[x.id]?.releasedAt&&
+    (x.answered||Object.keys(x.answers||{}).length)).length+
+    Number(paper?.published===false&&counts.quizReceived>0);
   const hold=[];
   const blocker=(why,step,list)=>{if(why)hold.push({why,step,list});};
   if(paper?.active)blocker('请先收卷','exam/4','quizMissing');
@@ -132,7 +135,7 @@ function conditions(st,meta,desk,counts,model,plan){
     corrections:[live.corrections+' 条待回复',live.corrections?'请核对原始记录后答复学员':''],
     export:[counts.signed+' 人课堂记录',hold.length?'部分记录可能还会变化':'','signed']
   };
-  return {notes,hold,examPhase,live,hasExam:!!paper,hasRoster:!!st.expectedRoster?.rows?.length,
+  return {notes,hold,examPhase,live,heldRounds,hasExam:!!paper,hasRoster:!!st.expectedRoster?.rows?.length,
     taskCount:hasTask,totalGrading:live.grading,expected:st.expectedRoster?.rows?.length||0};
 }
 
@@ -167,7 +170,7 @@ export function dashboard(st,meta,desk,model,plan,room){
   if(!st.closure&&steps['overview/6'])steps['overview/6'].count=hold.length+' 项待办';
   const closure=st.closure||null;
   const rosterVersion=version([st.expectedRoster||null,Object.keys(st.students||{})]);
-  const revision=version([room,counts,hold,closure,desk.revision,rosterVersion,
+  const revision=version([room,counts,hold,closure,desk.revision,rosterVersion,stats.heldRounds,
     st.quiz?.paper?.id||st.quiz?.paper?.at,st.quiz?.answers,current,st.reviewEvents?.length,st.corrections?.length]);
   return {room,title:meta.title||'课堂 '+room,manager,me,team:desk.team,closure,revision,rosterVersion,stats,
     counts,lists,steps,todo,live:live.live,blockers:hold,events:events.filter(x=>manager||x.by?.id===me.id||x.to?.id===me.id||
@@ -188,7 +191,9 @@ export function change(st,d,b){
       requireValid(!d.blockers.length,'仍有待处理事项，请逐项核对后再结束本场',409);
       requireValid(!d.counts.quizMissing&&!d.counts.workMissing&&!d.counts.absent||note,
         '还有未提交或未签到的记录，请填写处理说明');
+      requireValid(!d.stats.heldRounds||note,'还有未公布的成绩，请先公布或说明保留原因');
       event.counts=d.counts;
+      event.heldRounds=d.stats.heldRounds;
       patch.closure=event;
     }else{
       requireValid(st.closure,'本场尚未结束',409);

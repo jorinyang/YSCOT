@@ -108,6 +108,9 @@
     const count=p.count??Object.keys(p.votes||{}).length,view=['workshop','course'].includes(cfg.screenView)?cfg.screenView:'data';
     const tab=cfg.screenDataTab||'base',scene=view==='data'?tab:view;
     $('offline').hidden=true;$('connect').classList.remove('is-error');$('connect').textContent='已连接';
+    $('remoteEnded').hidden=!d.closed;
+    $('remoteHandoff').href='/collaboration'+query+'#overview/6';
+    $('remoteControls').disabled=!!d.closed;
     $('present').textContent=(d.studentCount??d.students?.length??0)+' 名学员';
     YS.change($('onAir'),views[scene]||'课堂概况');
     $('detail').textContent=({poll:p.question?(p.active?'进行中，':'已结束，')+count+' 人已投票':'暂无投票',quiz:(quiz.answered||0)+' 人已答题',homework:(d.submissionCount??d.submissions?.length??0)+' 份作业',workshop:YSLessonClock.read(d.timer).label,groups:d.groupsEnabled?(d.groups||[]).length+' 个小组':'个人计分',course:'课件由授课大屏展示'})[scene]||'场次 '+room;
@@ -164,7 +167,7 @@
     }finally{if(request===version)loading=false}
   }
   async function send(button,path,params,feedback){
-    if(!state||writing||button.disabled)return;
+    if(!state||state.closed||writing||button.disabled)return;
     writing=true;version++;loading=false;
     if(path==='slide')$('courseFile').disabled=true;
     button.setAttribute('aria-busy','true');

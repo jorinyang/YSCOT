@@ -61,16 +61,17 @@ window.YSAssignments=(()=>{
       draw();
     }else if(!dirty&&!editing&&revision!==d.taskRevision){reset();draw();}
     const label=$('hwLabel');
-    label.textContent=(d.hwOpen?'提交中':'未开放提交')+' · '+(d.reviewEnabled===false?'评审关闭':'可评分');
+    label.textContent=d.closed?'本场已结束 · 仅查看':(d.hwOpen?'提交中':'未开放提交')+' · '+(d.reviewEnabled===false?'评审关闭':'可评分');
     label.dataset.live=String(d.hwOpen);
     const toggle=$('hwOpenBtn'),blank=!d.hwOpen&&!R.taskList(d).length;
     toggle.textContent=d.hwOpen?'关闭提交':blank?'先保存作业':'开启提交';
-    toggle.disabled=blank;toggle.title=blank?'需要先保存一份作业才能开启提交':d.hwOpen?'关闭全班作业提交，指定补交仍然有效':'允许全班提交本轮作业';
+    toggle.disabled=blank||!!d.closed;toggle.title=blank?'需要先保存一份作业才能开启提交':d.hwOpen?'关闭全班作业提交，指定补交仍然有效':'允许全班提交本轮作业';
     if(!$('reviewBtn').hasAttribute('aria-busy')){
-      $('reviewBtn').disabled=false;
+      $('reviewBtn').disabled=!!d.closed;
       $('reviewBtn').textContent=d.reviewEnabled===false?'开启评审':'暂停评审';
       $('reviewBtn').title=d.reviewEnabled===false?'允许评审当前及往期作业':'暂停保存当前及往期作业评分';
     }
+    for(const btn of root.querySelectorAll('[data-do=generate]'))btn.disabled=!!d.closed;
     rail();status();
   }
   function reset(){
@@ -96,7 +97,7 @@ window.YSAssignments=(()=>{
     $('hwDraftHint').dataset.tone=conflict?'error':dirty?'warn':'good';
     $('hwDraftHint').textContent=conflict?'课堂设置已变化，请导出草稿后重新载入':dirty?(restored?'已恢复本标签页草稿 · 尚未保存':'本次更改尚未保存'):'与课堂设置一致';
     $('hwDock').querySelector('[data-do=restore]').hidden=!dirty&&!conflict;
-    $('hwTaskSave').disabled=!dirty||conflict||editing||!tasks.length;
+    $('hwTaskSave').disabled=!!state.closed||!dirty||conflict||editing||!tasks.length;
     $('hwDock').hidden=!tasks.length;
   }
   function change(){

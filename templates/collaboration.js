@@ -42,6 +42,10 @@ window.YSTeamFlow=(()=>{
         update(box,`<div class="relay-title"><h2>本场协作 <span>${d.closed?'已结束':d.stats.examPhase}</span></h2>
           <a class="ys-link" id="roomBoard" href="${path}">${d.todo?'待交接 '+d.todo+' 项 · ':''}打开协作图 ${icon('arrow')}</a></div>
           <div class="relay-stats">${stats(d,true)}</div>`);
+        $('mobileInvite').disabled=$('enlarge').disabled=!!d.closed;
+        $('qrHeader').querySelector('h2').textContent=d.closed?'本场已结束 · 原学员可查记录':'扫码加入课堂';
+        const link=$('invite').querySelector('[data-copy=join]');
+        if(link)link.hidden=!!d.closed;
         box.hidden=false;
       }catch(err){
         box.hidden=false;update(box,`<a href="${path}" class="ys-link">本场协作暂未更新，重新查看 ${icon('arrow')}</a>`);
@@ -166,11 +170,11 @@ function openList(k){
       showTray();return;
     }
     const action=d.closure?'reopen':'finish',label=actions[action];
-    const c=d.counts,missing=c.absent||c.workMissing||c.quizMissing;
+    const c=d.counts,missing=c.absent||c.workMissing||c.quizMissing,held=d.stats.heldRounds;
     GTSC.dialog({title:label+' · '+room,danger:!d.closure,fields:[
       {name:'confirm',label:'输入场次码 '+room+' 确认',required:true,full:true,hint:d.closure?'重新开放本场教学操作，仍需按需开启提交与考试。':
-        '暂停新签到与教学写入，保留原记录、原件和学员查询。当前已签到 '+c.signed+' 人，未交作业 '+c.workMissing+' 份，未交卷 '+c.quizMissing+' 人，应到未签到 '+c.absent+' 人。'},
-      {name:'note',label:d.closure?'重新开启原因':missing?'未交或未签到的处理说明':'结课说明',type:'textarea',required:!!(d.closure||missing),full:true}
+        '暂停新签到与教学写入，保留原记录、原件和学员查询。当前已签到 '+c.signed+' 人，未交作业 '+c.workMissing+' 份，未交卷 '+c.quizMissing+' 人，应到未签到 '+c.absent+' 人。'+(held?'另有 '+held+' 轮成绩未公布。结课后需重新开启才可公布。':'')},
+      {name:'note',label:d.closure?'重新开启原因':held?'未公布成绩及其他未结事项的处理说明':missing?'未交或未签到的处理说明':'结课说明',type:'textarea',required:!!(d.closure||missing||held),full:true}
     ],submitText:label,onSubmit:v=>apply({action,revision:d.revision,...v},d.closure?'本场已重新开启':'已记录结课确认，原记录保留')});
   }
 

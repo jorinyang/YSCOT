@@ -169,3 +169,8 @@ table{border-collapse:collapse;width:100%}table th{color:var(--ink2)!important}t
 .ys-model-message[data-kind=warn],.ys-model-message[data-kind=dirty]{color:#ffc77c}
 .ys-model-message[data-kind=good]{color:#afe4a3}
 @media(max-width:620px){.ys-model-fields{grid-template-columns:minmax(0,1fr)}.ys-model-title h2{font-size:18px}.ys-model label{font-size:15px}}
+
+fieldset.room-controls{min-inline-size:0;max-width:100%;padding:0;border:none;margin:0}
+fieldset.room-controls:disabled :is(input,select,textarea,button):disabled{cursor:not-allowed;opacity:.54}
+#closedSession,#gradingEnded,#remoteEnded{padding:12px 15px;margin:8px 0 18px;border:1px solid var(--border-strong);border-radius:12px;background:var(--card);font-size:14px;color:var(--ink2);line-height:1.7}
+:is(#closedSession,#gradingEnded,#remoteEnded) .ys-link{color:var(--lime);padding:0 5px}

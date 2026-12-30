@@ -13,12 +13,14 @@
 <main>
   <div class="remote-heading"><h1 id="remoteTitle">投屏控制</h1><span class="ys-badge" id="connect" role="status">连接中</span></div>
   <div class="remote-alert" id="offline" role="alert" hidden>状态更新失败，请检查网络。<button id="retry" class="btn">重试</button></div>
+  <p id="remoteEnded" class="ys-score-note" role="status" hidden>本场已结束，遥控器仅供查看。<a class="ys-link" id="remoteHandoff">本场协作</a></p>
   <nav id="padNav" aria-label="遥控功能">
     <button data-pad="display" aria-pressed="true"><i data-icon="screen"></i>投屏</button>
     <button data-pad="action"><i data-icon="bolt"></i>互动</button>
     <button data-pad="score"><i data-icon="award"></i>计分</button>
     <button data-pad="work"><i data-icon="timer"></i>工作坊</button>
   </nav>
+  <fieldset class="room-controls" id="remoteControls" disabled aria-label="本场遥控操作">
   <div id="display" class="pad">
     <section class="monitor">
       <div class="monitor-meta"><span>当前投屏</span><span id="present"></span></div>
@@ -87,5 +89,6 @@
       <div class="pair"><button class="btn" id="cardPush">推送卡片</button><button class="btn" id="cardWithdraw">撤回卡片</button></div>
     </section>
   </div>
+  </fieldset>
 </main><script src="/dialog.js"></script><script src="/lifecycle.js"></script><script src="/remote.js"></script>
 </body></html>

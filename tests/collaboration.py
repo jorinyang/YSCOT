@@ -72,5 +72,24 @@ def queues(browser, teacher, base):
     v.c.close()
 
 
+def intentional_hold(browser,teacher,base):
+    r=Room(teacher)
+    r.join(A)
+    r.bank({'judge':[dict(q='尚未公布的本轮',answer='对')]})
+    cfg=dict(mode='seq',counts=dict(judge=1),scores=dict(judge=5),results='manual')
+    for _ in range(2):
+        r.publish(cfg)
+        r.submit()
+        r.close()
+    def current():return r.get('admin/collaboration')
+    assert current()['stats']['heldRounds']==2
+    finish=dict(action='finish',confirm=r.code,revision=current()['revision'])
+    r.admin('collaboration',finish,400)
+    r.admin('quiz',dict(action='release',paperId=r.own()['quiz']['id']))
+    r.admin('collaboration',dict(finish,note='待复盘'),409)
+    assert current()['stats']['heldRounds']==1
+    done=r.admin('collaboration',dict(finish,revision=current()['revision'],note='上轮只作诊断，保留到复盘'))
+    assert done['closure']['heldRounds']==1 and r.own()['quiz']['myScore']==5
+
 if __name__=='__main__':
-    check(queues)
+    check(queues,intentional_hold)

@@ -140,6 +140,7 @@ window.YSHistory=(()=>{
           `<a class="st-inline" href="/api/file?record=${encodeURIComponent(x.id)}&amp;i=${i}&amp;room=${encodeURIComponent(YSStudio.room())}" target="_blank" rel="noopener">${icon('download')} ${e(f.name)}</a>`:
           `<span class="st-danger">${e(f.name)} · 原附件未找到</span>`).join('')}
         <p class="st-confirm">${e(data.text||'没有可展示的正文，请查看附件。')}</p>`,foot:'<button class="btn" data-dismiss>关闭</button><button class="btn primary" data-amend-work>另记补评</button>'});
+    dlg.q('[data-amend-work]').hidden=document.body.hasAttribute('data-ended');
     dlg.q('[data-amend-work]').onclick=()=>amendWork(x,data,dlg);
   }
   async function exam(x){
@@ -153,6 +154,7 @@ window.YSHistory=(()=>{
         <div data-list></div>`,
       foot:`<button class="btn" data-inspect ${data.summaryOnly||!x.answered?'disabled':''}>逐题分析</button><button class="btn primary" data-dismiss>关闭</button>`});
     const publish=dlg.q('[data-publish-old]');
+    if(publish)publish.hidden=document.body.hasAttribute('data-ended');
     if(publish)publish.onclick=async()=>{
       if(!await YSStudio.confirm('公布往期成绩？','通过历史身份核验的学员将看到本轮成绩与评语。','确认公布'))return;
       await dlg.act(publish,async()=>{await api('history/release',{id:x.id});publish.replaceWith('已公布');await load();});

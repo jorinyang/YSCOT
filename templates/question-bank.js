@@ -264,12 +264,14 @@ window.YSBank=(()=>{
       update($('bankFilters'),['',...types].map(t=>`<button data-filter="${t}" aria-pressed="${t===type}">${names[t]||'全部'} ${t?bank.filter(x=>x.type===t).length:bank.length}</button>`).join(''));
       const display=bank.map((q,i)=>({q,i,source:q.source})).filter(({q})=>(!type||q.type===type)&&[q.q,q.sourceId,q.citation,q.topic].join(' ').toLowerCase().includes(query));
       page=Math.min(page,Math.max(1,Math.ceil(display.length/8)));
-      update($('savedQuestions'),listHtml(display,{prefix:'saved',page,editable:!state.quiz.paper?.active&&!draft}));
+      update($('savedQuestions'),listHtml(display,{prefix:'saved',page,editable:!state.closed&&!state.quiz.paper?.active&&!draft}));
     }
     function drawDraft(scroll=false){
       const pane=$('examPreview');
       pane.hidden=!draft;
-      $('quizGen').disabled=$('pickQuizFile').disabled=!!draft;
+      const closed=!!getState().closed;
+      $('quizGen').disabled=$('pickQuizFile').disabled=closed||!!draft;
+      $('quizManual').disabled=closed;
       if(!draft){drawBank();return;}
       checked=R.inspect(draft.list,draft.mode==='append'?bank:[]).map((row,i)=>({...row,i,source:[draft.list[i].importRow,draft.list[i].source].filter(Boolean).join(' · ')}));
       const invalid=checked.filter(row=>row.error), duplicates=checked.filter(row=>row.duplicate);
@@ -297,7 +299,7 @@ window.YSBank=(()=>{
       if(size>2000)warn.push('题库将超过 2000 道，请减少题数。');
       if(!size)warn.push('至少保留一道题。');
       msg($('examWarning'),warn.join('\n'),'warn');
-      $('quizCommit').disabled=!!invalid.length||stale||!!active||size>2000||!checked.length;
+      $('quizCommit').disabled=closed||!!invalid.length||stale||!!active||size>2000||!checked.length;
       $('quizCommit').textContent=draft.mode==='replace'?'确认替换':'确认追加';
       $('examDecision').textContent=invalid.length?'请先处理 '+invalid.length+' 道问题题目':bank.length+' 道 → '+size+' 道 · '+(draft.mode==='replace'?'将替换本场题库':'原有试题保留');
       drawBank();
