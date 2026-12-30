@@ -10,7 +10,7 @@ window.YSReview=(()=>{
     <div class="st-hint" data-personal></div><div role="status" data-draft-msg class="st-hint"></div>
     <div class="st-stack" data-recovery hidden></div></section>`;
 
-  function mount(root,{kind,key,slot,revision,read,apply,changed,park}){
+  function mount(root,{kind,key,slot,revision,read,apply,changed,park,archive}){
     const el=root.querySelector('[data-recorder]'),q=s=>el.querySelector(s);
     const localKey='review/'+slot.id,area=q('[data-recovery]'),status=q('[data-draft-msg]');
     const reason=q('[data-change-note]'),store=q('[data-save-draft]');
@@ -28,7 +28,7 @@ window.YSReview=(()=>{
     reason.oninput=auto;
     async function persist(action){
       const data=snapshot();
-      const result=await api('review-draft',{kind,key,action,revision,draftRevision:slot.draft?.id||'',data});
+      const result=await api('review-draft',{kind,key,archive,action,revision,draftRevision:slot.draft?.id||'',data});
       slot=result.slot;
       if(action==='save'&&JSON.stringify(snapshot())===JSON.stringify(data))park();
       if(action==='clear'||JSON.stringify(snapshot())===JSON.stringify(data)){

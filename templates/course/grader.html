@@ -161,6 +161,13 @@ async function refresh(){
   $('reviewToggle').setAttribute('aria-pressed',String(reviewOpen));
   $('aiRescore').hidden=!reviewOpen;
   YSGrading.sync(st);
+  const asked=new URLSearchParams(location.hash.slice(1)).get('review');
+  if(asked){
+    const item=st.submissions.find(x=>x.key===asked);
+    history.replaceState(null,'',location.pathname+location.search);
+    if(item)YSGrading.open(item.studentKey,item.key);
+    else YS.notice('提交已发生变更，请到教学记录核对原件',true);
+  }
   var body=JSON.stringify([st.students,st.submissions,TASKS,reviewOpen]);
   if(body===lastBody)return;
   lastBody=body;

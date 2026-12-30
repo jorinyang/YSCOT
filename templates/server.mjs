@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import Rules from './assessment-rules.js';
 import {classroomMetrics, quizGroupStats, reportSummary, scopeOf} from './metrics.mjs';
 import * as Assessment from './assessment.mjs';
+import * as Learning from './learning.mjs';
 import {operator,auditEvent,blankAdjustment,reviewSlot,editDraft,reviewPatch} from './reviews.mjs';
 import {planState, newPlan, confirmedPlan} from './exam-plan.mjs';
 import { requireValid, checkVersion } from './assessment.mjs';
@@ -129,10 +130,13 @@ function loadRoom(code){
 // Only cache derived totals between successful writes. File I/O, validation
 // and state changes are synchronous within the current request context.
 const totalsByRoom=new Map();
-function totals(selected){
+function totals(selected,publicOnly=false){
   const code=ctxRoom(),st=ctxState(),scope=scopeOf(selected);
   let entry=totalsByRoom.get(code);
   if(!entry||entry.state!==st){entry={state:st};totalsByRoom.set(code,entry);}
+  if(publicOnly&&st.quiz?.paper?.published===false){
+    return entry['public:'+scope]??=classroomMetrics({...st,quiz:maskedQuiz(st.quiz)},scope);
+  }
   return entry[scope]??=classroomMetrics(st,scope);
 }
 function saveRoom(code,st){
@@ -236,8 +240,8 @@ function writeHistoryArchive(kind,item){
 }
 function quizHistorySummary(x){
   const ans={};
-  Object.keys(x.answers||{}).forEach(function(k){const a=x.answers[k]||{};ans[k]={score:a.pending?null:a.score||0,pending:!!a.pending,total:a.total||0};});
-  return {id:x.id,at:x.at,reason:x.reason,publishedAt:x.publishedAt,closedAt:x.closedAt,mode:x.mode,counts:x.counts||{},scores:x.scores||{},answered:x.answered||0,questionCount:x.questionCount||(x.questions||[]).length,answers:ans,archived:true};
+  Object.keys(x.answers||{}).forEach(function(k){const a=x.answers[k]||{};ans[k]=Learning.markSummary(a,x.audience?.[k]?.learnerId);});
+  return {id:x.id,at:x.at,reason:x.reason,paperId:x.paperId,round:x.round,published:x.published,releasedAt:x.releasedAt,publishedAt:x.publishedAt,closedAt:x.closedAt,mode:x.mode,counts:x.counts||{},scores:x.scores||{},answered:x.answered||0,questionCount:x.questionCount||(x.questions||[]).length,answers:ans,archived:true};
 }
 function historyId(prefix){ return prefix+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7); }
 function pollTotal(){ return state.poll&&state.poll.options?Object.keys(state.poll.votes||{}).length:0; }
@@ -254,7 +258,7 @@ function archiveQuiz(reason,studentKey=''){
   const answers=studentKey?{[studentKey]:q.answers[studentKey]}:q.answers||{};
   const papers=studentKey?{[studentKey]:q.papers?.[studentKey]}:q.papers||{};
   const audience=q.audience?(studentKey?{[studentKey]:q.audience[studentKey]}:{...q.audience}):null;
-  const item={id:historyId('quiz'),at:new Date().toISOString(),reason:reason||'replaced',publishedAt:paper.at||'',closedAt:paper.active?'':paper.closedAt||new Date().toISOString(),mode:paper.mode||q.config&&q.config.mode||'seq',counts:paper.counts||{},scores:paper.scores||{},questions:(paper.questions||[]).map(function(x){return Object.assign({},x)}),paperId:paper.id||paper.at,published:paper.published!==false,audience,papers:{...papers},answers:{...answers},answered:Object.keys(answers).length};
+  const item={id:historyId('quiz'),at:new Date().toISOString(),reason:reason||'replaced',publishedAt:paper.at||'',closedAt:paper.active?'':paper.closedAt||new Date().toISOString(),mode:paper.mode||q.config&&q.config.mode||'seq',counts:paper.counts||{},scores:paper.scores||{},questions:(paper.questions||[]).map(function(x){return Object.assign({},x)}),paperId:paper.id||paper.at,published:paper.published!==false,round:paper.round,releasedAt:paper.releasedAt,audience,papers:{...papers},answers:{...answers},answered:Object.keys(answers).length};
   let archived=false;
   try{ writeHistoryArchive('quizzes',item); archived=true; }catch(e){ console.error('history archive fail',e.message); }
   h.quizzes.push(archived?quizHistorySummary(item):item);
@@ -263,7 +267,7 @@ function archiveQuiz(reason,studentKey=''){
 function archiveSubmission(key,sub,reason){
   if(!sub) return null;
   const h=ensureHistory(); const p=String(key).split('||'); const sk=p[0],tk=p[1]||''; const st=state.students[sk]||{};
-  const item={id:historyId('sub'),at:new Date().toISOString(),archivedAt:new Date().toISOString(),reason:reason||'replaced',key:key,studentKey:sk,storageKey:sub.storageKey||sk,task:tk,taskSnapshot:Assessment.basis(ctxState(),sub,tk),name:st.name||sk.split('|')[0]||'',tail:st.tail||'',text:sub.text||'',note:sub.note||'',q1:sub.q1,q2:sub.q2,q3:sub.q3,reviews:sub.reviews,files:(sub.files||[]).map(function(f){return Object.assign({},f)}),score:sub.score||null,manual:(sub.manual||[]).slice(),batch:sub.batch||'',submittedAt:sub.at||''};
+  const item={id:historyId('sub'),at:new Date().toISOString(),archivedAt:new Date().toISOString(),reason:reason||'replaced',key:key,studentKey:sk,learnerId:sub.learnerId,receiptId:sub.receiptId,storageKey:sub.storageKey||sk,task:tk,taskSnapshot:Assessment.basis(ctxState(),sub,tk),name:st.name||sk.split('|')[0]||'',tail:st.tail||'',text:sub.text||'',note:sub.note||'',q1:sub.q1,q2:sub.q2,q3:sub.q3,reviews:sub.reviews,files:(sub.files||[]).map(function(f){return Object.assign({},f)}),score:sub.score||null,manual:(sub.manual||[]).slice(),batch:sub.batch||'',submittedAt:sub.at||''};
   h.submissions.push(item); return item;
 }
 function beforeCleanup(scope,b){
@@ -283,13 +287,14 @@ function cleanupRoom(b,reset=false){
     if(reset){
       next.history=work.history;
       next.reviewEvents=work.reviewEvents||[];
+      for(const k of ['supplements','corrections','reviewDrafts'])if(work[k])next[k]=work[k];
       next.config.hwCount=0;
       if(work.config?.model)next.config.model=work.config.model;
       next.retiredTasks={...work.retiredTasks,...Object.fromEntries(Rules.taskList(work).map(t=>[t.id,t]))};
       next.materials=(work.materials||[]).map(f=>({...f,released:false}));
     }
     closeActivities(next);
-    next.students={};next.submissions={};
+    next.students={};next.submissions={};next.studyClaims={};next.studyEpochs={};
     next.quiz={...next.quiz,paper:null,answers:{},papers:{},audience:null,plan:null};
     next.updatedAt=new Date().toISOString();
     saveRoom(room,next);
@@ -298,11 +303,12 @@ function cleanupRoom(b,reset=false){
 }
 function historyView(indexOnly=false){
   ensureHistory();
-  const subs=(state.history.submissions||[]).map(function(x){return {id:x.id,at:x.at,archivedAt:x.archivedAt,reason:x.reason,name:x.name,tail:x.tail,task:x.task,key:x.key,studentKey:x.studentKey,files:(x.files||[]).map(function(f){return {name:f.name,size:f.size,path:f.path,at:f.at}}),score:x.score||null,batch:x.batch||'',submittedAt:x.submittedAt||''};});
+  const subs=(state.history.submissions||[]).map(function(x){return {id:x.id,at:x.at,archivedAt:x.archivedAt,reason:x.reason,name:x.name,tail:x.tail,task:x.task,key:x.key,studentKey:x.studentKey,files:(x.files||[]).map(function(f){return {name:f.name,size:f.size,path:f.path,at:f.at}}),score:Learning.amendedWork(ctxState(),x)||null,batch:x.batch||'',submittedAt:x.submittedAt||''};});
   const quizzes=(state.history.quizzes||[]).map(function(x){
-    const ans={}; Object.keys(x.answers||{}).forEach(function(k){const a=x.answers[k]||{};ans[k]={score:a.pending?null:a.score||0,pending:!!a.pending,total:a.total||0};});
+    const effective=Learning.amendedExam(ctxState(),x);
+    const ans={}; Object.keys(effective.answers).forEach(function(k){const a=effective.answers[k]||{};ans[k]={score:a.pending?null:a.score||0,pending:!!a.pending,total:a.total||0};});
     const all=Object.values(ans),graded=all.filter(a=>!a.pending);
-    return {id:x.id,at:x.at,reason:x.reason,publishedAt:x.publishedAt,closedAt:x.closedAt,mode:x.mode,counts:x.counts||{},scores:x.scores||{},answered:x.answered||all.length,
+    return {id:x.id,at:x.at,reason:x.reason,published:effective.paper.published,round:x.round,publishedAt:x.publishedAt,closedAt:x.closedAt,mode:x.mode,counts:x.counts||{},scores:x.scores||{},answered:x.answered||all.length,
       questionCount:x.questionCount||(x.questions||[]).length,answers:indexOnly?undefined:ans,archived:!!x.archived,
       pending:all.length-graded.length,avg:graded.length?Math.round(Rules.sum(graded.map(x=>x.score))/graded.length*10)/10:null};
   });
@@ -345,6 +351,55 @@ function joinedStudent(name,tail){
   const student=state.students[keyOf(name,tail)];
   requireValid(student,'签到信息已变更，请核对姓名和尾号后重新签到。',409);
   return student;
+}
+// A new enrolment gets a device-bound receipt. Re-entering a name and
+// four digits does not confer access to past results. A teacher can issue
+// a short-lived, single-use code after verifying the learner.
+function applyPatch(patch){
+  saveRoom(ctxRoom(),{...ctxState(),...patch});
+  Object.assign(ctxState(),patch);
+}
+function studyKey(id){return 'ys_study_'+Assessment.version([ctxRoom(),id]).slice(0,12);}
+function studySignature(id,exp){
+  return sign(['ys-study',ctxRoom(),id,state.studyEpochs?.[id]||'1',exp].join('|'));
+}
+function setStudyReceipt(res,id,clear=false){
+  const ttl=clear?0:30*86400,exp=Date.now()+ttl*1000;
+  const value=clear?'':exp+'.'+studySignature(id,exp);
+  res.appendHeader('Set-Cookie',studyKey(id)+'='+value+'; Path=/api/learning; HttpOnly; SameSite=Strict; Max-Age='+ttl);
+}
+function hasStudyReceipt(req,id){
+  if(!id)return false;
+  const prefix=studyKey(id)+'=';
+  const cookie=String(req.headers.cookie||'').split(/;\s*/).find(x=>x.startsWith(prefix));
+  const [exp,sig]=cookie?.slice(prefix.length).split('.')||[];
+  return Number(exp)>Date.now()&&sig===studySignature(id,exp);
+}
+function issueStudyCode(key){
+  const person=state.students[key];
+  requireValid(person&&Object.hasOwn(state.students,key),'请先选择本场学员');
+  const id=person.learnerId||crypto.randomUUID();
+  const code=crypto.randomBytes(6).toString('hex').toUpperCase(),expires=Date.now()+600000;
+  const claims=Object.fromEntries(Object.entries(state.studyClaims||{}).filter(([,x])=>x.expires>Date.now()));
+  claims[id]={digest:sign(['study-code',ctxRoom(),id,code].join('|')),expires};
+  applyPatch({students:{...state.students,[key]:{...person,learnerId:id}},studyClaims:claims});
+  return {ok:true,code,expires};
+}
+function personalLearning(req,res,b){
+  const person=joinedStudent(b.name,b.tail),key=keyOf(b.name,b.tail),id=person.learnerId;
+  if(b.action==='forget'){if(id)setStudyReceipt(res,id,true);return send(res,200,{ok:true});}
+  if(b.action==='claim'){
+    const code=Rules.text(b.code).toUpperCase(),claim=state.studyClaims?.[id];
+    requireValid(claim&&claim.expires>Date.now()&&claim.digest===sign(['study-code',ctxRoom(),id,code].join('|')),
+      '查看码不正确或已过期，请找讲师重新领取',409);
+    const studyClaims={...state.studyClaims};delete studyClaims[id];
+    applyPatch({studyClaims,studyEpochs:{...state.studyEpochs,[id]:crypto.randomUUID()}});
+    setStudyReceipt(res,id);
+    return send(res,200,{ok:true});
+  }
+  if(!hasStudyReceipt(req,id))return send(res,200,{ok:true,needsCode:true});
+  if(b.action==='correct')applyPatch({corrections:Learning.requestCorrection(ctxState(),key,b)});
+  return send(res,200,{ok:true,room:ctxRoom(),...Learning.transcript(ctxState(),key).public});
 }
 function modelCfg(){
   const c=state.config?.model||{};
@@ -451,7 +506,8 @@ function startExam(body){
   const cfg=Assessment.publishPlan(ctxState(),body);
   const questions=quizBuildPaper(cfg);
   requireValid(questions.length,'题库为空，请先备题');
-  const paper={id:crypto.randomUUID(),planId:state.quiz?.plan?.id||'',active:true,at:new Date().toLocaleString('zh-CN'),mode:cfg.mode,counts:cfg.counts,scores:cfg.scores,questions};
+  const round=(state.history?.quizzes||[]).filter(x=>x.reason!=='student_delete').length+(state.quiz?.paper?2:1);
+  const paper={id:crypto.randomUUID(),round,published:cfg.results!=='manual',planId:state.quiz?.plan?.id||'',active:true,at:new Date().toLocaleString('zh-CN'),mode:cfg.mode,counts:cfg.counts,scores:cfg.scores,questions};
   const quiz={...state.quiz,config:cfg,paper,papers:{},audience:{},answers:{}};
   for(const [key,student] of Object.entries(state.students))allocatePaper(quiz,key,student);
   archiveQuiz('replaced');
@@ -459,17 +515,22 @@ function startExam(body){
   state.quiz=quiz;
   return {ok:true,count:questions.length,points:Rules.sum(questions.map(q=>q.score)),mode:cfg.mode};
 }
+function maskedQuiz(quiz){
+  if(quiz.paper?.published!==false)return quiz;
+  return {...quiz,answers:Object.fromEntries(Object.entries(quiz.answers||{}).map(([k,v])=>
+    [k,{at:v.at,total:v.total,pending:true,score:null}]))};
+}
 function studentExam(k){
   const q=state.quiz||{},paper=q.paper;
   const a=q.answers?.[k];
   const qs=paper?.active&&!a?quizPaperFor(k):[];
   const result={id:paper?.id||paper?.at||'',active:!!paper?.active,submitted:!!a,pending:!!a?.pending,
     recordOpen:!!(q.audience?.[k]&&!q.audience[k].openedAt),
-    myScore:a&&!a.pending?a.score:null,total:a?.total??Rules.sum(qs.map(x=>x.score))};
+    withheld:!!a&&paper?.published===false,myScore:a&&paper?.published!==false&&!a.pending?a.score:null,total:a?.total??Rules.sum(qs.map(x=>x.score))};
   if(paper?.active) result.questions=qs.map(x=>({id:x.id,type:x.type,q:x.q,options:x.options||[],score:x.score,
     numeric:x.rule?.mode==='number'?{unit:x.rule.unit||'',tolerance:x.rule.tolerance||'0'}:undefined}));
   // Release comments after the session has ended. Do not include the reference answer.
-  if(a && !paper?.active && !a.pending)result.feedback=Assessment.quizDetail(q,k).items.map(x=>({
+  if(a && paper?.published!==false && !paper?.active && !a.pending)result.feedback=Assessment.quizDetail(q,k).items.map(x=>({
     no:x.no,question:x.question,answer:x.userAnswer,score:x.score,max:x.max,feedback:x.feedback
   }));
   return result;
@@ -513,6 +574,10 @@ function fileContents(name,buf,sub){
 function saveSubmission(key,prev,sub,reason,archive=true){
   const oldLength=state.history?.submissions?.length||0;
   const oldDate=state.updatedAt;
+  const owner=state.students[key.split('||')[0]];
+  owner.learnerId??=crypto.randomUUID();
+  sub.learnerId=owner.learnerId;
+  if(!sub.receiptId||archive)sub.receiptId=crypto.randomUUID();
   sub.taskSnapshot=structuredClone(Assessment.taskFor(ctxState(),key.split('||')[1]));
   if(prev&&archive)archiveSubmission(key,prev,reason);
   state.submissions[key]=sub;
@@ -582,7 +647,7 @@ function saveTaskPlan(data,fromPackage=false){
   Object.assign(ctxState(),patch);
   return patch.tasks;
 }
-function getArchivedExam(id){
+function getArchivedExam(id,original=false){
   const item=state.history?.quizzes?.find(x=>x.id===id);
   requireValid(item,'未找到该场考试记录',404);
   let record=item;
@@ -590,7 +655,8 @@ function getArchivedExam(id){
     try{record=JSON.parse(fs.readFileSync(historyArchivePath('quizzes',item.id),'utf8'));}
     catch{requireValid(false,'历史详情文件未找到，原有汇总仍保留',404);}
   }
-  return {paper:record,papers:record.papers,answers:record.answers,audience:record.audience};
+  if(original)return {paper:record,papers:record.papers,answers:record.answers,audience:record.audience};
+  return Learning.amendedExam(ctxState(),record);
 }
 function quizBuildPaper(cfg){
   cfg=cfg||{}; const counts=cfg.counts||{}, scores=cfg.scores||{};
@@ -618,7 +684,7 @@ function studentView(k,scope){
   const poll=state.poll;
   const voted=!!(poll.votes&&poll.votes[k]!==undefined);
   const _groupsOn=groupsOn();
-  const {work,members,current}=totals(scope);
+  const {work,members,current}=totals(scope,true);
   const points=members.get(k)||{};
   const older=Object.keys(state.submissions||{}).filter(id=>id.startsWith(k+'||')&&!current.has(id.split('||')[1])).length;
   return {
@@ -733,7 +799,7 @@ function adminView(fileStatus=false,compact=false,scope,teacher){
   const qans=Object.values(qz.answers||{});
   const graded=qans.filter(a=>!a.pending);
   const quizInfo={plan:planState(ctxState()),bank:Rules.counts(qz.bank),revision:Assessment.bankVersion(ctxState()),config:qz.config||{},
-    paper:qz.paper?{id:qz.paper.id,active:!!qz.paper.active,at:qz.paper.at,closedAt:qz.paper.closedAt,mode:qz.paper.mode,
+    paper:qz.paper?{id:qz.paper.id||qz.paper.at,round:qz.paper.round,published:qz.paper.published!==false,active:!!qz.paper.active,at:qz.paper.at,closedAt:qz.paper.closedAt,mode:qz.paper.mode,
       count:qz.paper.questions.length,points:Rules.sum(qz.paper.questions.map(q=>q.score))}:null,
     answered:qans.length,graded:graded.length,pending:qans.length-graded.length,
     avg:Rules.mean(Rules.sum(graded.map(a=>a.score)),graded.length),groups:quizGroupStats(ctxState())};
@@ -1343,11 +1409,11 @@ function screenView(scope){
   const results={};
   if(poll.options) poll.options.forEach((o,i)=>{results[i]=0});
   Object.values(poll.votes||{}).forEach(v=>{ if(results[v]!==undefined) results[v]++ });
-  const quiz=state.quiz||{};
+  const quiz=maskedQuiz(state.quiz||{});
   const paper=quiz.paper;
   const cfg=state.config||{};
   let _meta=cachedRoomMeta(ctxRoom());
-  const {groups,members,work}=totals(scope);
+  const {groups,members,work}=totals(scope,true);
   const _students=Array.from(members,([key,m])=>{
     const st=state.students[key];
     return {name:st.name,group:st.group||'',votes:st.votes||0,buzzes:st.buzzes||0,
@@ -1364,7 +1430,7 @@ function screenView(scope){
     timer:{running:!!(state.timer&&state.timer.running),endAt:(state.timer&&state.timer.endAt)||0,left:(state.timer&&state.timer.running)?Math.max(0,state.timer.endAt-Date.now()):0},
     poll:{active:!!poll.active,question:poll.question||'',options:poll.options||[],results,count:Object.keys(poll.votes||{}).length},
     buzz:{enabled:!!(state.buzz&&state.buzz.enabled),running:!!(state.buzz&&state.buzz.running),winner:(state.buzz&&state.buzz.winner)||'',winnerKey:(state.buzz&&state.buzz.winnerKey)||'',round:(state.buzz&&state.buzz.round)||0},
-    quiz:paper?{active:!!paper.active,count:paper.questions.length,points:Rules.sum(paper.questions.map(q=>q.score)),answered:Object.keys(quiz.answers||{}).length,graded:_quizVals.length,pending:Object.keys(quiz.answers||{}).length-_quizVals.length,avg:Rules.mean(Rules.sum(_quizVals.map(a=>a.score)),_quizVals.length),top:_quizTop,groups:quizGroupStats(ctxState())}:null,
+    quiz:paper?{active:!!paper.active,published:paper.published!==false,count:paper.questions.length,points:Rules.sum(paper.questions.map(q=>q.score)),answered:Object.keys(quiz.answers||{}).length,graded:_quizVals.length,pending:Object.keys(quiz.answers||{}).length-_quizVals.length,avg:Rules.mean(Rules.sum(_quizVals.map(a=>a.score)),_quizVals.length),top:_quizTop,groups:quizGroupStats({...ctxState(),quiz})}:null,
     homework:work,
     activeCard:(cfg.activeCard||''),activeCardData:(function(){var c=(state.cards||[]).filter(function(x){return x.id===cfg.activeCard})[0];return c?{theme:c.theme,type:c.type,content:c.content,attrs:c.attrs}:null})()
   };
@@ -2030,12 +2096,14 @@ async function serve(req,res){
           return send(res,200,{room:ctxRoom(),events:state.reviewEvents||[]},'application/json; charset=utf-8','attachment; filename="reviews-'+ctxRoom()+'.json"');
         }
         if(p==='/api/quiz-export.csv'){
-          const q=state.quiz||{}; const ans=q.answers||{}; const pz=q.paper||{};
+          const archive=u.searchParams.get('archive');
+          const q=archive?getArchivedExam(archive):state.quiz||{};
+          const ans=q.answers||{}; const pz=q.paper||{};
           const head=['姓名','尾号','小组','提交时间','得分','总分','得分率','选择题','判断题','填空题','简答题','阅卷状态','复核时间'];
           const rows=[head.join(',')];
           const byType={choice:'',judge:'',blank:'',short:''};
           Object.keys(ans).forEach(function(k){
-            const a=ans[k]||{}; const st=state.students[k]||{};
+            const a=ans[k]||{}; const st=archive?{name:k.split('|')[0],tail:k.split('|')[1],group:q.audience?.[k]?.group}:state.students[k]||{};
             const rate=a.total?Math.round(a.score/a.total*1000)/10:0;
             const agg={choice:0,judge:0,blank:0,short:0};
             (a.detail||[]).forEach(function(d){ if(agg[d.type]!==undefined) agg[d.type]+=(d.score||0); });
@@ -2044,11 +2112,11 @@ async function serve(req,res){
             rows.push(cells.map(csvCell).join(','));
           });
           const csv='\ufeff'+rows.join('\r\n');
-          return send(res,200,csv,'text/csv; charset=utf-8','attachment; filename="quiz-result-'+ctxRoom()+'.csv"');
+          return send(res,200,csv,'text/csv; charset=utf-8','attachment; filename="quiz-result-'+ctxRoom()+(archive?'-'+Assessment.version(archive).slice(0,8):'')+'.csv"');
         }
         if(p==='/api/admin/tasks' && req.method==='GET') return send(res,200,{ok:true,tasks:state.tasks||[],revision:Assessment.taskVersion(ctxState())});
         if(p==='/api/admin/quizbank' && req.method==='GET') return send(res,200,{ok:true,bank:state.quiz?.bank||Rules.empty(),revision:Assessment.bankVersion(ctxState())});
-        if(p==='/api/admin/history' && req.method==='GET'){ const h=historyView(u.searchParams.get('view')==='index'); return send(res,200,Object.assign({ok:true},h)); }
+        if(p==='/api/admin/history' && req.method==='GET'){ const h=historyView(u.searchParams.get('view')==='index'); return send(res,200,Object.assign({ok:true,role:access(getTeacher(req),ctxRoom()),toReview:(state.corrections||[]).filter(c=>!c.answeredAt).length},h)); }
         if(p==='/api/report.csv'){
           return send(res,200,classCSV(ctxState(),u.searchParams.get('scope')),'text/csv; charset=utf-8','attachment; filename="class-'+ctxRoom()+'.csv"');
         }
@@ -2063,7 +2131,13 @@ async function serve(req,res){
       }
       if(req.method==='POST'){
         const b=(p==='/api/upload')?{}:await readBody(req);
-        if(p==='/api/join'){ const s=joinStudent(b.name,b.tail); return send(res,200,{ok:true,me:s}); }
+        if(p==='/api/join'){
+          const fresh=!state.students[keyOf(b.name,b.tail)];
+          const s=joinStudent(b.name,b.tail);
+          if(fresh)setStudyReceipt(res,s.learnerId);
+          return send(res,200,{ok:true,me:s});
+        }
+        if(p==='/api/learning')return personalLearning(req,res,b);
         if(p==='/api/draw'){
           if(!groupsOn()) return send(res,400,{ok:false,error:'分组抽签已关闭，按个人计分'});
           const k=keyOf(b.name,b.tail); const s=joinedStudent(b.name,b.tail);
@@ -2101,9 +2175,10 @@ async function serve(req,res){
           requireValid(!quiz.answers[k],'已经提交过',409);
           if(b.paperId!=null)requireValid(b.paperId===(quiz.paper.id||quiz.paper.at||''),'试卷已更新，请刷新后再答题',409);
           const answer=Assessment.submittedAnswer(quiz.paper,quizPaperFor(k),b.answers);
+          answer.submittedAt=new Date().toISOString();
           quiz.answers[k]=answer;
           try{save();}catch(e){delete quiz.answers[k];throw e;}
-          return send(res,200,{ok:true,score:answer.score,total:answer.total,pending:answer.pending});
+          return send(res,200,{ok:true,withheld:quiz.paper.published===false,score:quiz.paper.published===false?null:answer.score,total:answer.total,pending:answer.pending});
         }
         if(p==='/api/homework')return send(res,200,commitWork(b));
         if(p==='/api/upload'&&req.method==='POST'){
@@ -2171,6 +2246,13 @@ async function serve(req,res){
           if(b.action==='startPreset')return send(res,200,startExam(confirmedPlan(ctxState(),b)));
           const quiz=state.quiz;
           if(b.paperId!==undefined)requireValid(b.paperId===(quiz.paper?.id||quiz.paper?.at||''),'考试已更新，请刷新后重试',409);
+          if(b.action==='release'){
+            requireValid(quiz.paper&&!quiz.paper.active&&quiz.paper.published===false,'请先结束考试，核对成绩是否已公布',409);
+            checkVersion(b.paperId,quiz.paper.id||quiz.paper.at,true);
+            requireValid(!Object.values(quiz.answers||{}).some(a=>a.pending),'还有答卷待阅，请先完成复核',409);
+            applyPatch({quiz:{...quiz,paper:{...quiz.paper,published:true,releasedAt:new Date().toISOString(),releasedBy:operator(getTeacher(req))}}});
+            return send(res,200,{ok:true});
+          }
           if(b.action==='close'){
             closeExam();return send(res,200,{ok:true});
           }
@@ -2348,6 +2430,38 @@ async function serve(req,res){
           const quiz=b.archive?getArchivedExam(b.archive):state.quiz;
           return send(res,200,{ok:true,...Assessment.quizInsights(quiz)});
         }
+        if(p==='/api/admin/learning'){
+          if(b.action==='issue')return send(res,200,issueStudyCode(b.key));
+          if(b.action==='reply')applyPatch({corrections:Learning.answerCorrection(ctxState(),b,operator(getTeacher(req)))});
+          return send(res,200,{ok:true,roster:Object.keys(state.students),requests:Learning.correctionList(ctxState())});
+        }
+        if(p==='/api/admin/history/release'){
+          const q=getArchivedExam(b.id);
+          requireValid(q.paper.published===false,'本轮成绩已公布',409);
+          requireValid(!Object.values(q.answers).some(a=>a.pending),'仍有待阅试卷，请先补评',409);
+          const releasedAt=new Date().toISOString(),releasedBy=operator(getTeacher(req));
+          applyPatch({supplements:Learning.withSupplement(ctxState(),b.id,{releasedAt,releasedBy})});
+          return send(res,200,{ok:true});
+        }
+        if(p==='/api/admin/history/score'){
+          const sub=state.history?.submissions?.find(x=>x.id===b.id);
+          requireValid(sub,'无法找到历史提交',404);
+          const previous=Learning.amendedWork(ctxState(),sub);
+          const revision=Assessment.version([sub.id,previous,sub.taskSnapshot]);
+          checkVersion(b.revision,revision,true);
+          const max=sub.taskSnapshot&&!sub.taskSnapshot.unverified?sub.taskSnapshot.pts:previous?.max;
+          requireValid(Rules.text(b.reason),'请填写补评依据');
+          requireValid(max||b.confirmBasis===true,'旧记录没有可核对的量表，请确认满分');
+          const full=max||Number(b.max);
+          requireValid(Rules.points(full,10000)&&Rules.points(b.total,full,true),'请核对满分与补评分数');
+          requireValid(Rules.text(b.feedback).length<=1500,'评语最多 1500 字');
+          const teacher=getTeacher(req),at=new Date().toISOString();
+          const score={total:Number(b.total),max:full,feedback:Rules.text(b.feedback),at,source:'supplement',by:operator(teacher)};
+          const event=auditEvent({teacher,domain:'homework',record:{archive:sub.id,task:sub.task},
+            learner:sub.learnerId||sub.studentKey,previous,next:score,at,reason:b.reason,revision});
+          applyPatch({supplements:Learning.withSupplement(ctxState(),sub.id,{score}),reviewEvents:[...state.reviewEvents||[],event]});
+          return send(res,200,{ok:true,score});
+        }
         if(p==='/api/admin/history/quiz'){
           const summary=state.history?.quizzes?.find(x=>x.id===b.id);
           requireValid(summary,'未找到考试记录',404);
@@ -2357,30 +2471,37 @@ async function serve(req,res){
           for(const [key,x] of Object.entries(original?.answers||summary.answers||{})){
             answers[key]={score:x.pending?null:x.score??0,pending:!!x.pending,total:x.total||0,available:!!original&&Assessment.paperItems(original,key).length>0};
           }
-          return send(res,200,{ok:true,answers,summaryOnly:!original});
+          return send(res,200,{ok:true,answers,summaryOnly:!original,published:original?.paper?.published!==false,
+            amended:Object.keys(state.supplements?.[b.id]?.answers||{})});
         }
         if(p==='/api/admin/history/submission'){
           const sub=state.history?.submissions?.find(x=>x.id===b.id);
           requireValid(sub,'找不到该条历史提交',404);
-          return send(res,200,{ok:true,text:Assessment.submissionText(sub),files:gradingFiles(sub,sub.studentKey),score:sub.score||null});
+          const latest=Learning.amendedWork(ctxState(),sub);
+          const max=sub.taskSnapshot&&!sub.taskSnapshot.unverified?sub.taskSnapshot.pts:latest?.max;
+          return send(res,200,{ok:true,text:Assessment.submissionText(sub),files:gradingFiles(sub,sub.studentKey),
+            revision:Assessment.version([sub.id,latest,sub.taskSnapshot]),max,task:sub.taskSnapshot?.title,
+            rubric:sub.taskSnapshot&&!sub.taskSnapshot.unverified?sub.taskSnapshot.rubric:null,
+            score:latest||null,original:sub.score||null,amended:!!state.supplements?.[b.id]?.score});
         }
         if(p==='/api/admin/quiz/student'){
           const key=String(b.key||'');
-          const quiz=b.archive?getArchivedExam(b.archive):state.quiz;
+          const quiz=b.archive?getArchivedExam(b.archive,b.original===true):state.quiz;
           const detail=Assessment.quizDetail(quiz,key);
           const st=b.archive?{}:state.students[key]||{};
-          return send(res,200,{ok:true,...detail,slot:b.archive?null:reviewSlot(ctxState(),'quiz',key,getTeacher(req)),operator:operator(getTeacher(req)),paperId:quiz.paper?.paperId||quiz.paper?.id||quiz.paper?.at,active:!!quiz.paper?.active,archived:!!b.archive,
+          return send(res,200,{ok:true,...detail,slot:reviewSlot(ctxState(),'quiz',key,getTeacher(req),b.archive),amended:!!state.supplements?.[b.archive]?.answers?.[key],operator:operator(getTeacher(req)),paperId:quiz.paper?.paperId||quiz.paper?.id||quiz.paper?.at,active:!!quiz.paper?.active,archived:!!b.archive,
             student:{key,name:st.name||key.split('|')[0],tail:st.tail||key.split('|')[1]||'',group:st.group||''}});
         }
         if(p==='/api/admin/review-draft'){
           requireValid(['quiz','homework'].includes(b.kind)&&typeof b.key==='string','请指定评审对象');
           const teacher=getTeacher(req);
-          const revision=b.kind==='quiz'?Assessment.quizDetail(state.quiz,b.key).revision:Assessment.submissionVersion(ctxState(),b.key);
+          requireValid(!b.archive||b.kind==='quiz','请指定答卷');
+          const revision=b.kind==='quiz'?Assessment.quizDetail(b.archive?getArchivedExam(b.archive):state.quiz,b.key).revision:Assessment.submissionVersion(ctxState(),b.key);
           requireValid(b.kind==='quiz'||state.submissions[b.key],'提交已更新',409);
           const patch=editDraft(ctxState(),b,teacher,revision);
           saveRoom(ctxRoom(),{...ctxState(),...patch});
           Object.assign(ctxState(),patch);
-          return send(res,200,{ok:true,slot:reviewSlot(ctxState(),b.kind,b.key,teacher)});
+          return send(res,200,{ok:true,slot:reviewSlot(ctxState(),b.kind,b.key,teacher,b.archive)});
         }
         if(p==='/api/admin/quiz/adjust'){
           const result=blankAdjustment(ctxState(),b,getTeacher(req));
@@ -2390,15 +2511,20 @@ async function serve(req,res){
           return send(res,200,{ok:true,...result.scope});
         }
         if(p==='/api/admin/quiz/review'){
-          const item=Assessment.reviewQuiz(ctxState(),b);
-          const teacher=getTeacher(req),old=state.quiz.answers[b.key],paper=state.quiz.paper;
-          requireValid(old.pending||Rules.text(b.reason),'请填写本次调整的理由');
-          const event=auditEvent({teacher,domain:'quiz',record:{paper:paper.id||paper.at},
-            learner:state.students[b.key]?.learnerId||b.key,previous:old,next:item,at:item.reviewedAt,
-            revision:b.revision,reason:b.reason,proposals:b.proposals});
+          const quiz=b.archive?getArchivedExam(b.archive):state.quiz;
+          const item=Assessment.reviewQuiz({quiz},b);
+          const teacher=getTeacher(req),old=quiz.answers[b.key],paper=quiz.paper;
+          requireValid(!b.archive&&old.pending||Rules.text(b.reason),'请填写本次调整的理由');
+          const event=auditEvent({teacher,domain:'quiz',record:{paper:paper.paperId||paper.id||paper.at,archive:b.archive},
+            learner:quiz.audience?.[b.key]?.learnerId||(!b.archive&&state.students[b.key]?.learnerId)||b.key,
+            previous:old,next:item,at:item.reviewedAt,revision:b.revision,reason:b.reason,proposals:b.proposals});
           Object.assign(item.reviews.at(-1),{by:event.by,reason:event.reason});
           item.reviewedBy=event.by;
-          const patch={...reviewPatch(ctxState(),b,'quiz',teacher,event),quiz:{...state.quiz,answers:{...state.quiz.answers,[b.key]:item}}};
+          const patch=reviewPatch(ctxState(),b,'quiz',teacher,event);
+          if(b.archive){
+            const answers={...state.supplements?.[b.archive]?.answers,[b.key]:item};
+            patch.supplements=Learning.withSupplement(ctxState(),b.archive,{answers});
+          }else patch.quiz={...quiz,answers:{...quiz.answers,[b.key]:item}};
           saveRoom(ctxRoom(),{...ctxState(),...patch});
           Object.assign(ctxState(),patch);
           return send(res,200,{ok:true,score:item.score,total:item.total,reviewedAt:item.reviewedAt});

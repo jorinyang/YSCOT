@@ -94,7 +94,8 @@ $('entryForm').addEventListener('submit',async function(event){
 });
 $('switchMe').onclick=function(){
   if(uploading)return;
-  GTSC.confirm({title:'切换学员',message:pending.length?'离开后需要重新选择未提交的文件。':'已提交的记录会保留在当前学员名下。',submitText:'切换学员',onConfirm:function(){
+  GTSC.confirm({title:'切换学员',message:pending.length?'离开后需要重新选择未提交的文件。':'已交记录会保留。切换后再次查看个人学习记录需向讲师领取查看码。',submitText:'切换学员',onConfirm:async function(){
+    if(!preview)await YS.json(API+'/api/learning',{...me,action:'forget'});
     try{localStorage.removeItem(KEY)}catch(e){}
     var url=new URL(location.href);
     url.searchParams.delete('preview');
@@ -341,7 +342,7 @@ $('quizSubmit').addEventListener('click',async function(){
       var d=await YS.json(API+'/api/quiz/submit',{name:me.name,tail:me.tail,paperId:qz.id,answers:answers});
       quizPick={};
       try{sessionStorage.removeItem(QUIZPICK_KEY)}catch(e){}
-      showHwToast(d.pending?'已交卷 · 简答题待讲师复核':'已交卷 · '+d.score+' / '+d.total+' 分');
+      showHwToast(d.withheld?'已交卷 · 待统一公布':d.pending?'已交卷 · 简答题待讲师复核':'已交卷 · '+d.score+' / '+d.total+' 分');
       await refresh();
     }finally{btn.disabled=false;btn.textContent='提交答卷'}
   }});
@@ -460,18 +461,18 @@ function render(){
   if(!qz.active||qz.submitted)$('quizProgress').hidden=true;
   if(showQuiz&&qz.submitted){
     $('quizMeta').textContent=qz.active?'已提交':'考试已结束';
-    if(!qz.pending&&$('hwToast').classList.contains('show')&&$('hwToast').textContent.includes('简答题待讲师复核'))
+    if(!qz.pending&&!qz.withheld&&$('hwToast').classList.contains('show')&&$('hwToast').textContent.includes('简答题待讲师复核'))
       showHwToast('评分已确认 · '+qz.myScore+' / '+qz.total+' 分');
     $('quizSubmit').style.display='none';
-    if(updated($('quizList'),[qz.id,qz.pending,qz.active,qz.myScore,qz.feedback])){
-      const mark=qz.pending?'待阅卷':`${qz.myScore}<small> / ${qz.total}</small>`;
+    if(updated($('quizList'),[qz.id,qz.pending,qz.active,qz.myScore,qz.withheld,qz.feedback])){
+      const mark=qz.withheld?'待公布':qz.pending?'待阅卷':`${qz.myScore}<small> / ${qz.total}</small>`;
       const feedback=qz.feedback?.length?`<details class="exam-feedback"><summary>逐题查看 · ${qz.feedback.length} 道</summary>
         ${qz.feedback.map(x=>`<section><div class="work-name"><b>${x.no}. ${escHtml(x.question)}</b><strong>${x.score} / ${x.max}</strong></div>
           <p>你的作答　${escHtml(x.answer||'未作答')}</p>${x.feedback?`<p>讲师反馈　${escHtml(x.feedback)}</p>`:''}</section>`).join('')}</details>`:'';
-      $('quizList').innerHTML=`<div class="exam-receipt"><span>${qz.pending?'简答题待讲师确认':'本次考试得分'}</span><b>${mark}</b></div>${feedback}`;
+      $('quizList').innerHTML=`<div class="exam-receipt"><span>${qz.withheld?'统一公布成绩':qz.pending?'简答题待讲师确认':'本次考试得分'}</span><b>${mark}</b></div>${feedback}`;
       YS.reveal($('quizList'));
     }
-    $('quizMsg').textContent=qz.pending?'答卷已提交，讲师完成复核后会显示成绩。':qz.active?'答卷已提交，收卷后可查看分项得分。':'答卷已提交，成绩已保存。';
+    $('quizMsg').textContent=qz.withheld?'已收到答卷，成绩将在讲师公布后显示。':qz.pending?'答卷已提交，讲师完成复核后会显示成绩。':qz.active?'答卷已提交，收卷后可查看分项得分。':'答卷已提交，成绩已保存。';
   }else if(qz.active){
     $('quizMeta').textContent='共 '+qz.questions.length+' 题 · 满分 '+qz.total;
     loadDraft(qz);

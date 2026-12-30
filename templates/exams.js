@@ -12,6 +12,7 @@ window.YSExam=(()=>{
       <div class="st-kpis"><div><b id="bankTotal">—</b>题库总量</div><div><b id="examAnswered">—</b>已交卷</div>
         <div><b id="examPending">—</b>待阅卷</div><div><b id="examAverage">—</b>已评均分</div></div>
       <button id="quizClose" class="btn primary" hidden>结束收卷 ${icon('check')}</button>
+      <button id="releaseGrades" class="btn primary" hidden>公布成绩</button>
       <div class="exam-head-track" aria-hidden="true"><i></i></div>
       </section>
       <nav class="exam-nav" aria-label="考试步骤">${steps.map((s,i)=>`<button data-step="${s}"><small>0${i+1}</small>${labels[s]}<b></b></button>`).join('')}</nav>
@@ -31,6 +32,7 @@ window.YSExam=(()=>{
                 <b id="qp-${t}"></b></div>`).join('')}
             </div>
             <label>出卷方式<select id="quizMode"><option value="random">随机组卷 · 每人独立抽题</option><option value="seq">统一试卷 · 依题库顺序出卷</option></select></label>
+            <label>成绩公布<select id="resultMode"><option value="auto">确认即公布 · 收卷后显示逐题反馈</option><option value="manual">统一公布 · 收卷复核后手动公布</option></select></label>
             <div class="st-actions"><button id="savePaperTpl" class="btn sm ghost">${icon('download')} 导出模板</button>
               <button id="loadPaperTpl" class="btn sm ghost">${icon('folder')} 载入模板</button><input type="file" accept=".json" id="paperTpl" hidden aria-label="载入组卷模板"></div>
           </div>
@@ -66,6 +68,7 @@ window.YSExam=(()=>{
       const ds=ev.target.dataset;
       if(ds.t){plan[ds.key][ds.t]=ev.target.value;}
       else if(ev.target.id==='quizMode')plan.mode=ev.target.value;
+      else if(ev.target.id==='resultMode')plan.results=ev.target.value;
       else return;
       remember();drawPlan();
     };
@@ -101,17 +104,25 @@ window.YSExam=(()=>{
     };
     $('quizPublish').onclick=publish;
     $('quizClose').onclick=close;
+    $('releaseGrades').onclick=async ev=>{
+      const q=state.quiz,paperId=q.paper?.id;
+      if(!paperId||q.paper.published!==false||q.pending||q.paper.active)return;
+      if(!await confirm('向本轮学员公布成绩？','将向 '+q.answered+' 名已交卷学员公布各自的成绩与讲师反馈，大屏恢复展示成绩统计。','统一公布'))return;
+      const result=await run($('releaseGrades'),()=>api('quiz',{action:'release',paperId}),$('examStatusMsg'),'公布中');
+      if(result){YS.notice('本轮成绩已公布');await refresh();}
+    };
     $('quizClear').onclick=()=>retire(false);
     $('quizResetBank').onclick=()=>retire(true);
   }
   function remember(){dirty=true;storage(storageKey,{...plan,planBasis});}
   function setPlan(i){
     const p=R.examPresets[i];
-    plan={mode:plan?.mode||'random',counts:clone(p.counts),scores:clone(p.scores)};
+    plan={mode:plan?.mode||'random',results:plan?.results,counts:clone(p.counts),scores:clone(p.scores)};
     remember();fill();
   }
   function fill(){
     $('quizMode').value=plan.mode;
+    $('resultMode').value=plan.results==='manual'?'manual':'auto';
     for(const t of R.types){
       $('qc-'+t).value=plan.counts[t]??0;
       $('qs-'+t).value=plan.scores[t]??0;
@@ -142,7 +153,7 @@ window.YSExam=(()=>{
     msg($('planIssue'),message,'warn');
     const live=q.plan,conflict=dirty&&planBasis!==(live?.revision||'');
     const matches=!!live&&!live.stale&&JSON.stringify(live.config)===JSON.stringify(config);
-    const report=live?`${YSExamReview.modeName(live.mode)} · ${live.count} 道 · ${live.points} 分\n${live.by} 保存于 ${new Date(live.at).toLocaleString('zh-CN',{hour12:false})}`:'还没有待发卷。保存后，手机和其他讲师将看到同一份试卷。';
+    const report=live?`${YSExamReview.modeName(live.mode)} · ${live.count} 道 · ${live.points} 分 · ${live.config.results==='manual'?'统一公布':'确认即公布'}\n${live.by} 保存于 ${new Date(live.at).toLocaleString('zh-CN',{hour12:false})}`:'还没有待发卷。保存后，手机和其他讲师将看到同一份试卷。';
     const issue=conflict?'其他页面已更新本场设置，请先载入已保存版本。':live?.stale?'题库有变化，请检查样卷后重新保存。':live&&!matches?'本地修改尚未同步到本场。':'';
     $('roomPlanText').textContent=report+(issue?'\n'+issue:'');
     $('roomPlanText').dataset.tone=issue?'warn':matches?'good':'';
@@ -186,7 +197,7 @@ window.YSExam=(()=>{
     const live=state.quiz.plan;
     if(snapshot.errors.length||!revision||!live||live.stale||JSON.stringify(snapshot.config)!==JSON.stringify(live.config))return;
     const name=YSExamReview.modeName(plan.mode);
-    if(!(await confirm('向 '+YSStudio.room()+' 发卷？',name+' · '+snapshot.count+' 道 · 满分 '+snapshot.points+' 分。\n发卷后学员可立即作答。'+(state.quiz.paper?'本次会将上一份试卷和成绩转入历史。':''),'确认发卷')))return;
+    if(!(await confirm('向 '+YSStudio.room()+' 发卷？',name+' · '+snapshot.count+' 道 · 满分 '+snapshot.points+' 分。'+(live.config.results==='manual'?'收卷后手动公布成绩。':'成绩确认即公布。')+'\n发卷后学员可立即作答。'+(state.quiz.paper?'本次会将上一份试卷和成绩转入历史。':''),'确认发卷')))return;
     const result=await run($('quizPublish'),()=>api('quiz',{action:'startPreset',revision:live.revision}),$('planIssue'),'发卷中');
     if(result){
       dirty=false;storage(storageKey,null);
@@ -218,6 +229,9 @@ window.YSExam=(()=>{
     YS.change($('examAnswered'),q.answered);YS.change($('examPending'),q.pending);
     YS.change($('examAverage'),q.avg??'—');
     $('quizClose').hidden=!active;
+    $('releaseGrades').hidden=active||q.paper?.published!==false;
+    $('releaseGrades').disabled=!!q.pending;
+    if(q.paper?.published===false)$('examStatus').textContent+=' · 成绩待统一公布';
     $('quizClear').disabled=active||!q.paper||!!q.pending;
     $('quizResetBank').disabled=active||!!q.pending||!R.sum(Object.values(q.bank))||bankPanel.hasDraft();
     const progress=state.students.length?Math.min(1,q.answered/state.students.length):0;
@@ -272,7 +286,7 @@ window.YSExam=(()=>{
       else if(q.plan)plan=clone(q.plan.config);
       else{
         const fallback=R.examPresets[0];
-        plan=clone({mode:q.config.mode||'random',counts:q.config.counts||fallback.counts,scores:q.config.scores||fallback.scores});
+        plan=clone({mode:q.config.mode||'random',results:q.config.results,counts:q.config.counts||fallback.counts,scores:q.config.scores||fallback.scores});
       }
       lastConfig=config;fill();
     }

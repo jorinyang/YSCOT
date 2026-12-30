@@ -29,7 +29,7 @@ export function confirmedPlan(st,body,requireId=true) {
   requireValid(!plan.stale,'题库有变化，请重新查看样卷并保存到本场',409);
   checkVersion(body.planRevision??body.revision,plan.revision,requireId);
   if(body.mode!=null||body.counts!=null||body.scores!=null){
-    const candidate=Rules.paperPlan({mode:body.mode??plan.mode,counts:body.counts??plan.config.counts,scores:body.scores??plan.config.scores});
+    const candidate=Rules.paperPlan({mode:body.mode??plan.mode,counts:body.counts??plan.config.counts,scores:body.scores??plan.config.scores,results:body.results??plan.config.results});
     requireValid(!candidate.errors.length&&(!body.mode||body.mode===plan.mode)&&version(candidate.config)===version(plan.config),
       '发卷参数与本场待发卷不一致，请先保存新的组卷方案',409);
   }

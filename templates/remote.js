@@ -139,7 +139,7 @@
     $('quizManage').innerHTML=(quiz.paper?.active||quiz.pending?'检查答卷与待评项':'查看题库与组卷设置')+YS.icon('upRight');
     $('quizClose').disabled=!quiz.paper?.active;
     $('planStamp').hidden=!quiz.plan;
-    if(quiz.plan)$('planStamp').textContent=(quiz.plan.mode==='seq'?'统一卷':'每人随机抽题')+' · '+quiz.plan.by+' 于 '+new Date(quiz.plan.at).toLocaleString('zh-CN',{hour12:false})+' 保存';
+    if(quiz.plan)$('planStamp').textContent=(quiz.plan.mode==='seq'?'统一卷':'每人随机抽题')+(quiz.plan.config.results==='manual'?' · 统一公布':' · 确认即公布')+' · '+quiz.plan.by+' 于 '+new Date(quiz.plan.at).toLocaleString('zh-CN',{hour12:false})+' 保存';
     $('quizStart').disabled=!next;
     $('quizStart').textContent=quiz.paper?.active?'考试进行中':quiz.pending?'请先阅卷':'确认发卷';
     const min=$('wsMin');
@@ -235,7 +235,7 @@
     if(b.id==='quizStart'){
       const plan=state.quiz?.next;
       if(!plan)return;
-      const detail=room+' · '+(plan.mode==='seq'?'统一试卷':'每人随机抽题')+' · '+plan.count+' 道 · 满分 '+plan.points+' 分。';
+      const detail=room+' · '+(plan.mode==='seq'?'统一试卷':'每人随机抽题')+' · '+plan.count+' 道 · 满分 '+plan.points+' 分。'+(plan.config.results==='manual'?'成绩由讲师统一公布。':'成绩确认即公布。');
       GTSC.confirm({title:'确认向本场学员发卷？',message:detail+(state.quiz.paper?'上一轮将移入历史。':''),submitText:'确认发卷',
         onConfirm:()=>send(b,'quiz',{action:'startPreset',revision:plan.revision},'已发卷')});
     }

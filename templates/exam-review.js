@@ -57,26 +57,28 @@ window.YSExamReview=(()=>{
         </details>
       </section>`).join('')}</div>`;
   }
-  async function open(key,archive,model,after,owner){
-    const data=await api('quiz/student',{key,archive});
+  async function open(key,archive,model,after,owner,amend=false,original=false){
+    const data=await api('quiz/student',{key,archive,original});
     if(owner&&!owner.open)return;
     const {student,items,revision}=data;
-    const readOnly=!!archive||!items.length;
+    const readOnly=!!archive&&!amend||!items.length;
     const short=items.filter(q=>q.type==='short'&&String(q.userAnswer||'').trim());
-    const canAssist=short.length&&!readOnly;
+    const canAssist=short.length&&!readOnly&&!archive;
     let dirty=false,proposal;
-    const dlg=dialog({title:student.name+' · '+student.tail,kicker:(archive?'历史答卷 · 只读':'答卷复核')+' / '+modeName(data.mode),wide:true,
+    const dlg=dialog({title:student.name+' · '+student.tail,kicker:(archive?amend?'补评 · 保留原卷':original?'原始答卷 · 只读':'历史答卷 · 只读':'答卷复核')+' / '+modeName(data.mode),wide:true,
       confirmClose:()=>dirty,
       html:`<div class="st-row"><span class="st-hint">${e(date(data.at))} · ${items.length} 道题</span>
-        <b>${data.pending?'待阅卷':(archive?'原始成绩 ':'已保存 ')+data.score+' / '+data.total+' 分'}</b></div>
+        <b>${data.pending?'待阅卷':(archive?data.amended&&!original?'补评成绩 ':'原始成绩 ':'已保存 ')+data.score+' / '+data.total+' 分'}</b></div>
         ${data.reviews?.length?`<details><summary>评分调整记录 · ${data.reviews.length} 次</summary>
         ${data.reviews.map(x=>`<p class="st-hint">${e(date(x.at))}　${e(x.by?.name||'旧记录')} · ${e(x.reason||'无备注')}　调整前 ${x.previous==null?'待评':x.previous+' 分'}</p>`).join('')}</details>`:''}
         ${canAssist?reviewTools(model,'勾选题目的题干、参考、评分点与作答副本','建议简答题得分',excerptPreview(short)):''}
         ${items.length?`<div class="st-row"><div class="st-button-row" data-scope><button data-part="all" aria-pressed="true">全部试题</button>${items.some(q=>q.type==='short')?'<button data-part="short" aria-pressed="false">只看简答</button>':''}</div>
-        <span class="st-hint">${readOnly?'已归档，不修改原成绩':'可逐题调整，收卷后学员可查看反馈。'}</span></div>`:''}
-        ${items.length?items.map(q=>renderItem(q,readOnly,!data.active)).join(''):'<div class="st-empty">这份历史记录只有成绩汇总，未保留对应试卷。</div>'}
-        ${readOnly?'':YSReview.recorder(!data.pending)}`,
+        <span class="st-hint">${readOnly?'已归档，原卷与原分保持不变':archive?'另记补评，已公布的成绩会同步更新。':'可逐题调整，收卷并公布成绩后可查看反馈。'}</span></div>`:''}
+        ${items.length?items.map(q=>renderItem(q,readOnly,!archive&&!data.active)).join(''):'<div class="st-empty">这份历史记录只有成绩汇总，未保留对应试卷。</div>'}
+        ${readOnly?'':YSReview.recorder(amend||!data.pending)}`,
       foot:`<b id="reviewSum" class="st-hint" role="status"></b><button class="btn ghost" data-dismiss>${readOnly?'关闭':'取消'}</button>
+        ${archive&&readOnly&&!original&&data.amended?'<button class="btn ghost" data-hist-original>查看原分</button>':''}
+        ${archive&&readOnly&&!original&&items.length?'<button class="btn" data-amend-exam>另记补评</button>':''}
         ${readOnly?'':'<button class="btn primary" id="reviewSave">确认成绩</button>'}`});
     const cards=Array.from(dlg.node.querySelectorAll('[data-exam-index]'));
     dlg.node.querySelectorAll('[data-part]').forEach(b=>b.onclick=()=>{
@@ -85,7 +87,12 @@ window.YSExamReview=(()=>{
       cards.forEach((el,i)=>el.hidden=part!=='all'&&items[i].type!==part);
       YS.cascade(cards.filter(x=>!x.hidden));
     });
-    if(readOnly)return;
+    if(readOnly){
+      for(const btn of dlg.node.querySelectorAll('[data-amend-exam],[data-hist-original]')){
+        btn.onclick=()=>{dlg.close();run(btn,()=>open(key,archive,null,after,owner,btn.hasAttribute('data-amend-exam'),btn.hasAttribute('data-hist-original')));};
+      }
+      return;
+    }
     cards.forEach((el,i)=>{
       const button=el.querySelector('[data-compare-blank]');
       if(!button)return;
@@ -103,7 +110,7 @@ window.YSExamReview=(()=>{
       el.querySelector('[data-quiz-feedback]').value=x.feedback||'';
     };
     const recorder=YSReview.mount(dlg.node,{
-      kind:'quiz',key,slot:data.slot,revision,read:()=>({items:read()}),
+      kind:'quiz',key,archive,slot:data.slot,revision,read:()=>({items:read()}),
       apply:d=>d.items.forEach((x,i)=>write(i+1,x)),changed:()=>{dirty=true;totals();proposal?.sync();},park:()=>{dirty=false;}
     });
     function totals(){
@@ -141,12 +148,13 @@ window.YSExamReview=(()=>{
     const save=dlg.q('#reviewSave');
     save.onclick=async()=>{
       const rows=read(), total=R.sum(rows.map(x=>x.score));
-      if(!data.pending&&!recorder.reason()){msg(dlg.status,'请填写本次调整的理由','warn');dlg.q('[data-change-note]').focus();return;}
-      if(!data.pending && !await confirm('更新这份成绩？','原成绩 '+data.score+' 分，本次确认 '+total+' 分。上次分数会保留在调整记录。','确认更新'))return;
+      if((amend||!data.pending)&&!recorder.reason()){msg(dlg.status,'请填写本次调整的理由','warn');dlg.q('[data-change-note]').focus();return;}
+      if(amend&&!await confirm('登记补评？','本次确认 '+total+' 分，保留原卷和原始评分。','确认补评'))return;
+      if(!amend&&!data.pending && !await confirm('更新这份成绩？','原成绩 '+data.score+' 分，本次确认 '+total+' 分。上次分数会保留在调整记录。','确认更新'))return;
       dlg.body.inert=true;
       try{
         await dlg.act(save,async()=>{
-          const saved=await api('quiz/review',{key,revision,items:rows,...recorder.metadata(),proposals:proposal?.audit()});
+          const saved=await api('quiz/review',{key,archive,revision,items:rows,...recorder.metadata(),proposals:proposal?.audit()});
           recorder.clear();
           dirty=false;dlg.close();YS.notice('已确认 '+student.name+' 的成绩 · '+saved.score+' / '+saved.total+' 分');
           if(after)await after();

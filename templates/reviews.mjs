@@ -72,11 +72,11 @@ export function blankAdjustment(st,body,teacher) {
 }
 
 const draftTTL=7*24*3600000;
-export function reviewSlot(st,kind,key,teacher) {
+export function reviewSlot(st,kind,key,teacher,archive='') {
   const quiz=kind==='quiz',person=quiz?key:key.split('||')[0],s=st.students?.[person];
   const by=operator(teacher);
   const record=quiz?st.quiz?.paper?.id||st.quiz?.paper?.at:key.split('||')[1];
-  const id=version([kind,record,s?.learnerId||[person,s?.joinedAt],by.id]);
+  const id=archive?version([kind,archive,key,by.id]):version([kind,record,s?.learnerId||[person,s?.joinedAt],by.id]);
   const old=st.reviewDrafts?.[id];
   const draft=old&&old.expires>Date.now()?old:null;
   return {id,by,draft};
@@ -94,7 +94,7 @@ function cleanDraft(raw,kind) {
   return data;
 }
 export function editDraft(st,b,teacher,currentRevision){
-  const slot=reviewSlot(st,b.kind,b.key,teacher),now=Date.now();
+  const slot=reviewSlot(st,b.kind,b.key,teacher,b.archive),now=Date.now();
   checkVersion(b.draftRevision,slot.draft?.id||'',true);
   requireValid(b.action==='save'||b.action==='clear','请指定暂存或丢弃');
   const drafts=Object.fromEntries(Object.entries(st.reviewDrafts||{}).filter(([,d])=>d.expires>now));
@@ -107,7 +107,7 @@ export function editDraft(st,b,teacher,currentRevision){
 }
 
 export function reviewPatch(st,b,kind,teacher,event){
-  const slot=reviewSlot(st,kind,b.key,teacher);
+  const slot=reviewSlot(st,kind,b.key,teacher,b.archive);
   const drafts={...st.reviewDrafts};
   // Do not erase a draft in another tab or account.
   if(b.draftRevision&&b.draftRevision===slot.draft?.id)delete drafts[slot.id];

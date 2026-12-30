@@ -200,7 +200,7 @@
     }
     if(!count)errors.push('请至少选择一道题');
     if(count>200)errors.push('每卷最多 200 道题');
-    return {errors,count,points:sum(parts),config:{mode:config.mode==='seq'?'seq':'random',counts,scores}};
+    return {errors,count,points:sum(parts),config:{mode:config.mode==='seq'?'seq':'random',counts,scores,...(config.results==='manual'?{results:'manual'}:{})}};
   }
   return {names,types,byType,counts,empty,sum,mean,percent,text,points,rows,templates,examPresets,reviewStyles,styleNames,defaults,criteria,taskList,taskIssue,question,questionKey,questionIssue,inspect,acceptsBlank,paperPlan};
 });
