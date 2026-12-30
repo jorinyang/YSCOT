@@ -190,9 +190,48 @@ window.YSBank=(()=>{
     for(const q of list)bank[q.type].push(R.question(q));
     return bank;
   }
+  function blindVerdict(q,solution){
+    if(!solution)return '';
+    const same=q.type==='blank'?R.acceptsBlank(q,solution.answer):solution.answer===q.answer;
+    const mismatch=q.type!=='short'&&!same;
+    const label=mismatch?'答案有分歧':q.type==='short'?'对照评分要点':'客观答案一致';
+    return `<div class="blind-result" data-check="${mismatch||solution.issue?'warn':'ok'}">
+      <div class="st-row"><b>${label}</b><span class="st-hint">独立试做 · ${e(solution.model)}${solution.withQuote?' · 含摘录':''}</span></div>
+      <p><strong>${e(solution.answer||'条件不足')}</strong>　${e(solution.reason)}</p>
+      ${solution.issue?`<p class="st-hint" data-tone="warn">请核对　${e(solution.issue)}</p>`:''}</div>`;
+  }
+  function checkDraft(rows,model,done){
+    const dlg=dialog({title:'先试做，再核对',kicker:'题库校对 · 本页 '+rows.length+' 道',wide:true,
+      html:`<div class="st-row">${modelLink(model)}<span class="st-hint">本次为一次单独的模型请求</span></div>
+        <p class="st-hint">只发送所选题目的题型、题干与选项。原答案、解析和判分规则留在本机比对。简答题请对照复核，试做结果不会改写题库。</p>
+        <label class="st-check"><input type="checkbox" data-with-quotes> 同时发送所选题目的材料摘录</label>
+        <div class="blind-choices">${rows.map(({q,i},j)=>`<div>
+          <label class="st-check"><input type="checkbox" data-solve="${j}" checked> 第 ${i+1} 题 · ${names[q.type]}</label>
+          <p>${e(q.q)}</p>
+          ${q.options?.map((o,n)=>`<p class="st-hint">${'ABCD'[n]}　${e(o)}</p>`).join('')||''}
+          ${q.quote?`<blockquote class="brief-quote" hidden>${e(q.quote)}</blockquote>`:''}
+          </div>`).join('')}</div>`,
+      foot:`<button class="btn ghost" data-dismiss>取消</button><button class="btn primary" data-solve-now>发送所选题目试做</button>`});
+    const withQuotes=dlg.q('[data-with-quotes]');
+    withQuotes.closest('label').hidden=!rows.some(r=>r.q.quote);
+    withQuotes.onchange=()=>dlg.node.querySelectorAll('blockquote').forEach(el=>el.hidden=!withQuotes.checked);
+    dlg.q('[data-solve-now]').onclick=ev=>dlg.act(ev.currentTarget,async()=>{
+      const selected=[...dlg.node.querySelectorAll('[data-solve]:checked')].map(el=>rows[+el.dataset.solve]);
+      if(!selected.length)throw Error('请至少选择一道题');
+      const includeQuotes=withQuotes.checked;
+      const questions=selected.map(({q})=>({type:q.type,q:q.q,options:q.options,...(includeQuotes?{quote:q.quote}:{})}));
+      dlg.body.inert=true;
+      try{
+        const result=await api('assist',{kind:'question-check',questions,includeQuotes,modelRevision:model?.revision});
+        if(!dlg.node.open)return;
+        dlg.close();
+        done(selected,result,includeQuotes);
+      }finally{dlg.body.inert=false;}
+    },'正在独立试做');
+  }
   function listHtml(rows,{prefix,page,limit=8,preview=false,editable=false}){
     const start=(page-1)*limit;
-    const body=rows.slice(start,start+limit).map(({q,error,source,i,peer,variant,duplicate})=>`<article class="exam-bank-row" data-issue="${!!error}">
+    const body=rows.slice(start,start+limit).map(({q,error,source,i,peer,variant,duplicate,solution,hints})=>`<article class="exam-bank-row" data-issue="${!!error}">
       <div class="exam-number">${String(i+1).padStart(2,'0')}</div><div class="st-stack">
         <div class="st-actions"><span class="st-chip">${names[q.type]}</span>${source?`<span class="st-hint">${e(source)}</span>`:''}
           ${error?`<b class="st-danger">${e(error)}</b>`:''}</div>
@@ -200,7 +239,7 @@ window.YSBank=(()=>{
         ${peer?`<div class="question-contrast">
           <section><b>${peer.inBank?'本场题库':'已有草稿'} · ${e(peer.q.source||'第 '+(peer.i+1)+' 题')}</b>${describe(peer.q)}</section>
           <section><b>本题 · ${e(source||'第 '+(i+1)+' 题')}</b>${describe(q)}</section>
-        </div>${variant?`<button class="btn sm" data-variant="${i}" aria-pressed="${!!q.keepVariant}">${q.keepVariant?'已确认保留两题 · 撤销':'比较后保留两题'}</button>`:duplicate?'<span class="st-hint">题干、答案、选项、解析及判分规则一致。可从草稿移除这题。</span>':''}`:describe(q)}</div>
+        </div>${variant?`<button class="btn sm" data-variant="${i}" aria-pressed="${!!q.keepVariant}">${q.keepVariant?'已确认保留两题 · 撤销':'比较后保留两题'}</button>`:duplicate?'<span class="st-hint">题干、答案、选项、解析及判分规则一致。可从草稿移除这题。</span>':''}`:describe(q)}${hints?.length?`<p class="st-hint" data-tone="warn" data-cue>${e(hints.join('。'))}。</p>`:''}${blindVerdict(q,solution)}</div>
       ${editable?`<div class="st-actions"><button class="btn sm ghost" data-${prefix}-edit="${i}">编辑</button>
       ${preview?`<button class="btn sm ghost st-icon" aria-label="移除第 ${i+1} 题" data-${prefix}-remove="${i}">${icon('trash')}</button>`:''}</div>`:''}
       </article>`).join('');
@@ -211,6 +250,8 @@ window.YSBank=(()=>{
   }
   function mount(root,{getState,getBank,reload,toPlan,setPlan}){
     let bank=[],revision='',draft=null,checked=[],onlyIssues=false,query='',type='',page=1,previewPage=1;
+    const solutions=new WeakMap();
+    let visible=[];
     const storageKey='exam-draft-v1';
     const remembered=YSStudio.storage(storageKey);
     if(remembered?.list?.length && remembered.list.every(x=>x&&types.includes(x.type)))draft=remembered;
@@ -231,7 +272,7 @@ window.YSBank=(()=>{
         <div class="st-title"><div><div class="st-tag" id="quizSource"></div><h3 id="examPreviewTitle" tabindex="-1">题目草稿</h3></div>
           <div class="st-actions"><button class="btn ghost sm" id="quizExportDraft">导出草稿</button><button class="btn ghost sm" id="quizDiscard">放弃草稿</button></div></div>
         <div class="st-row"><div class="st-button-row"><button data-mode="append">追加到题库</button><button data-mode="replace">替换整库</button></div>
-          <div class="st-actions"><button class="btn ghost sm" id="examIssues">只看问题</button><button class="btn ghost sm" id="examDedupe">移除重复题</button></div></div>
+          <div class="st-actions"><button class="btn sm" id="quizBlind">本页独立试做</button><button class="btn ghost sm" id="examIssues">只看问题</button><button class="btn ghost sm" id="examDedupe">移除重复题</button></div></div>
         <div id="briefCoverage" hidden></div>
         <div class="st-feedback" id="examWarning" hidden></div>
         <div id="examPreviewList"></div>
@@ -273,7 +314,8 @@ window.YSBank=(()=>{
       $('quizGen').disabled=$('pickQuizFile').disabled=closed||!!draft;
       $('quizManual').disabled=closed;
       if(!draft){drawBank();return;}
-      checked=R.inspect(draft.list,draft.mode==='append'?bank:[]).map((row,i)=>({...row,i,source:[draft.list[i].importRow,draft.list[i].source].filter(Boolean).join(' · ')}));
+      const hints=R.draftHints(draft.list);
+      checked=R.inspect(draft.list,draft.mode==='append'?bank:[]).map((row,i)=>({...row,i,hints:hints[i],solution:solutions.get(draft.list[i]),source:[draft.list[i].importRow,draft.list[i].source].filter(Boolean).join(' · ')}));
       const invalid=checked.filter(row=>row.error), duplicates=checked.filter(row=>row.duplicate);
       $('briefCoverage').hidden=!draft.brief;
       if(draft.brief)update($('briefCoverage'),YSBrief.progress(draft.brief,draft.list));
@@ -289,6 +331,8 @@ window.YSBank=(()=>{
       $('examDedupe').hidden=!duplicates.length;
       const display=onlyIssues?invalid:checked;
       previewPage=Math.max(1,Math.min(previewPage,Math.ceil(display.length/8)));
+      visible=display.slice((previewPage-1)*8,previewPage*8);
+      $('quizBlind').disabled=!visible.length||closed;
       update($('examPreviewList'),listHtml(display,{prefix:'draft',page:previewPage,preview:true,editable:true}));
       const stale=draft.revision!==revision;
       const active=getState().quiz.paper?.active;
@@ -298,6 +342,8 @@ window.YSBank=(()=>{
       if(stale)warn.push('本场题库已更新，请导出草稿后放弃编辑，再按当前题库重新导入。');
       if(size>2000)warn.push('题库将超过 2000 道，请减少题数。');
       if(!size)warn.push('至少保留一道题。');
+      const cues=checked.filter(row=>row.hints.length).map(row=>row.i+1);
+      if(cues.length)warn.push('第 '+cues.slice(0,10).join('、')+(cues.length>10?' 等':'')+' 题可能直接提示答案，请在入库前核对。');
       msg($('examWarning'),warn.join('\n'),'warn');
       $('quizCommit').disabled=closed||!!invalid.length||stale||!!active||size>2000||!checked.length;
       $('quizCommit').textContent=draft.mode==='replace'?'确认替换':'确认追加';
@@ -330,6 +376,18 @@ window.YSBank=(()=>{
       if(parsed&&!draft)start(file.name,parsed.list,parsed.warnings);
       else if(parsed)msg($('bankNotice'),'请先处理当前草稿，再导入文件','warn');
     };
+    $('quizBlind').onclick=()=>{
+      const snapshot=draft;
+      checkDraft(visible,getState().model,(chosen,result,includeQuotes)=>{
+        if(!draft||draft!==snapshot||chosen.some(({i,q})=>R.questionKey(q)!==R.questionKey(draft.list[i]))){
+          YS.notice('草稿已有变化，试做结果未套用',true);return;
+        }
+        chosen.forEach(({i,q},n)=>solutions.set(draft.list[i],{...result.draft.items[n],model:result.model,withQuote:includeQuotes&&!!q.quote}));
+        drawDraft();
+        YS.reveal($('examPreviewList'));
+        $('examPreviewList').querySelector('[data-check="warn"],.blind-result')?.scrollIntoView({block:'nearest'});
+      });
+    };
     $('examIssues').onclick=()=>{onlyIssues=!onlyIssues;previewPage=1;drawDraft();};
     $('examDedupe').onclick=async()=>{
       const duplicates=checked.filter(x=>x.duplicate).length;
@@ -349,6 +407,8 @@ window.YSBank=(()=>{
       const btn=ev.currentTarget;
       let applied;
       if(!draft || checked.some(x=>x.error))return;
+      const concerns=checked.filter(({q,solution:s})=>s&&(s.issue||(q.type!=='short'&&(q.type==='blank'?!R.acceptsBlank(q,s.answer):s.answer!==q.answer))));
+      if(concerns.length&&!await confirm('已核对 '+concerns.length+' 道试做疑点？','第 '+concerns.map(r=>r.i+1).join('、')+' 题需要核对。继续将按草稿原答案入库。','已核对，沿用原答案'))return;
       const overwrite=draft.mode==='replace'&&bank.length;
       if(overwrite&&!await confirm('替换当前 '+bank.length+' 道试题？','将保存 '+draft.list.length+' 道题。已经结束的考试仍可查看原卷。可先取消并导出原题库。','确认替换',true))return;
       const payload={bank:group(draft.list),action:draft.mode,revision:draft.revision};

@@ -122,6 +122,7 @@ window.YSExamReview=(()=>{
     }
     totals();
     dlg.node.addEventListener('input',ev=>{
+      if(ev.target.matches('[data-quiz-score]'))ev.target.closest('[data-exam-index]').dataset.assisted='false';
       if(ev.target.closest('[data-exam-index]'))recorder.auto();
     });
     if(canAssist){

@@ -435,16 +435,23 @@ function editedModel(b){
   requireValid(base===current.base || !!apiKey || !current.key,'切换模型服务地址时请重新填写 API Key');
   return {base,model,key:apiKey||(base===current.base?current.key:'')};
 }
-async function modelChat(messages,maxTokens,json,cfg=modelCfg()){
+async function modelChat(messages,maxTokens,json,cfg=modelCfg(),purpose){
   if(!cfg.key) return {ok:false,error:'请先到本课堂的模型设置填写 API Key'};
   const t0=Date.now();
   try{
     const payload={model:cfg.model,messages,temperature:0,max_tokens:maxTokens||600};
     if(json)payload.response_format={type:'json_object'};
+    // Profile the official endpoint only. Other compatible gateways keep
+    // their own reasoning controls and accounting.
+    if(json&&/^https:\/\/api\.deepseek\.com(?:\/v1)?$/.test(cfg.base)&&/^deepseek-(?:flash|pro)$/.test(cfg.model)){
+      if(['assignment','questions','practice'].includes(purpose))payload.thinking={type:'disabled'};
+      if(['homework-grade','quiz-grade','question-check'].includes(purpose))payload.reasoning_effort='low';
+    }
     const r=await fetch(cfg.base+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.key},
       body:JSON.stringify(payload),signal:AbortSignal.timeout(90000),redirect:'error'});
     if(!r.ok) return {ok:false,error:'模型服务返回 HTTP '+r.status+'，请核对模型、额度和服务地址'};
     const j=await r.json();
+    if(j.choices?.[0]?.finish_reason==='length')return {ok:false,error:'模型输出已达长度上限，本次结果未使用。请减少题量、分批送评或精简材料后重试'};
     const content=j.choices?.[0]?.message?.content;
     if(typeof content!=='string'||!content.trim())return {ok:false,error:'模型未返回正文，请重试或改用其他模型'};
     return {ok:true,content,ms:Date.now()-t0,model:cfg.model};
@@ -1930,7 +1937,7 @@ async function serve(req,res){
     if(!outline.trim()&&!courseware.trim()) return send(res,400,{ok:false,error:'请提供课程大纲或课件内容'});
     const mc=modelCfg(); if(!mc.key) return send(res,400,{ok:false,error:'请先在「模型管理」里配置模型与 API Key'});
     const base='课程名称：'+title+'\n大纲：\n'+outline+'\n课件/素材：\n'+courseware+'\n';
-    const call=(messages,n,json)=>modelChat(messages,n,json,mc);
+    const call=(messages,n,json,kind)=>modelChat(messages,n,json,mc,kind);
     const failed=err=>({err:err.status?err.message:'模型返回不完整'});
     const [r1,r2,r3,r4]=await Promise.all([
       genText('你是企业 AI 培训课程设计助手。根据素材输出讲课大纲，只输出大纲本身，不要解释。格式：第一行“# 课程标题”，每个页用“## 页标题”，页下要点用“- ”开头。\n'+base,6000,mc),
@@ -2371,7 +2378,7 @@ async function serve(req,res){
         if(p==='/api/admin/assist'){
           checkVersion(b.modelRevision,publicModel().revision);
           const st=ctxState();
-          const draft=await Assessment.assist(st,b,modelChat);
+          const draft=await Assessment.assist(st,b,(messages,n,json,kind)=>modelChat(messages,n,json,modelCfg(),kind));
           requireValid(roomCache[ctxRoom()]===st,'课堂已更新，请重新打开',409);
           return send(res,200,{ok:true,...draft});
         }

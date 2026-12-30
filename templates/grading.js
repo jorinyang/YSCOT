@@ -222,7 +222,7 @@ window.YSGrading=(()=>{
       let saved=false;
       try{
         await run(btn,async()=>{
-          const score={total:Number(total.value),feedback:feedback.value.trim(),assisted,items:byItem?read():[]};
+          const score={total:Number(total.value),feedback:feedback.value.trim(),assisted:proposal?byItem&&proposal.audit().some(x=>x.adopted):assisted,items:byItem?read():[]};
           const result=await api('score',{key:s.key,revision:s.revision,...recorder.metadata(),proposals:proposal?.audit(),confirmBasis:!!q('[data-basis]')?.checked,score});
           suggestions.delete(s.key);
           recorder.clear();

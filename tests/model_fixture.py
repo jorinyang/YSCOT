@@ -6,6 +6,7 @@ import threading
 
 ASSIGNMENT = {
     'title': '设计一次演练', 'scenario': '组织同伴演练课程方法',
+    'goal':'能独立组织练习', 'reference':'讲师示例仅供复核',
     'requirements': ['写清对象与目的', '给出验证依据'], 'deliverable': '演练方案',
     'acceptance': '可由另一位同事复现', 'rubric': [
         {'t': '目标', 'pts': 6, 'desc': '对象和任务明确'}, {'t': '方法', 'pts': 8, 'desc': '能复现'},
@@ -35,12 +36,17 @@ def model_fixture():
                 content = '# 课堂示例\n## 热身\n- 目标\n- 成果'
             if '宣传页文案' in data['messages'][-1]['content']:
                 content = '标题：课程示例\n介绍：开始演练\n模块：明确目标\n- 反馈'
+            assert 'thinking' not in data and 'reasoning_effort' not in data
             if 'response_format' in data:
                 request = json.loads(data['messages'][-1]['content'])
                 self.server.seen.append(request)
                 kind = request['kind']
                 if kind == 'assignment':
                     answer = ASSIGNMENT
+                elif kind == 'question-check':
+                    answer = {'items':[{'no':x['no'],'reason':'再算一遍得到该结果',
+                                         'answer':x['options'][1] if x['type']=='choice' else '对',
+                                         'issue':''} for x in request['questions']]}
                 elif kind == 'practice':
                     answer = {'materials':[{'title':f'素材{i}', 'content':'课堂资料'} for i in range(4)],
                               'homework':[dict(ASSIGNMENT, title=f'作业{i}') for i in range(6)]}
@@ -54,8 +60,12 @@ def model_fixture():
                             if i==0 and self.server.mode=='misquote':
                                 row.update(topic='范围外',quote='原文中不存在的句子')
                 else:
-                    answer = {'items': [{'no': r['no'],'score':round(r['max']*0.5,1),'reason':'证据清楚，补充结果'}
+                    answer = {'items': [{'no': r['no'],'score':round(r['max']*0.5,1),'reason':'证据清楚，补充结果',
+                                         'parts':[dict(name='依据',max=r['max'],earned=round(r['max']*0.5,1))],
+                                         'evidence':(r.get('answer') or request.get('content',''))[:16]}
                                         for r in request['criteria']], 'feedback':'请补充复现记录。'}
+                if self.server.mode == 'disagreement':
+                    answer['items'][0].update(score=0, evidence='未出现的句子')
                 if self.server.mode == 'missing':
                     answer['items'].pop()
                 if self.server.mode == 'excess':
@@ -73,7 +83,8 @@ def model_fixture():
             if self.server.mode == 'unavailable':
                 self.send_error(503)
                 return
-            payload = json.dumps({'choices':[{'message':{'content':content}}]}).encode()
+            stop = 'length' if self.server.mode == 'truncated' else 'stop'
+            payload = json.dumps({'choices':[{'finish_reason':stop,'message':{'content':content}}]}).encode()
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.send_header('Content-Length', str(len(payload)))
