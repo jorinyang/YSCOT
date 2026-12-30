@@ -191,20 +191,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
     <div id="historyBox" class="studio st-block"></div>
   </div><div id="pane-model" class="hidden">
     <div class="card">
-      <div class="st-row"><h2>本课堂的模型设置</h2><a class="st-hint" id="modelGuide" target="_blank" rel="noopener" href="/flow#model/1">查看复核流程 ↗</a></div>
-      <p class="muted small" style="margin:4px 0 12px">本场作业设计、题目生成和评分建议共用这个模型。建议需讲师确认。未配置模型时可手工编辑和评分。</p>
-      <label for="mdKey" class="small muted">API Key</label>
-      <input id="mdKey" type="password" placeholder="留空表示不修改已保存的 Key" style="margin-bottom:8px" />
-      <label for="mdBase" class="small muted">Base URL</label>
-      <input id="mdBase" placeholder="https://api.deepseek.com" style="margin-bottom:8px" />
-      <label for="mdModel" class="small muted">Model</label>
-      <input id="mdModel" placeholder="deepseek-flash" style="margin-bottom:12px" />
-      <div class="rowflex">
-        <button class="btn" id="mdTest">测试连通性</button>
-        <button class="btn ghost" id="mdSave">保存</button>
-        <span class="muted small" id="mdStat" role="status">未配置</span>
-        <span class="muted small" id="mdResult" role="status"></span>
-      </div>
+      <div id="modelEditor"></div>
     </div>
   </div>
 <div id="pane-hw" class="hidden"><iframe id="hwFrame" title="作业评分"></iframe></div></div>
@@ -217,7 +204,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 <script src="/question-bank.js"></script>
 <script src="/exam-review.js"></script>
 <script src="/exams.js"></script>
-<script src="/history.js"></script>
+<script src="/history.js"></script><script src="/model-editor.js"></script>
 <script>
 var API=(window.YSCOT_API||'');
 var _xlsxPromise=null;
@@ -286,20 +273,7 @@ function render(){
   var wsm=document.getElementById('wsMin'); if(wsm&&document.activeElement!==wsm)wsm.value=String((state.config&&state.config.wsMinutes)||90);
   YSLessonClock.controls(document,tm);
   if(wss)wss.textContent=state.config?.workshopOpen?state.config.activeCard?'已推送':'等待推送':'未推送';
-  /* 模型管理 */
-  var manage=YSAccess.can(state.role,'manage');
-  ['mdSave','mdTest','mdKey','mdBase','mdModel'].forEach(function(id){
-    var node=document.getElementById(id);
-    if(!manage)node.disabled=true;
-  });
-  var md=(state&&state.model)||{};
-  var mk=document.getElementById('mdKey'),mb=document.getElementById('mdBase'),mm=document.getElementById('mdModel'),ms=document.getElementById('mdStat');
-  if(!window.modelDirty){
-    window.modelRevision=md.revision;
-    if(mb&&document.activeElement!==mb)mb.value=md.baseUrl||'';
-    if(mm&&document.activeElement!==mm)mm.value=md.model||'';
-    if(ms)ms.textContent=!manage?'由场次负责人管理设置':md.hasKey?'已配置 · '+md.model:'未配置 · 可手动评分';
-  }
+  modelEditor.sync(state);
   YSExam.sync(state);
   /* 抢答控制与结果显示在遥控器 */
   /* 学员管理 */
@@ -401,26 +375,7 @@ function bind(){
     await YSLifecycle.roster(ROOM,key,refresh);
   })});
 }
-(function(){
-  const key=document.getElementById('mdKey'),base=document.getElementById('mdBase'),model=document.getElementById('mdModel');
-  const result=document.getElementById('mdResult');
-  document.getElementById('modelGuide').href=YSStudio.route('/flow')+'#model/1';
-  [base,key,model].forEach(el=>el.oninput=function(){window.modelDirty=true;document.getElementById('mdStat').textContent='尚未保存';result.textContent=''});
-  ['Test','Save'].forEach(which=>{
-    const btn=document.getElementById('md'+which);
-    btn.onclick=()=>YSStudio.run(btn,async()=>{
-      const test=which==='Test';
-      const request={action:test?'test':'save',revision:window.modelRevision,baseUrl:base.value.trim(),model:model.value.trim(),apiKey:key.value.trim()};
-      const fields=[key,base,model,document.getElementById(test?'mdSave':'mdTest')];
-      fields.forEach(el=>el.disabled=true);
-      try{
-        const response=await YSStudio.api('model',request);
-        if(!test){key.value='';window.modelDirty=false;await refresh();}
-        YSStudio.msg(result,test?'已连通 · '+response.model+' · '+response.ms+' 毫秒':'设置已保存','good');
-      }finally{fields.forEach(el=>el.disabled=false);}
-    },result,which==='Test'?'连接中':'保存中');
-  });
-})();
+const modelEditor=YSModelEditor({mount:document.getElementById('modelEditor'),room:ROOM,after:refresh});
 var revision=0;
 YS.bindScope(refresh);
 async function refresh(){
