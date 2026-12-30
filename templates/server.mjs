@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import Rules from './assessment-rules.js';
 import {classroomMetrics, quizGroupStats, reportSummary, scopeOf} from './metrics.mjs';
 import * as Assessment from './assessment.mjs';
+import * as Assets from './assets.mjs';
 import Clock from './lesson-clock.js';
 import {activeCard,activity,changeCard,changeTimer,sampleCards} from './workshop.mjs';
 import * as Outlines from './outlines.mjs';
@@ -292,7 +293,7 @@ function cleanupRoom(b,reset=false){
     if(reset){
       next.history=work.history;
       next.reviewEvents=work.reviewEvents||[];
-      for(const k of ['supplements','corrections','reviewDrafts'])if(work[k])next[k]=work[k];
+      for(const k of ['supplements','corrections','reviewDrafts','materialHistory','retiredLinks','retiredCards'])if(work[k])next[k]=work[k];
       next.config.hwCount=0;
       if(work.config?.model)next.config.model=work.config.model;
       next.retiredTasks={...work.retiredTasks,...Object.fromEntries(Rules.taskList(work).map(t=>[t.id,t]))};
@@ -761,7 +762,11 @@ function writeMeta(meta) {
     fs.renameSync(temp,file);clearRoomMetaCache(ctxRoom());
   }finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}
 }
-function distribution(b){
+function closeDistribution(teacher){
+  applyPatch({config:{...state.config,materialOpen:false},materialHistory:[...state.materialHistory||[],
+    {at:new Date().toISOString(),action:'close',by:operator(teacher),changes:[],visible:[]}]});
+}
+function distribution(b,teacher){
   const st=ctxState(),meta=cachedRoomMeta(ctxRoom());
   const plan=releasePlan(st,meta,b);
   if(b.preview)return {ok:true,revision:plan.revision,selected:plan.changed,final:plan.final,open:plan.open};
@@ -769,7 +774,9 @@ function distribution(b){
   const at=new Date().toISOString();
   const update=f=>plan.selected.has(f.stored||f.id)?{...f,released:plan.release,releasedAt:at,batch:plan.release?plan.batch:f.batch||0}:f;
   const config={...st.config,materialOpen:plan.open,materialBatch:plan.batch};
-  const next={...st,materials:(st.materials||[]).map(update),config,updatedAt:at};
+  const receipt={at,by:operator(teacher),batch:plan.batch,action:plan.release?'send':plan.selected.size?'withdraw':'open',
+    changes:plan.changed.map(x=>({id:x.id,name:x.name})),visible:(plan.open?plan.final:[]).map(x=>({id:x.id,name:x.name}))};
+  const next={...st,materials:(st.materials||[]).map(update),config,updatedAt:at,materialHistory:[...st.materialHistory||[],receipt]};
   const files=(meta.files||[]).map(update);
   const changing=files.some((file,i)=>file!==meta.files[i]);
   if(changing)writeMeta({...meta,files});
@@ -999,7 +1006,8 @@ async function mcpHandle(msg, mcpTeacher, mcpBase){
         if(['material.open','material.close','material.toggle'].includes(act)){ const open=act==='material.open'||(act==='material.toggle'&&!state.config.materialOpen);
           const list=materials(ctxState(),cachedRoomMeta(ctxRoom()));
           if(open&&list.items.some(f=>f.released)&&a.materialRevision!==list.revision)return reply({isError:true,content:[{type:'text',text:JSON.stringify({error:'请核对最终发放范围并提交 materialRevision',materialRevision:list.revision,final:list.items.filter(f=>f.released).map(f=>f.name)})}]});
-          state.config.materialOpen=open;save(); }
+          if(open)distribution({open:true,revision:list.revision},mcpTeacher);
+          else closeDistribution(mcpTeacher); }
         else if(['hw.open','hw.close','hw.toggle'].includes(act)){ setHomeworkOpen(act==='hw.open'?true:act==='hw.close'?false:!state.config.hwOpen); }
         else if(act==='screen.set'){
           let v=String(a.view||'data'); if(v==='report'||v==='stats')v='data'; if(v==='poll')v='data';
@@ -1256,14 +1264,32 @@ function commitAssets(result,meta){
   try{
     for(const copy of result.copies||[]){
       const file=path.join(roomUploadDir(ctxRoom()),copy.file.stored);
-      fs.writeFileSync(file,copy.body,{flag:'wx',mode:0o600});rollback.push(file);
+      if(copy.from)fs.copyFileSync(copy.from,file,fs.constants.COPYFILE_EXCL);
+      else fs.writeFileSync(file,copy.body,{flag:'wx',mode:0o600});
+      rollback.push(file);
     }
-    writeMeta(result.meta||meta);
-    try{if(result.patch)applyPatch(result.patch);}catch(error){writeMeta(meta);throw error;}
+    const changed=result.meta&&result.meta!==meta;
+    if(changed)writeMeta(result.meta);
+    try{if(result.patch&&Object.keys(result.patch).length)applyPatch(result.patch);}
+    catch(error){if(changed)writeMeta(meta);throw error;}
   }catch(error){
     for(const file of rollback)try{fs.unlinkSync(file);}catch{}
     throw error;
   }
+}
+function assetLibrary(teacher){
+  const sources=listRooms(teacher).filter(r=>r.role==='manager'&&!r.readError).map(r=>({
+    code:r.code,title:r.title,meta:cachedRoomMeta(r.code),directory:path.join(roomDir(r.code),'uploads'),
+    st:r.code===ctxRoom()?ctxState():roomCache[r.code]||loadRoom(r.code)
+  }));
+  return Assets.library(sources,ctxRoom());
+}
+function applyAssetEdit(teacher,b){
+  const meta=cachedRoomMeta(ctxRoom()),lib=assetLibrary(teacher);
+  const method=b.action==='reference'?Assets.importReferences:Assets.editReference;
+  const result=method(ctxRoom(),ctxState(),meta,lib,b);
+  commitAssets(result,meta);
+  return {ok:true,room:ctxRoom(),files:cachedRoomMeta(ctxRoom()).files||[]};
 }
 function applySection(type,b){
   const source=catalogSource(b.pkg,type),meta=cachedRoomMeta(ctxRoom());
@@ -1777,36 +1803,26 @@ async function serve(req,res){
     return send(res,200,{ok:true,name:raw,stored,size:buf.length,projectable:b.projectable===true&&!b.material,released:false,url:'/api/room/file?name='+encodeURIComponent(stored)+'&room='+encodeURIComponent(ctxRoom())});
     }catch(e){ return send(res,400,{ok:false,error:String(e.message||e)}); }
   }
-  if(p==='/api/room/deletefile' && req.method==='POST'){
-    const b=await readBody(req); const stored=String(b.stored||'');
-    if(!stored||stored.indexOf('/')>=0||stored.indexOf('..')>=0) return send(res,400,{ok:false,error:'文件名不对'});
-    let meta={}; try{ meta=JSON.parse(fs.readFileSync(roomMetaFile(ctxRoom()),'utf8')); }catch(e){}
-    const files=(meta.files||[]); const idx=files.findIndex(function(f){return f.stored===stored});
-    if(idx<0) return send(res,404,{ok:false,error:'文件不存在'});
-    const [retired]=files.splice(idx,1);
-    meta.retiredFiles=[...(meta.retiredFiles||[]),{...retired,removedAt:new Date().toISOString()}];
-    writeMeta(meta);
-    if(state.config&&state.config.courseFile===stored){
-      const cfg=state.config;
-      cfg.courseFile='';cfg.coursePages=0;cfg.slide=0;
-      cfg.courseRevision=(cfg.courseRevision||0)+1;save();
-    }
-    return send(res,200,{ok:true});
+  if(p==='/api/room/library'){
+    try{
+      if(req.method==='GET'){
+        const {rows,revision}=assetLibrary(getTeacher(req));
+        return send(res,200,{ok:true,room:ctxRoom(),rows,revision,batches:(state.materialHistory||[]).slice(-30).reverse()});
+      }
+      if(req.method==='POST')return send(res,200,applyAssetEdit(getTeacher(req),await readBody(req)));
+    }catch(err){return send(res,err.status||500,{ok:false,error:err.status?err.message:'资产未更新，请检查原件并重新核对'});}
   }
-  if(p==='/api/room/renamefile' && req.method==='POST'){
-    const b=await readBody(req); const stored=String(b.stored||''); const name=String(b.name||'').trim();
-    if(!stored||stored.indexOf('/')>=0||stored.indexOf('..')>=0||!name) return send(res,400,{ok:false,error:'参数不对'});
-    let meta={}; try{ meta=JSON.parse(fs.readFileSync(roomMetaFile(ctxRoom()),'utf8')); }catch(e){}
-    const files=(meta.files||[]); const f=files.filter(function(x){return x.stored===stored})[0];
-    if(!f) return send(res,404,{ok:false,error:'文件不存在'});
-    if(path.extname(f.name).toLowerCase()!==path.extname(name).toLowerCase()||name.length>120)return send(res,400,{ok:false,error:'请保留原扩展名，名称不超过 120 字'});
-    f.name=name;
-    if(typeof b.projectable==='boolean')f.projectable=b.projectable;
-    writeMeta(meta);
-    if(f.projectable===false&&state.config?.courseFile===stored){
-      Object.assign(state.config,{courseFile:'',slide:0,coursePages:0,courseRevision:(state.config.courseRevision||0)+1});save();
-    }
-    return send(res,200,{ok:true});
+  if(['/api/room/deletefile','/api/room/renamefile'].includes(p)&&req.method==='POST'){
+    // Retain bookmarked actions and legacy clients. All removals need the same preview.
+    try{
+      const b=await readBody(req),teacher=getTeacher(req),lib=assetLibrary(teacher);
+      const ref=lib.rows.find(x=>x.id===b.stored&&x.room===ctxRoom()&&!x.link&&!x.retired);
+      requireValid(ref,'文件不在本场的有效清单',404);
+      const action=p.endsWith('deletefile')?'remove':'rename';
+      if(b.preview)return send(res,200,{ok:true,...ref,revision:lib.revision,uses:lib.groups.get(ref.assetId)});
+      return send(res,200,applyAssetEdit(teacher,{...b,action,token:ref.token,
+        revision:b.revision??(action==='rename'?lib.revision:undefined)}));
+    }catch(err){return send(res,err.status||500,{ok:false,error:err.status?err.message:'文件未更新，请重新核对'});}
   }
   if(p==='/api/room/file'){
     const name=String(u.searchParams.get('name')||'');
@@ -2111,7 +2127,7 @@ async function serve(req,res){
   }
   if(p==='/api/admin/state'){
     const view=u.searchParams.get('view');
-    if(view==='materials')return send(res,200,{ok:true,...materials(ctxState(),cachedRoomMeta(ctxRoom()))});
+    if(view==='materials')return send(res,200,{ok:true,role:access(getTeacher(req),ctxRoom()),...materials(ctxState(),cachedRoomMeta(ctxRoom()))});
     if(view==='cleanup'){
       const scope=u.searchParams.get('scope');
       try{
@@ -2427,10 +2443,11 @@ async function serve(req,res){
           return send(res,200,{ok:true,list:state.cards});
         }
         if(p==='/api/admin/material'){
-          if(b.open||b.preview)return send(res,200,distribution({...b,open:true,stored:[],released:false}));
-          state.config.materialOpen=false;save();return send(res,200,{ok:true,materialOpen:false});
+          if(b.open||b.preview)return send(res,200,distribution({...b,open:true,stored:[],released:false},getTeacher(req)));
+          closeDistribution(getTeacher(req));
+          return send(res,200,{ok:true,materialOpen:false});
         }
-        if(p==='/api/admin/material-release')return send(res,200,distribution(b));
+        if(p==='/api/admin/material-release')return send(res,200,distribution(b,getTeacher(req)));
         if(p==='/api/admin/screen'){ state.config=state.config||{}; let v=(b.view==='course'||b.view==='workshop'||b.view==='data')?b.view:'data'; if(b.view==='poll'||b.view==='report'||b.view==='stats')v='data'; if(v==='data'){ var tabs=['base','poll','groups','homework','quiz']; var t=String(b.tab||state.config.screenDataTab||'base'); if(b.view==='poll')t='poll'; if(tabs.indexOf(t)>=0)state.config.screenDataTab=t; } state.config.screenView=v; save(); return send(res,200,{ok:true,screenView:v,screenDataTab:state.config.screenDataTab||'base'}); }
         if(p==='/api/admin/slide'){
           const cfg=state.config=state.config||{};

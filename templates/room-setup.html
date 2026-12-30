@@ -5,6 +5,7 @@
 <title>课程内容 · 弈策</title>
 <link rel="stylesheet" href="/ui.css">
 <link rel="stylesheet" href="/dialog.css">
+<link rel="stylesheet" href="/studio.css">
 <link rel="stylesheet" href="/room-setup.css">
 </head><body data-page="setup">
 <header class="ys-head">
@@ -35,7 +36,8 @@
       <button class="btn ghost" id="teamReload">重新读取</button>
       <span class="small" role="status" id="teamMsg"></span></div>
   </details>
-  <label class="rowflex card"><input type="checkbox" id="toScreen"> 新上传的课件允许大屏播放 <span class="small">默认仅供讲师备课。学员领取需在工作坊另行确认。</span></label>
+  <section class="card asset-tools"><div><button type="button" class="btn" id="openAssetLibrary">从备课资产引用</button><span class="small">查看来源、跨场用途和发放记录。普通文件与外链可在工作坊管理。</span></div>
+  <label><input type="checkbox" id="toScreen"> 新上传的课件允许大屏播放 <span class="small">默认仅供讲师备课。学员领取需在工作坊另行确认。</span></label></section>
   <div class="two">
     <section class="card" data-reveal>
       <div class="section-head"><h2><i data-icon="file"></i> 演示课件</h2><span id="pptxCount">PPTX / PPT</span></div>
@@ -62,5 +64,8 @@
 </dialog>
 <script src="/ui.js"></script>
 <script src="/dialog.js"></script>
+<script src="/assessment-rules.js"></script>
+<script src="/studio.js"></script>
+<script src="/asset-library.js"></script>
 <script src="/room-setup.js"></script>
 </body></html>

@@ -43,9 +43,9 @@ export function closeActivities(st) {
 }
 export const visible = f=>f.released!==false;
 export function materials(st,meta={}) {
-  const files=(meta.files||[]).map(f=>({id:f.stored,name:f.name,type:f.type,source:f.source||'legacy',
+  const files=(meta.files||[]).map(f=>({id:f.stored,name:f.name,type:f.type,source:f.source||'legacy',origin:f.origin?.title||f.referencedFrom?.title||'',projectable:f.projectable!==false,
     released:visible(f),verify:visible(f)&&!f.releasedAt&&!f.batch,batch:f.batch||0}));
-  const links=(st.materials||[]).map(f=>({id:f.id,name:f.name,type:'link',source:'link',
+  const links=(st.materials||[]).map(f=>({id:f.id,name:f.name,type:'link',source:'link',origin:f.referencedFrom?.title||'',url:f.url,
     released:visible(f),verify:visible(f)&&!f.releasedAt,batch:f.batch||0}));
   const items=[...files,...links],open=!!st.config?.materialOpen;
   return {items,open,revision:version([items,open])};

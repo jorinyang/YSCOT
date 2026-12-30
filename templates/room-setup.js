@@ -62,12 +62,12 @@
       $(kind+'Count').textContent=(files.length?files.length+' 份 · ':'')+exts.join(' / ').toUpperCase();
       $(kind+'List').innerHTML=files.map(f=>`
         <div class="file">
-          <div><h3>${YS.escape(f.name)}</h3><span>${size(f.size||0)} · ${f.projectable===false?'仅备课':'可投影'} · ${f.released===false?'未发放':'已选发放'}</span></div>
+          <div><h3>${YS.escape(f.name)}</h3><span>${YS.escape(f.origin?.title||f.referencedFrom?.title||'本场上传')} · ${size(f.size||0)} · ${f.projectable===false?'仅备课':'可投影'} · ${f.released===false?'未发放':'已选发放'}</span></div>
           <div class="buttons">
             <button class="btn sm" data-organize="${YS.escape(f.stored)}">改名与用途</button>
             ${kind==='html'?'<button class="btn sm" data-preview="'+YS.escape(f.stored)+'">预览</button>':''}
             <a class="btn sm ghost" href="${YS.escape(f.url)}" target="_blank" rel="noopener">打开</a>
-            <button class="delete" data-delfile="${YS.escape(f.stored)}" aria-label="删除 ${YS.escape(f.name)}" title="删除">${YS.icon('trash')}</button>
+            <button class="delete" data-delfile="${YS.escape(f.stored)}" aria-label="移出 ${YS.escape(f.name)}" title="移出本场">${YS.icon('trash')}</button>
           </div>
         </div>`).join('');
     }
@@ -119,32 +119,26 @@
     };
     retry.onclick=()=>upload(failed);
   }
+  async function syncReferences(){
+    const {rooms}=await YS.json('/api/rooms');
+    const current=rooms.find(x=>x.code===code);
+    if(!current)throw Error('请刷新场次列表');
+    room.files=current.files||[];renderFiles();
+  }
+  $('openAssetLibrary').onclick=()=>YSAssets.open(code,syncReferences);
   document.querySelector('.two').onclick=e=>{
     const btn=e.target.closest('button[data-delfile],button[data-preview],button[data-organize]');
     if(!btn||!room)return;
     const f=room.files.find(x=>x.stored===(btn.dataset.delfile||btn.dataset.preview||btn.dataset.organize));
     if(!f)return;
-    if(btn.dataset.organize){
-      GTSC.dialog({title:'课件名称与大屏用途',fields:[
-        {name:'name',label:'文件名（保留扩展名）',value:f.name,required:true,full:true},
-        {name:'projection',label:'大屏可见范围',type:'select',options:[{value:'off',label:'仅讲师备课'},{value:'on',label:'可供大屏播放'}],value:f.projectable===false?'off':'on',full:true,hint:'学员领取由工作坊独立控制，此处不会改变发放范围。'}
-      ],submitText:'保存',onSubmit:async v=>{
-        const projectable=v.projection==='on',name=v.name.trim();
-        await YS.json('/api/room/renamefile?room='+key,{stored:f.stored,name,projectable});
-        Object.assign(f,{name,projectable});renderFiles();YS.notice('已保存课件用途');
-      }});return;
-    }
+    if(btn.dataset.organize)return YSAssets.manage(code,f.stored,'rename',syncReferences);
     if(btn.dataset.preview){
       $('previewTitle').textContent=f.name;
       $('previewFrame').src=f.url;
       $('previewWrap').showModal();YS.reveal($('previewWrap'));
       return;
     }
-    GTSC.confirm({title:'删除课程文件',message:f.name+'\n\n从大屏与领取清单移除该引用，原件留存。',danger:true,submitText:'删除文件',onConfirm:async()=>{
-      await YS.json('/api/room/deletefile?room='+key,{stored:f.stored});
-      room.files=room.files.filter(x=>x!==f);renderFiles();
-      YS.notice('已删除文件');
-    }});
+    YSAssets.manage(code,f.stored,'remove',syncReferences);
   };
   $('closePreview').onclick=()=>$('previewWrap').close();
   $('previewWrap').onclose=()=>$('previewFrame').removeAttribute('src');

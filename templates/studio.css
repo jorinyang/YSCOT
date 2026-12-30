@@ -193,3 +193,11 @@ dialog.st-dialog[open]{display:flex;flex-direction:column}
 #wsTimer{font-variant-numeric:tabular-nums}
 #wsTimer[data-time=paused]{color:#ffd995}
 #wsTimer[data-time=running]{color:var(--lime)}
+
+.asset-row{min-width:0;padding:14px 0;overflow-wrap:anywhere;border-bottom:1px solid #9ab7ab38}
+.asset-row label{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.asset-row [data-reference]{width:19px;min-width:19px;accent-color:var(--gold,#e5b272)}
+.asset-row p{margin:5px 0}
+.asset-row summary{font-size:13px;cursor:pointer;width:fit-content;color:var(--gold,#e5b272)}
+[data-library-tab][aria-pressed=true]{color:#102923;background:#badbc5}
+[data-asset-search]{margin-top:10px}
