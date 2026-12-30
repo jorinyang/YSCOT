@@ -21,6 +21,7 @@ def journey(browser, teacher, base):
         expect(nav).to_contain_text(text)
     p.click('[data-hw-step=intake]')
     expect(p.locator('.work-line')).to_have_count(2)
+    assert p.locator('.work-line').first.bounding_box()['y'] < 790, '手机首屏需出现收件清单'
     p.select_option('#queueFilter','missing')
     expect(p.locator('.work-line')).to_have_count(1)
     expect(p.locator('.work-line')).to_contain_text(B['name'])

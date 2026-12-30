@@ -40,7 +40,7 @@ window.YSTeamFlow=(()=>{
       try{
         const d=await YS.json(route+'&view=summary');
         update(box,`<div class="relay-title"><h2>本场协作 <span>${d.closed?'已结束':d.stats.examPhase}</span></h2>
-          <a class="ys-link" id="roomBoard" href="${path}">${d.todo?'我的交接 '+d.todo+' 项 · ':''}打开协作图 ${icon('arrow')}</a></div>
+          <a class="ys-link" id="roomBoard" href="${path}">${d.todo?'待交接 '+d.todo+' 项 · ':''}打开协作图 ${icon('arrow')}</a></div>
           <div class="relay-stats">${stats(d,true)}</div>`);
         box.hidden=false;
       }catch(err){
@@ -78,7 +78,7 @@ window.YSTeamFlow=(()=>{
     extended:ops('hw/intake','&work=extended'),assigned:ops('hw/intake','&work=assigned'),mine:ops('hw/intake','&work=mine')};
   const listButton=k=>`<button class="btn sm ghost" data-list="${k}">${names[k]} · ${data.counts[k]} ${unit(k)}</button>`;
   const viewerAction=(k,text)=>`<a class="btn sm primary" href="${e(destinations[k])}" target="_blank" rel="noopener">${text} ${icon('upRight')}</a>`;
-  const act=(key,label)=>`<button class="btn sm ${['claim','complete'].includes(key)?'primary':'ghost'}" data-step-action="${key}">${label||actions[key]}</button>`;
+  const act=(key,label)=>`<button class="btn sm ${key==='complete'?'primary':'ghost'}" data-step-action="${key}">${label||actions[key]}</button>`;
 
 function openList(k){
     if(!data||!Object.hasOwn(names,k))return;
@@ -102,14 +102,14 @@ function openList(k){
     $('trayBody').scrollTop=0;YS.reveal(tray);
   }
   function myItems(){
-    $('trayHeading').textContent='我的交接';
+    $('trayHeading').textContent=data.manager?'团队交接':'我的交接';
     $('trayTools').innerHTML=`<div class="relay-tools">${listButton('mine')}${data.manager?listButton('assigned'):''}</div>`;
     const pending=data.todo.map(k=>data.steps[k]);
     $('trayBody').innerHTML=`<h3>待处理步骤 · ${pending.length}</h3>${pending.map(s=>`<a class="relay-event" data-jump="${s.key}" href="#${s.key}"><b>${e(s.title)}　·　${e(s.who)}</b><span>${e(s.count)}　${e(s.note)}</span></a>`).join('')||
       '<p>暂无明确分派的步骤。可在流程图选择合适的步骤接手。</p>'}
       <h3>交接记录</h3>${data.events.map(x=>`<div class="relay-event"><b>${e(x.by.name)} · ${actions[x.action]} ${e(x.title||'')}${x.to&&x.action==='assign'?' → '+e(x.to.name):''}</b>
       <span>${e(stamp(x.at))} ${x.count!=null?' · '+e(x.count):''}</span>${x.note?`<p>${e(x.note)}</p>`:''}</div>`).join('')||'<p>暂无记录</p>'}`;
-    $('trayFoot').innerHTML='<p>展示与你相关的最近 30 条交接。评阅作业后，分派清单会自动更新。</p>';
+    $('trayFoot').innerHTML='<p>展示'+(data.manager?'本场':'与你相关的')+'最近 30 条交接。评阅作业后，分派清单会自动更新。</p>';
     showTray();
   }
   async function apply(body,message){
@@ -212,15 +212,15 @@ function drawStep(){
     $('flowState').textContent=d.closure?'已由 '+d.closure.by.name+' 确认结束':d.stats.examPhase+' · '+(d.manager?'负责人':'助教');
     $('finishSession').hidden=!d.manager;
     $('finishSession').textContent=d.closure?'重新开启':'核对结课'+(d.blockers.length?' · '+d.blockers.length:'');
-    $('myHandoffs').textContent='我的交接 · '+d.todo.length;
+    $('myHandoffs').textContent=(d.manager?'团队交接':'我的交接')+' · '+d.todo.length;
     update($('relayStats'),stats(d,false));
     for(const el of $('relayStats').querySelectorAll('button')){
       if(prev&&prev.counts[el.dataset.list]!==d.counts[el.dataset.list])YS.pop(el.querySelector('b'));
     }
-    const items=d.todo.map(k=>({step:k,why:'待我处理 · '+d.steps[k].title})).concat(
+    const items=d.todo.map(k=>({step:k,why:(d.steps[k].mine?'待我处理':d.steps[k].who+' 待处理')+' · '+d.steps[k].title})).concat(
       d.blockers.filter(b=>d.manager||d.steps[b.step]?.permitted));
     const pick=items[0];
-    const summary=d.stats.hasRoster?'应到 '+d.stats.expected+' 人，未签到 '+d.counts.absent+' 人':'未提供应到名单，未交按本场签到与分配记录统计';
+    const summary=d.stats.hasRoster?'应到 '+d.stats.expected+' 人，未签到 '+d.counts.absent+' 人':'未交按签到与分配记录统计';
     const rosterControls=d.closure?'':d.manager?'<button class="ys-link" data-roster>核对应到名单</button>':'';
     update($('liveIssues'),`<div>${pick&&!d.closure?`<a class="relay-issue" data-jump="${pick.step}" href="#${pick.step}">${icon('arrow')} ${e(pick.why)}</a>`:d.closure?'记录已保留，可继续查阅':'暂无需要交接的事项'}</div><div>${summary} ${rosterControls}</div>`);
     drawStep();

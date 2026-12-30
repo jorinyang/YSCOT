@@ -64,11 +64,12 @@ window.YSAssignments=(()=>{
     label.textContent=(d.hwOpen?'提交中':'未开放提交')+' · '+(d.reviewEnabled===false?'评审关闭':'可评分');
     label.dataset.live=String(d.hwOpen);
     const toggle=$('hwOpenBtn'),blank=!d.hwOpen&&!R.taskList(d).length;
-    toggle.textContent=d.hwOpen?'关闭作业提交':blank?'先保存作业':'开启作业提交';
-    toggle.disabled=blank;toggle.title=blank?'需要先保存一份作业才能开启提交':'';
+    toggle.textContent=d.hwOpen?'关闭提交':blank?'先保存作业':'开启提交';
+    toggle.disabled=blank;toggle.title=blank?'需要先保存一份作业才能开启提交':d.hwOpen?'关闭全班作业提交，指定补交仍然有效':'允许全班提交本轮作业';
     if(!$('reviewBtn').hasAttribute('aria-busy')){
       $('reviewBtn').disabled=false;
-      $('reviewBtn').textContent=d.reviewEnabled===false?'开启作业评审':'关闭作业评审';
+      $('reviewBtn').textContent=d.reviewEnabled===false?'开启评审':'暂停评审';
+      $('reviewBtn').title=d.reviewEnabled===false?'允许评审当前及往期作业':'暂停保存当前及往期作业评分';
     }
     rail();status();
   }

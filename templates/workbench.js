@@ -35,9 +35,10 @@ window.YSBench=(()=>{
         num.textContent=value;
       }
       btn.querySelector('[data-remark]').textContent=hint;
+      btn.setAttribute('aria-label',titles[btn.dataset.hwStep]+'，'+value+'，'+hint);
     });
-    $('hwScopeHint').textContent='本场 '+room()+' · '+d.students.length+' 人签到 · '+(d.hwOpen?'全班可交 '+w.current+' 项当前作业':'全班提交已关，指定补交仍按期限有效')+'。'+
-      (d.reviewEnabled===false?'已暂停保存评分。':'评审覆盖当前及往期作业。');
+    $('hwScopeHint').textContent=d.students.length+' 人签到 · '+(d.hwOpen?'全班可交 '+w.current+' 项':'仅限指定补交')+
+      (d.reviewEnabled===false?' · 暂停评分':' · 含往期评审');
     if(!busy&&Date.now()-loadedAt>5400&&visible())load();
   }
   function visible(){
@@ -66,6 +67,11 @@ window.YSBench=(()=>{
     for(const id of ['hwQueue','hwFrame','hwStudio'])$(id).hidden=id!==box;
     if(prev!==step){
       picked.clear();
+      const from=buttons[order.indexOf(prev)],to=buttons[order.indexOf(step)];
+      if(!YS.reduce.matches&&from.offsetWidth&&to.offsetWidth){
+        const line=to.querySelector('i'),dx=from.offsetLeft-to.offsetLeft;
+        YS.animate(line,[{transform:'translateX('+dx+'px) scaleX(.68)'},{transform:'translateX(0) scaleX(1)'}],310);
+      }
       YS.reveal($(box),Math.sign(order.indexOf(step)-order.indexOf(prev)));
     }
     if(step==='review')openFrame();
@@ -75,7 +81,7 @@ window.YSBench=(()=>{
         $('queueTask').value='';$('queueQuery').value='';
       }
       $('queueTitle').textContent=step==='feedback'?'反馈核对':'收件与分派';
-      $('queueInfo').textContent=step==='feedback'?'已确认的评语可在学员端查看。按「已评 · 未写评语」筛选可补充反馈。':'按本场签到名单和当前任务核对。选择具体学员的作业后可安排补交、退回修改或分派复核。';
+      $('queueInfo').textContent=step==='feedback'?'已确认的评语可在学员端查看。按「已评 · 未写评语」筛选可补充反馈。':'勾选作业后可安排补交、退回修改或分派复核。';
       const filter=new URLSearchParams(location.search).get('work');
       if(filter&&[...$('queueFilter').options].some(o=>o.value===filter)){
         $('queueFilter').value=filter;
@@ -112,7 +118,8 @@ window.YSBench=(()=>{
   }
   function selection(){
     const rows=subset.filter(row=>picked.has(row.token));
-    $('chosenWork').textContent='选中 '+rows.length+' / '+subset.length+' 份';
+    $('chosenWork').textContent=rows.length?'选中 '+rows.length+' / '+subset.length+' 份':'全选筛选结果 · '+subset.length+' 份';
+    $('allWork').closest('.work-bar').dataset.selected=String(rows.length>0);
     const all=$('allWork');
     all.disabled=!subset.length;all.checked=!!subset.length&&rows.length===subset.length;
     all.indeterminate=!!rows.length&&!all.checked;
@@ -127,7 +134,7 @@ window.YSBench=(()=>{
     return rows;
   }
 
-function draw(){
+  function draw(){
     const filter=$('queueFilter').value,id=$('queueTask').value,query=$('queueQuery').value.trim().toLowerCase();
     subset=(data?.rows||[]).filter(r=>
       (!id||id===r.task)&&(!query||[r.name,r.tail,r.group,task(r.task).title,r.assignment?.to.name].join(' ').toLowerCase().includes(query))&&

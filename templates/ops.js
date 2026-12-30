@@ -107,6 +107,7 @@ window.YSOps=(()=>{
     });
   }
   function update(d){
+    if(d.title)title(d.title);
     poll=d.poll||{};
     presets=d.votePresets||[];
     const count=Object.keys(poll.votes||{}).length;

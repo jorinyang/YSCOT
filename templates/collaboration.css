@@ -56,14 +56,20 @@
   [data-private=true] .node{width:100%;height:50px;padding:0 10px;gap:10px;font-size:14px}
   [data-private=true] .node em{display:none}
   .handoff-badge{position:static;margin-left:auto;max-width:47%}
-  #flowState{width:100%}
+  #flowState{width:auto}
   .relay-tools{gap:5px}
   #liveIssues{gap:6px;line-height:1.65}
   #relayList{padding:16px}
 }
 @media(max-width:470px){
-  .relay-stats{gap:6px;grid-template-columns:repeat(2,minmax(0,1fr))}
-  .relay-stats :is(button,a){display:flex;gap:4px;align-items:center;justify-content:space-between;padding:8px;font-size:12px;min-height:46px}
+  .relay-stats{gap:5px;margin:8px 0}
+  .relay-stats :is(button,a){display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:1px;padding:6px 8px;font-size:12px;min-height:54px}
+  #liveBoard,#roomPulse{margin-bottom:10px}
+  #roomPulse{padding:11px}
+  #liveIssues{gap:2px}
+  #liveIssues .ys-link{min-height:38px}
+  #liveBoard .relay-title h2{gap:5px 10px}
+  #liveBoard .relay-title{gap:6px}
   .relay-stats span{align-self:auto}
   .relay-stats b{font-size:17px}
   .relay-stats svg{display:none}
