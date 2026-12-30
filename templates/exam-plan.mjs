@@ -28,8 +28,8 @@ export function confirmedPlan(st,body,requireId=true) {
   requireValid(plan,'尚未选择本场试卷，请先在组卷页保存',409);
   requireValid(!plan.stale,'题库有变化，请重新查看样卷并保存到本场',409);
   checkVersion(body.planRevision??body.revision,plan.revision,requireId);
-  if(body.mode!=null||body.counts!=null||body.scores!=null){
-    const candidate=Rules.paperPlan({mode:body.mode??plan.mode,counts:body.counts??plan.config.counts,scores:body.scores??plan.config.scores,results:body.results??plan.config.results});
+  if(body.mode!=null||body.counts!=null||body.scores!=null||body.pool!==undefined||body.results!=null){
+    const candidate=Rules.paperPlan({mode:body.mode??plan.mode,counts:body.counts??plan.config.counts,scores:body.scores??plan.config.scores,results:body.results??plan.config.results,pool:body.pool===undefined?plan.config.pool:body.pool});
     requireValid(!candidate.errors.length&&(!body.mode||body.mode===plan.mode)&&version(candidate.config)===version(plan.config),
       '发卷参数与本场待发卷不一致，请先保存新的组卷方案',409);
   }

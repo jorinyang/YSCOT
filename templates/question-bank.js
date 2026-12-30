@@ -359,7 +359,9 @@ window.YSBank=(()=>{
       query='';type='';page=1;$('bankSearch').value='';
       await reload();
       if(preset!==undefined)setPlan(preset);
-      if(brief&&await confirm('沿用本次命题的题量和分值？','将覆盖本机组卷草稿的题量和分值。题库已经保存，按整库组卷，需另存待发卷后才能发布。','沿用设置'))setPlan(brief);
+      if(brief&&applied.accepted?.length<=200&&await confirm('只用本批候选题组卷？',
+        '已保存到题库。确定后，将用本批 '+applied.accepted.length+' 题和命题分值替换本机组卷草稿。请核对后再保存为本场待发卷。','限定为本批题目'))
+        setPlan({...brief,counts:R.counts(payload.bank),pool:applied.accepted});
       msg($('bankNotice'),'已保存 '+R.rows(payload.bank).length+' 道题，可继续备题或前往组卷。','good');
       YS.notice('题库已更新');
     };

@@ -140,7 +140,7 @@ export function publishPlan(st,body) {
   requireValid(!quiz.paper?.active,'已有试卷进行中，请先收卷',409);
   requireValid(!Object.values(quiz.answers||{}).some(a=>a.pending),'上一场仍有待阅卷的答卷，请先完成复核',409);
   const available=counts(quiz.bank);
-  const plan=Rules.paperPlan(body,available);
+  const plan=Rules.paperPlan(body,available,quiz.bank||Rules.empty());
   requireValid(!plan.errors.length,plan.errors.join('，'));
   return plan.config;
 }

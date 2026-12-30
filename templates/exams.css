@@ -206,3 +206,11 @@ dialog.st-dialog.brief-dialog{width:min(980px,95vw)}
  .brief-dialog .brief-units label{font-size:13px}
 }
 @media(prefers-reduced-motion:reduce){.brief-track span{transition:none}}
+
+.exam-pool{padding:8px 12px;border-radius:12px;background:var(--bg2);border:1px solid var(--line)}
+.studio label.pool-row,.studio label.pool-check{display:flex;gap:12px;align-items:center;cursor:pointer;min-height:44px}
+.studio label.pool-row{padding:12px 10px;border-bottom:1px solid var(--line)}
+.studio label.pool-row:has(:checked){background:var(--active-bg)}
+.studio label.pool-row>span{display:grid;gap:4px;color:var(--ink);font-size:15px;white-space:pre-line;overflow-wrap:anywhere}
+.studio :is(.pool-row,.pool-check) input[type=checkbox]{accent-color:var(--lime);flex:0 0 20px;min-width:20px;min-height:20px;width:20px;height:20px;margin:0}
+.hide-key .brief-reference,.hide-key .brief-quote{display:none}

@@ -16,7 +16,7 @@ window.YSBrief=(()=>{
       <div class="brief-tags">${check.matches.map(x=>`<span data-diff="${x.target!==x.count}">${e(x.label)} <b>${x.count} / ${x.target}</b></span>`).join('')}</div>
       ${diff?'<p class="brief-caution">覆盖与要求不一致，可逐题修改知识点、补题或移除。确认前请检查差异。</p>':''}
       ${missing?`<p class="brief-caution">${missing} 题缺少可核对的材料摘录，请核实依据。摘录仅供备题。</p>`:''}
-      <p class="st-hint">比例核对本批候选。组卷仍按题型从整库抽取，需要限于本批时请先核对题库范围。</p>
+      <p class="st-hint">仅核对本批候选。确认入库后可将抽题范围限定为本批题目。</p>
     </div>`;
   }
   async function open(model,onSuccess,apply){

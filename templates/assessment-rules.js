@@ -197,13 +197,27 @@
       return {q,error,duplicate,variant,peer:invalid?null:peer};
     });
   }
-  function paperPlan(config={},available) {
+  // Selection belongs to one room bank. A missing ID must never widen the draw.
+  function selectedBank(bank,pool){
+    if(pool==null)return bank||empty();
+    const chosen=new Set(Array.isArray(pool)?pool:[]);
+    return byType(t=>(bank?.[t]||[]).filter(q=>chosen.has(q.id)));
+  }
+  function paperPlan(config={},available,bank) {
     let count=0;
-    const errors=[], parts=[];
-    const counts=byType(t=>Number(config.counts?.[t]??0));
+    const errors=[], parts=[],pool=config.pool;
+    if(pool!=null){
+      if(!Array.isArray(pool)||!pool.length||pool.length>200||pool.some(id=>typeof id!=='string'||!id.trim()||id.length>160)||new Set(pool).size!==pool.length){
+        errors.push('请限定 1 至 200 道不同的题目');
+      }else if(bank){
+        available=counts(selectedBank(bank,pool));
+        if(sum(Object.values(available))!==pool.length)errors.push('已选题目有变化，请重新选题');
+      }
+    }
+    const requested=byType(t=>Number(config.counts?.[t]??0));
     const scores=byType(t=>Number(config.scores?.[t]??0));
     for(const t of types) {
-      const n=counts[t], p=scores[t];
+      const n=requested[t], p=scores[t];
       if(!Number.isInteger(n)||n<0||n>200)errors.push(names[t]+'数量需为 0 至 200 的整数');
       else if(available && n>available[t])errors.push(names[t]+'还缺 '+(n-available[t])+' 道');
       if(n && !points(p,1000))errors.push(names[t]+'单题分值需大于 0，最多一位小数');
@@ -213,7 +227,7 @@
     }
     if(!count)errors.push('请至少选择一道题');
     if(count>200)errors.push('每卷最多 200 道题');
-    return {errors,count,points:sum(parts),config:{mode:config.mode==='seq'?'seq':'random',counts,scores,...(config.results==='manual'?{results:'manual'}:{})}};
+    return {errors,count,points:sum(parts),config:{mode:config.mode==='seq'?'seq':'random',counts:requested,scores,...(config.results==='manual'?{results:'manual'}:{}),...(pool!=null?{pool}:{})}};
   }
   // Allocate whole questions by largest remainder, with a stable order for ties.
   // The author can inspect and change the allocation before any model call.
@@ -258,5 +272,5 @@
     }
     return {errors,matches:[...actual.filter(x=>x.count||x.target),...topics],points:sum(types.map((t,i)=>actual[i].count*config.scores[t]))};
   }
-  return {blueprint,coverage,names,types,byType,counts,empty,sum,mean,percent,text,points,rows,templates,examPresets,reviewStyles,styleNames,defaults,criteria,taskList,templateTask,taskIssue,question,questionKey,questionIssue,inspect,acceptsBlank,paperPlan};
+  return {blueprint,coverage,selectedBank,names,types,byType,counts,empty,sum,mean,percent,text,points,rows,templates,examPresets,reviewStyles,styleNames,defaults,criteria,taskList,templateTask,taskIssue,question,questionKey,questionIssue,inspect,acceptsBlank,paperPlan};
 });

@@ -522,7 +522,7 @@ function startExam(body){
   const questions=quizBuildPaper(cfg);
   requireValid(questions.length,'题库为空，请先备题');
   const round=(state.history?.quizzes||[]).filter(x=>x.reason!=='student_delete').length+(state.quiz?.paper?2:1);
-  const paper={id:crypto.randomUUID(),round,published:cfg.results!=='manual',planId:state.quiz?.plan?.id||'',active:true,at:new Date().toLocaleString('zh-CN'),mode:cfg.mode,counts:cfg.counts,scores:cfg.scores,questions};
+  const paper={id:crypto.randomUUID(),round,published:cfg.results!=='manual',planId:state.quiz?.plan?.id||'',active:true,at:new Date().toLocaleString('zh-CN'),mode:cfg.mode,counts:cfg.counts,scores:cfg.scores,...(cfg.pool?{pool:cfg.pool}:{}),questions};
   const quiz={...state.quiz,config:cfg,paper,papers:{},audience:{},answers:{}};
   for(const [key,student] of Object.entries(state.students))allocatePaper(quiz,key,student);
   archiveQuiz('replaced');
@@ -683,9 +683,10 @@ function getArchivedExam(id,original=false){
   return Learning.amendedExam(ctxState(),record);
 }
 function quizBuildPaper(cfg){
-  cfg=cfg||{}; const counts=cfg.counts||{}, scores=cfg.scores||{};
+  cfg=cfg||{}; const counts=cfg.counts||{}, scores=cfg.scores||{},pool=cfg.pool?new Set(cfg.pool):null;
   const pick=function(t,n){
     let arr=(state.quiz.bank[t]||[]).slice();
+    if(pool)arr=arr.filter(q=>pool.has(q.id));
     if(cfg.mode!=='seq'){ for(let i=arr.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); const x=arr[i];arr[i]=arr[j];arr[j]=x; } }
     return arr.slice(0,Math.max(0,Math.min(Number(n)||0,arr.length))).map(function(q){ const c=Object.assign({},q); c.type=t; c.score=Number(scores[t]||0)||0; return c; });
   };
@@ -875,7 +876,7 @@ function mcpToolDefs(){
     {name:'poll.start',description:'发起投票',inputSchema:{type:'object',properties:{room:{type:'string'},question:{type:'string'},options:{type:'array',items:{type:'string'}}},required:['room','question','options']}},
     {name:'poll.stop',description:'结束投票',inputSchema:{type:'object',properties:{room:{type:'string'}},required:['room']}},
     {name:'buzz.start',description:'开始一轮抢答',inputSchema:{type:'object',properties:{room:{type:'string'}},required:['room']}},
-    {name:'quiz.plan',description:'读取本场待发卷、库存与版本。action=save 时需传入 revision（题库版本）、planRevision（原方案版本或空串）、mode、counts、scores。不会发布。',inputSchema:{type:'object',properties:{room:{type:'string'},action:{type:'string',enum:['read','save']},revision:{type:'string'},planRevision:{type:'string'},mode:{type:'string',enum:['random','seq']},counts:{type:'object'},scores:{type:'object'}},required:['room']}},
+    {name:'quiz.plan',description:'读取本场待发卷、库存与版本。action=save 时需传入 revision（题库版本）、planRevision（原方案版本或空串）、mode、counts、scores。可选 pool 限定本场题目编号，results 选择成绩发布方式。不会发布。',inputSchema:{type:'object',properties:{room:{type:'string'},action:{type:'string',enum:['read','save']},revision:{type:'string'},planRevision:{type:'string'},mode:{type:'string',enum:['random','seq']},counts:{type:'object'},scores:{type:'object'},pool:{type:'array',items:{type:'string'},maxItems:200},results:{type:'string',enum:['auto','manual']}},required:['room']}},
     {name:'quiz.publish',description:'发布已保存且与题库一致的本场试卷。可用 planRevision 锁定核对过的版本。',inputSchema:{type:'object',properties:{room:{type:'string'},planRevision:{type:'string'}},required:['room']}},
     {name:'score.adjust',description:'调整小组表现分',inputSchema:{type:'object',properties:{room:{type:'string'},group:{type:'string'},delta:{type:'number'}},required:['room','group','delta']}},
     {name:'report.export',description:'课堂摘要。默认当前任务，scope=all 纳入往期任务。details=true 由有权导出者显式选择逐人统计。',inputSchema:{type:'object',properties:{room:{type:'string'},scope:{type:'string',enum:['current','all']},details:{type:'boolean'}},required:['room']}},
@@ -2360,10 +2361,11 @@ async function serve(req,res){
         }
         if(p==='/api/admin/quizbank'){
           const bank=Assessment.prepareBank(ctxState(),b);
+          const accepted=Rules.types.flatMap(t=>bank[t].slice(b.action==='append'?state.quiz?.bank?.[t]?.length||0:0).map(q=>q.id));
           const next={...ctxState(),quiz:{...state.quiz,bank},updatedAt:new Date().toISOString()};
           saveRoom(ctxRoom(),next);
           Object.assign(ctxState(),next);
-          return send(res,200,{ok:true,counts:Rules.counts(bank),revision:Assessment.bankVersion(ctxState())});
+          return send(res,200,{ok:true,counts:Rules.counts(bank),accepted,revision:Assessment.bankVersion(ctxState())});
         }
         if(p==='/api/admin/homework/excerpt')return send(res,200,homeworkExcerpt(b));
         if(p==='/api/admin/assist'){

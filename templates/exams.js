@@ -23,6 +23,8 @@ window.YSExam=(()=>{
           <div class="st-block">
             <div class="st-title"><h3>组卷设置</h3><button class="btn sm ghost" id="adjustStock">按库存调整</button></div>
             <div class="st-button-row" id="paperPresets">${R.examPresets.map((p,i)=>`<button data-preset="${i}">${e(p.name)}</button>`).join('')}</div>
+            <div class="exam-pool st-row"><span class="st-hint" id="poolInfo"></span>
+              <div class="st-actions"><button id="choosePool" class="btn sm ghost">选题</button><button id="clearPool" class="btn sm ghost" hidden>恢复全库</button></div></div>
             <div class="exam-plan-fields">
               <div class="exam-plan-line heading" aria-hidden="true"><span>题型</span><span>库存</span><span>题量</span><span>每题分值</span><span>小计</span></div>
               ${R.types.map(t=>`<div class="exam-plan-line" data-type="${t}">
@@ -72,13 +74,19 @@ window.YSExam=(()=>{
       else return;
       remember();drawPlan();
     };
+    $('choosePool').onclick=pickPool;
+    $('clearPool').onclick=()=>{delete plan.pool;remember();fill();};
     $('adjustStock').onclick=()=>{
-      plan.counts=R.byType(t=>Math.min(state.quiz.bank[t],Math.max(0,Math.floor(Number(plan.counts[t])||0))));
+      const available=R.counts(R.selectedBank(bank?.bank,plan.pool));
+      plan.counts=R.byType(t=>Math.min(available[t],Math.max(0,Math.floor(Number(plan.counts[t])||0))));
       remember();fill();
     };
     $('savePaperTpl').onclick=()=>{
       const x=R.paperPlan(plan);
       if(x.errors.length){YS.notice(x.errors[0],true);return;}
+      if(x.config.pool){
+        delete x.config.pool;YS.notice('通用模板只保存方式、题量和分值，不包含本场限定的试题编号');
+      }
       YSStudio.exportJson('弈策-组卷-'+x.count+'题-'+x.points+'分',{format:'yscot-paper-v1',config:x.config});
     };
     $('loadPaperTpl').onclick=()=>$('paperTpl').click();
@@ -91,7 +99,7 @@ window.YSExam=(()=>{
         if(record.format!=='yscot-paper-v1')throw Error();
         const checked=R.paperPlan(record.config);
         if(checked.errors.length)throw Error();
-        plan=checked.config;remember();fill();YS.notice('组卷模板已载入，请核对本场题量');
+        plan={...checked.config,pool:plan.pool};remember();fill();YS.notice('组卷模板已载入，请核对本场选题范围和题量');
       }catch{YS.notice('请选择有效的组卷模板 JSON 文件',true);}
     };
     $('previewPaper').onclick=preview;
@@ -117,7 +125,7 @@ window.YSExam=(()=>{
   function remember(){dirty=true;storage(storageKey,{...plan,planBasis});}
   function setPlan(i){
     const p=typeof i==='number'?R.examPresets[i]:i;
-    plan={mode:plan?.mode||'random',results:plan?.results,counts:clone(p.counts),scores:clone(p.scores)};
+    plan={mode:plan?.mode||'random',results:plan?.results,counts:clone(p.counts),scores:clone(p.scores),pool:typeof i==='number'?plan?.pool:p.pool};
     remember();fill();
   }
   function fill(){
@@ -129,11 +137,70 @@ window.YSExam=(()=>{
     }
     drawPlan();
   }
+  function pickPool(){
+    const basis=bank.revision;
+    const rows=R.rows(bank.bank).map((q,i)=>({...q,i})), ids=new Set(plan.pool||[]);
+    const dlg=dialog({title:'限定抽题范围',kicker:'本场题库 · '+rows.length+' 道',wide:true,
+      html:`<div class="st-pair"><label>查找试题<input type="search" data-find placeholder="题号、题干、出处或知识点"></label>
+        <label>题型<select data-part><option value="">全部题型</option>${R.types.map(t=>`<option value="${t}">${R.names[t]}</option>`).join('')}</select></label></div>
+        <div class="st-row"><div class="st-actions"><button class="btn sm" data-all>选中搜索结果</button><button class="btn sm ghost" data-none>全部取消</button></div>
+        <label class="pool-check"><input type="checkbox" data-chosen>只看已选</label></div>
+        <p class="st-hint">在此范围内按题型出卷。题量等于所选数时每题都会出现，随机组卷仅改变同类题顺序。最多限定 200 题。</p>
+        <div data-choices></div>
+        <div class="st-row"><button class="btn sm ghost" data-prev>上一页</button><span data-pagecount></span><button class="btn sm ghost" data-next>下一页</button></div>`,
+      foot:`<span class="st-hint" role="status" data-total></span><button class="btn ghost" data-dismiss>取消</button><button class="btn primary" data-commit>按所选题量组卷</button>`});
+    const q=dlg.q;
+    let page=0, filtered=[];
+    function totals(){
+      const found=rows.filter(x=>ids.has(x.id));
+      q('[data-total]').textContent='选中 '+found.length+' / '+rows.length+' 道'+(found.length!==ids.size?' · '+(ids.size-found.length)+' 道已失效，请重新选题':'');
+      q('[data-commit]').disabled=!ids.size||found.length!==ids.size||ids.size>200;
+    }
+    function paint(){
+      const needle=q('[data-find]').value.trim().toLowerCase(),type=q('[data-part]').value;
+      filtered=rows.filter(x=>(!type||type===x.type)&&(!q('[data-chosen]').checked||ids.has(x.id))&&
+        [x.q,x.topic,x.sourceId,x.citation].join(' ').toLowerCase().includes(needle));
+      const pages=Math.max(1,Math.ceil(filtered.length/10));
+      page=Math.max(0,Math.min(page,pages-1));
+      q('[data-choices]').innerHTML=filtered.slice(page*10,page*10+10).map(x=>`<label class="pool-row">
+        <input type="checkbox" data-index="${x.i}" ${ids.has(x.id)?'checked':''}>
+        <span><span class="st-hint">${[R.names[x.type],x.sourceId,x.topic,x.citation].filter(Boolean).map(e).join(' · ')}</span>${e(x.q)}</span></label>`).join('')||
+        '<div class="st-empty">没有符合条件的题目</div>';
+      q('[data-prev]').disabled=!page;q('[data-next]').disabled=page+1>=pages;
+      q('[data-pagecount]').textContent=filtered.length+' 道 · '+(page+1)+' / '+pages+' 页';
+      q('[data-all]').disabled=!filtered.length||filtered.length>200;
+      totals();
+    }
+    for(const key of ['find','part','chosen'])q('[data-'+key+']').oninput=()=>{page=0;paint();};
+    for(const key of ['next','prev'])q('[data-'+key+']').onclick=()=>{
+      page+=key==='next'?1:-1;paint();dlg.body.scrollTop=0;
+    };
+    q('[data-none]').onclick=()=>{ids.clear();paint();};
+    q('[data-all]').onclick=()=>{
+      if(new Set([...ids,...filtered.map(x=>x.id)]).size>200){msg(dlg.status,'累计最多选 200 道题','error');return;}
+      filtered.forEach(x=>ids.add(x.id));msg(dlg.status);paint();
+    };
+    q('[data-choices]').onchange=ev=>{
+      const x=rows[ev.target.dataset.index];if(!x)return;
+      if(ev.target.checked)ids.add(x.id);else ids.delete(x.id);
+      msg(dlg.status,ids.size>200?'最多可选 200 道题':'','error');totals();
+    };
+    q('[data-commit]').onclick=()=>{
+      if(state.quiz.revision!==basis){msg(dlg.status,'题库已更新，请关闭后重新选择','error');return;}
+      plan.pool=rows.filter(x=>ids.has(x.id)).map(x=>x.id);
+      plan.counts=R.counts(R.selectedBank(bank.bank,plan.pool));
+      remember();fill();dlg.close();YS.pop($('planCount'));
+    };
+    paint();
+  }
   function drawPlan(){
-    const q=state.quiz,available=q.bank;
-    const {errors,count,points,config}=R.paperPlan(plan,available);
-    const loaded=bank?.revision===q.revision;
-    const held=bankPanel.hasDraft();
+    const q=state.quiz,available=plan.pool?R.counts(R.selectedBank(bank?.bank,plan.pool)):q.bank;
+    const {errors,count,points,config}=R.paperPlan(plan,available,bank?.bank);
+    const loaded=bank?.revision===q.revision,held=bankPanel.hasDraft();
+    $('poolInfo').textContent=plan.pool?'限选 '+plan.pool.length+' 道 · 按题型抽取':'抽题范围 · 本场全部题库';
+    $('clearPool').hidden=!plan.pool;
+    $('choosePool').disabled=!loaded||!Object.values(q.bank).some(Boolean)||held;
+    $('adjustStock').disabled=!loaded;
     for(const t of R.types){
       $('qa-'+t).textContent=available[t]||0;
       $('qc-'+t).setAttribute('aria-invalid',String(config.counts[t]>available[t] || config.counts[t]<0 || !Number.isInteger(config.counts[t])));
@@ -153,7 +220,7 @@ window.YSExam=(()=>{
     msg($('planIssue'),message,'warn');
     const live=q.plan,conflict=dirty&&planBasis!==(live?.revision||'');
     const matches=!!live&&!live.stale&&JSON.stringify(live.config)===JSON.stringify(config);
-    const report=live?`${YSExamReview.modeName(live.mode)} · ${live.count} 道 · ${live.points} 分 · ${live.config.results==='manual'?'统一公布':'确认即公布'}\n${live.by} 保存于 ${new Date(live.at).toLocaleString('zh-CN',{hour12:false})}`:'还没有待发卷。保存后，手机和其他讲师将看到同一份试卷。';
+    const report=live?`${YSExamReview.modeName(live.mode)} · ${live.count} 道 · ${live.points} 分 · ${live.config.results==='manual'?'统一公布':'确认即公布'}\n${live.config.pool?'限选 '+live.config.pool.length+' 道':'全库'} · 版本 ${live.id.slice(0,7)} · ${live.by} 保存于 ${new Date(live.at).toLocaleString('zh-CN',{hour12:false})}`:'还没有待发卷。保存后，手机和其他讲师将看到同一份试卷。';
     const issue=conflict?'其他页面已更新本场设置，请先载入已保存版本。':live?.stale?'题库有变化，请检查样卷后重新保存。':live&&!matches?'本地修改尚未同步到本场。':'';
     $('roomPlanText').textContent=report+(issue?'\n'+issue:'');
     $('roomPlanText').dataset.tone=issue?'warn':matches?'good':'';
@@ -164,7 +231,8 @@ window.YSExam=(()=>{
   }
   function preview(){
     const config=R.paperPlan(plan).config;
-    const qs=R.types.flatMap(t=>bank.bank[t].slice(0,config.counts[t]).map(q=>({...q,type:t,score:config.scores[t]})));
+    const selected=R.selectedBank(bank.bank,config.pool);
+    const qs=R.types.flatMap(t=>selected[t].slice(0,config.counts[t]).map(q=>({...q,type:t,score:config.scores[t]})));
     const random=config.mode==='random';
     const dlg=dialog({title:random?'随机样卷':'统一试卷预览',kicker:qs.length+' 道 · '+R.sum(qs.map(q=>q.score))+' 分',wide:true,
       html:`<p class="st-hint">${random?'按题库顺序展示同等题量的样卷，每位学员将独立随机抽取。':'按以下顺序发给全部学员。'}预览不会发布或归档考试。</p>
@@ -174,7 +242,7 @@ window.YSExam=(()=>{
     dlg.q('[data-show-key]').onclick=ev=>ev.target.textContent=dlg.body.classList.toggle('hide-key')?'显示答案':'隐藏答案';
   }
   async function saveRoomPlan(){
-    const snapshot=R.paperPlan(plan,state.quiz.bank), revision=bank?.revision;
+    const snapshot=R.paperPlan(plan,state.quiz.bank,bank?.bank), revision=bank?.revision;
     if(snapshot.errors.length||!revision||saving)return;
     const planRevision=planBasis, old=state.quiz.plan;
     if(old&&!await confirm(old.stale?'确认已重新核对题库？':'更新本场待发卷？',
@@ -193,7 +261,7 @@ window.YSExam=(()=>{
     }finally{saving=false;drawPlan();}
   }
   async function publish(){
-    const snapshot=R.paperPlan(plan,state.quiz.bank), revision=bank?.revision;
+    const snapshot=R.paperPlan(plan,state.quiz.bank,bank?.bank), revision=bank?.revision;
     const live=state.quiz.plan;
     if(snapshot.errors.length||!revision||!live||live.stale||JSON.stringify(snapshot.config)!==JSON.stringify(live.config))return;
     const name=YSExamReview.modeName(plan.mode);
