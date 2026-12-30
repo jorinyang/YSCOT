@@ -118,8 +118,52 @@ td:last-child,th{white-space:nowrap}
 }
 .subnav button span:last-child{display:none}
 @media(max-width:600px){
-  .subnav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) 1.28fr;gap:3px}
+  .subnav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 1.28fr;gap:3px}
   .subnav button{padding:7px 2px}
   .subnav button span:first-child{display:none}
   .subnav button span:last-child{display:inline}
 }
+
+/* The four stages always describe the current assignments. Previous rounds
+   are available through the review scope selector. */
+.hw-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));isolation:isolate;gap:6px;background:var(--bg2);border:1px solid var(--line);padding:6px;border-radius:18px}
+.hw-steps button{position:relative;display:flex;flex-direction:column;justify-content:space-between;gap:6px;color:var(--ink2);font:inherit;text-align:left;min-height:106px;padding:12px clamp(10px,1.25vw,21px);background:transparent;border:1px solid transparent;border-radius:12px;overflow:hidden;transition:background .24s,color .24s,border-color .24s}
+.hw-steps button:hover{color:var(--ink);background:var(--card2)}
+.hw-steps small{margin-right:9px;letter-spacing:.04em;font:500 12px var(--mono)}
+.hw-steps [data-summary]{color:var(--ink);font-size:clamp(17px,1.5vw,21px);font-variant-numeric:tabular-nums}
+.hw-steps [data-remark]{font-size:13px}
+.hw-steps button[aria-pressed=true]{background:var(--active-bg);color:var(--lime);border-color:var(--active-line)}
+.hw-steps i{position:absolute;inset:auto 15px -1px;height:3px;transform:scaleX(0);transform-origin:left;background:var(--lime);transition:transform .36s var(--ease-out);box-shadow:0 -8px 26px #c8fe6644}
+.hw-steps [aria-pressed=true] i{transform:scaleX(1)}
+#pane-hw>.hw-header{margin:12px 0 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:9px}
+#hwScopeHint{margin:6px 0 0}
+#pane-hw [hidden]{display:none!important}
+.work-verify{max-height:160px;overflow:auto;padding:10px 15px;background:var(--bg2);border-radius:10px;margin-bottom:12px}
+.work-verify p,.work-line p{margin:3px 0;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.work-filters{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:12px;min-width:0}
+.work-filters>*{min-width:0;max-width:100%;width:100%}
+.work-bar,.work-bar label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.work-bar{padding:12px 0;border-bottom:1px solid var(--line)}
+.work-bar label{margin-right:auto;font-size:14px}
+#workRows [type=checkbox],#allWork{width:20px;min-width:20px;height:20px;min-height:20px;accent-color:var(--lime);margin:0}
+.work-line{display:grid;grid-template-columns:24px minmax(0,1.1fr) minmax(0,1fr) minmax(0,.86fr) 72px;color:var(--ink);align-items:center;gap:12px;padding:16px 6px;font-size:15px;overflow-wrap:anywhere;border-bottom:1px solid var(--line);transition:background .16s}
+.work-line:has(:checked){background:var(--active-bg)}
+.work-line [data-work-state=missing],.work-line .deadline,#queueError{color:#ffc680}
+.work-line [data-work-state=feedback]{color:var(--lime)}
+.work-line [data-work-state=pending]{color:var(--cyan)}
+.work-line p,.work-owner{color:var(--ink2)}
+.work-line .work-quote{grid-column:2/-1;border-left:2px solid var(--lime);padding-left:10px}
+@media(max-width:760px){
+  .hw-steps{grid-template-columns:1fr 1fr}
+  .hw-steps button{min-height:86px;font-size:14px;gap:3px;padding:9px}
+  .hw-steps [data-summary]{font-size:16px}
+  .work-filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+  .work-filters input{grid-column:1/-1}
+  .work-line{grid-template-columns:22px minmax(0,1fr) auto;gap:3px 8px}
+  .work-line>div{grid-column:2}
+  .work-line button{grid-area:1/3/3/4}
+  .work-line>input{grid-row:1/3}
+  .work-bar{gap:7px}
+  .work-bar label{flex:1 1 100%;min-height:38px}
+}
+@media(prefers-reduced-motion:reduce){.hw-steps button,.hw-steps i,.work-line{transition:none}}

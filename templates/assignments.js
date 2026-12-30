@@ -16,11 +16,7 @@ window.YSAssignments=(()=>{
     return t;
   }
   function shell(){
-    root.innerHTML=`<div class="st-dock hw-header">
-      <div><div class="st-tag">作业 · ${e(YSStudio.room())}</div><h2>布置作业</h2></div>
-      <div class="st-actions"><span class="st-chip" id="hwLabel"></span><button class="btn sm" id="hwOpenBtn"></button>
-      <button class="btn sm ghost" id="reviewBtn"></button><button class="btn sm" data-do="review">去评分 ${icon('arrow')}</button></div></div>
-      <div class="hw-grid">
+    root.innerHTML=`<div class="hw-grid">
         <aside class="st-block hw-rail">
           <div class="st-row"><h3>作业清单</h3><span class="st-hint" id="hwCountHint"></span></div>
           <div class="hw-new"><button class="btn" id="hwTaskAdd" data-do="add">${icon('plus')} 新建作业</button>
@@ -47,10 +43,10 @@ window.YSAssignments=(()=>{
     window.addEventListener('resize',()=>{if(tasks.length)rail();});
   }
   async function toggle(btn,endpoint,open){
-    if(endpoint==='hw'&&open&&dirty){msg($('hwMessage'),'有未保存的更改，请先保存或放弃草稿，再开放提交。','warn');$('hwDock').scrollIntoView({block:'nearest'});return;}
+    if(endpoint==='hw'&&open&&dirty){window.YSCOT_showTab('tasks');msg($('hwMessage'),'有未保存的更改，请先保存或放弃草稿，再开放提交。','warn');$('hwDock').scrollIntoView({block:'nearest'});return;}
     const label=endpoint==='hw'?'作业提交':'作业评审';
-    if(!open && !(await confirm('关闭'+label+'？',endpoint==='hw'?'学员将不能再交作业，已经提交的内容保留。':'关闭后，讲师无法保存新成绩，已确认的评分仍保留。','确认关闭')))return;
-    await run(btn,async()=>{await api(endpoint,{open});YS.notice(label+(open?'已开放':'已关闭'));},$('hwMessage'));
+    if(!open && !(await confirm('关闭'+label+'？',endpoint==='hw'?'已交原稿、成绩和草稿保留。全班将停止提交，有效的指定补交仍可使用。':'关闭后，讲师无法保存新成绩，已确认的评分仍保留。','确认关闭')))return;
+    await run(btn,async()=>{await api(endpoint,{open,revision:state.taskRevision});YS.notice(label+(open?'已开放':'已关闭'));});
     await window.refresh();
   }
   function sync(d){
@@ -70,7 +66,10 @@ window.YSAssignments=(()=>{
     const toggle=$('hwOpenBtn'),blank=!d.hwOpen&&!R.taskList(d).length;
     toggle.textContent=d.hwOpen?'关闭作业提交':blank?'先保存作业':'开启作业提交';
     toggle.disabled=blank;toggle.title=blank?'需要先保存一份作业才能开启提交':'';
-    if(!$('reviewBtn').disabled)$('reviewBtn').textContent=d.reviewEnabled===false?'开启作业评审':'关闭作业评审';
+    if(!$('reviewBtn').hasAttribute('aria-busy')){
+      $('reviewBtn').disabled=false;
+      $('reviewBtn').textContent=d.reviewEnabled===false?'开启作业评审':'关闭作业评审';
+    }
     rail();status();
   }
   function reset(){
@@ -313,7 +312,6 @@ window.YSAssignments=(()=>{
         tasks.splice(index,1);index=Math.min(index,tasks.length-1);draw(-1);change();break;
       case 'copy':{const copy=clone(t);delete copy.id;copy.title=t.title.slice(0,75)+'（副本）';add(copy);break;}
       case 'preview':dialog({title:'学员预览',html:preview(t),foot:'<button class="btn primary" data-dismiss>返回编辑</button>'});break;
-      case 'review':window.YSCOT_showTab('hw');break;
       case 'template':choose(false);break;
       case 'generate':choose(true);break;
       case 'restore':

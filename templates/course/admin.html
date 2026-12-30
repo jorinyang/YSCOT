@@ -70,7 +70,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   </div>
   <nav class="tabs" aria-label="课堂后台">
     <button class="tabbtn on" data-tab="class">课堂管理</button>
-    <button class="tabbtn" data-tab="hw">作业评分</button>
+    <button class="tabbtn" data-tab="hw">作业工作台</button>
     <button class="tabbtn" data-tab="quiz">考试与阅卷</button>
     <button class="tabbtn" data-tab="history">历史记录</button>
     <button class="tabbtn" data-tab="model">课堂模型</button>
@@ -86,7 +86,6 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
       <button data-zone="interact" aria-label="现场互动"><span>现场互动</span><span>互动</span></button>
       <button data-zone="groups" aria-label="分组与计分"><span>分组与计分</span><span>分组</span></button>
       <button data-zone="students" aria-label="学员名单"><span>学员名单</span><span>学员</span></button>
-      <button data-zone="tasks" aria-label="作业设置"><span>布置作业</span><span>作业</span></button>
       <button data-zone="workshop" aria-label="工作坊与素材"><span>工作坊与素材</span><span>工作坊</span></button>
     </nav>
     <div id="zones">
@@ -132,9 +131,6 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
     <div id="perfBox"></div>
   </div>
 
-    </section>
-    <section class="zone" data-panel="tasks" hidden>
-      <div id="hwStudio" class="studio"></div>
     </section>
     <section class="zone" data-panel="workshop" hidden>
   <div class="card" style="margin-top:14px">
@@ -194,13 +190,38 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
       <div id="modelEditor"></div>
     </div>
   </div>
-<div id="pane-hw" class="hidden"><iframe id="hwFrame" title="作业评分"></iframe></div></div>
+<section id="pane-hw" class="hidden">
+  <nav id="hwSteps" class="hw-steps" aria-label="本轮作业进度"></nav>
+  <div class="studio st-dock hw-header">
+    <div><span class="st-chip" id="hwLabel">正在读取</span><p class="st-hint" id="hwScopeHint"></p></div>
+    <div class="st-actions"><button class="btn sm" id="hwOpenBtn" disabled>作业提交</button>
+      <button class="btn sm ghost" id="reviewBtn" disabled>作业评审</button>
+      <a class="btn sm ghost" target="_blank" rel="noopener" id="hwStandalone">独立批改 <i data-icon="upRight"></i></a></div>
+  </div>
+  <div id="hwStudio" class="studio" hidden></div>
+  <section id="hwQueue" class="studio st-block" hidden>
+    <div class="st-row"><h2 id="queueTitle">收件与分派</h2><button class="btn sm ghost" id="queueRefresh">刷新</button></div>
+    <p class="st-hint" id="queueInfo"></p><p role="alert" id="queueError" hidden></p>
+    <div class="work-filters">
+      <input id="queueQuery" type="search" aria-label="查找作业" placeholder="姓名、尾号、小组或评阅人">
+      <select id="queueTask" aria-label="按任务筛选"><option value="">全部当前任务</option></select>
+      <select id="queueFilter" aria-label="按收件或反馈状态筛选"></select>
+    </div>
+    <div class="work-bar"><label><input type="checkbox" id="allWork" aria-label="全选当前筛选范围"> <span id="chosenWork" role="status"></span></label>
+      <button class="btn sm" data-handoff="extend" disabled>退回或补交</button><button class="btn sm ghost" data-handoff="cancel" disabled>取消补交</button>
+      <button class="btn sm" data-handoff="assign" disabled hidden>分派评审</button><button class="btn sm ghost" data-handoff="unassign" disabled hidden>撤回分派</button>
+    </div>
+    <div id="workRows"></div>
+  </section>
+  <iframe id="hwFrame" title="作业评分" hidden></iframe>
+</section></div>
 <script src="/ui.js"></script><script src="/capabilities.js"></script><script src="/lesson-clock.js"></script>
 <script src="/dialog.js"></script><script src="/lifecycle.js"></script>
 <script src="/materials.js"></script><script src="/ops.js"></script>
 <script src="/assessment-rules.js"></script>
 <script src="/studio.js"></script><script src="/asset-library.js"></script><script src="/review-editor.js"></script>
 <script src="/assignments.js"></script>
+<script src="/workbench.js"></script>
 <script src="/question-bank.js"></script>
 <script src="/exam-review.js"></script>
 <script src="/exams.js"></script>
@@ -407,7 +428,8 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
     var destination=t;
     var examTab=t.split('/')[1];
     if(t.indexOf('quiz/')===0)t='quiz';
-    if(['interact','groups','students','tasks','workshop'].includes(t)){
+    if(t==='tasks'||t.startsWith('hw/'))t='hw';
+    if(['interact','groups','students','workshop'].includes(t)){
       document.querySelector('[data-zone="'+t+'"]').click();
       t='class';
     }
@@ -417,11 +439,7 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
     var ph=document.getElementById('pane-history'); if(ph)ph.classList.toggle('hidden',t!=='history');
     var pm=document.getElementById('pane-model'); if(pm)pm.classList.toggle('hidden',t!=='model');
     tabs.forEach(function(b){b.classList.toggle('on',b.getAttribute('data-tab')===t)});
-    if(t==='hw'){
-      var f=document.getElementById('hwFrame');
-      if(!f.getAttribute('src'))f.src='/grader?embed=1&room='+encodeURIComponent(ROOM)+'&scope='+YS.scope();
-      else if(f.contentWindow&&f.contentWindow.refresh)f.contentWindow.refresh();
-    }
+    if(t==='hw')YSBench.enter(destination);
     YSOps.present(t);
     if(t==='quiz')YSExam.enter(examTab);
     if(t==='history')YSHistory.load();
@@ -431,11 +449,11 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
     }
     try{history.replaceState(null,'','#'+destination)}catch(e){}
   }
-  tabs.forEach(function(b){b.addEventListener('click',function(){show(b.getAttribute('data-tab'))})});
+  tabs.forEach(function(b){b.addEventListener('click',function(){show(b.dataset.tab==='hw'?'tasks':b.dataset.tab)})});
   window.YSCOT_showTab=show;
-  window.addEventListener('hashchange',function(){var x=(location.hash||'').replace('#','');if(['class','hw','quiz','history','model','interact','groups','students','tasks','workshop','quiz/bank','quiz/plan','quiz/review'].indexOf(x)>=0)show(x)});
+  window.addEventListener('hashchange',function(){var x=(location.hash||'').replace('#','');if(['class','hw','quiz','history','model','interact','groups','students','tasks','hw/intake','hw/feedback','hw/design','hw/review','workshop','quiz/bank','quiz/plan','quiz/review'].indexOf(x)>=0)show(x)});
   var h=(location.hash||'').replace('#','');
-  show(['class','hw','quiz','history','model','interact','groups','students','tasks','workshop','quiz/bank','quiz/plan','quiz/review'].indexOf(h)>=0?h:'class');
+  show(['class','hw','quiz','history','model','interact','groups','students','tasks','hw/intake','hw/feedback','hw/design','hw/review','workshop','quiz/bank','quiz/plan','quiz/review'].indexOf(h)>=0?h:'class');
 })();
 
 </script>
@@ -465,6 +483,7 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
   function load(){refresh();loadMaterials()}
   window.renderTools=function(d){
       YSAssignments.sync(d);
+      YSBench.renderStats(d);
       var grpBtn=document.getElementById('groupToggleBtn');
       if(grpBtn){ var _grpOn=d.groupsEnabled!==false; grpBtn.textContent=_grpOn?'关闭抽签分组':'开启抽签分组'; grpBtn.onclick=function(){ post('/api/admin/groupcfg',{enabled:!_grpOn}).then(load); }; }
       var grpHint=document.getElementById('groupModeHint'); if(grpHint)grpHint.textContent=(d.groupsEnabled===false?'已关闭：学员按个人计分，遥控器分组加分不可用':'已启用：抽签、分组与小组积分可用');
