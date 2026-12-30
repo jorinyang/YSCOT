@@ -440,6 +440,43 @@ export function rubricParts(rule,max) {
   if(result.length>=2&&sum(result.map(p=>p.max))===max)return result;
 }
 
+// Free-form exam criteria can nest independent marks below a named
+// subtotal. Flag a matching row only when its explicit sub-marks add up.
+// This is a review cue, never a reason to invent weights or change a score.
+function groupedMarks(prose,parts){
+  const compact=s=>text(s).normalize('NFKC').replace(/\s/g,'');
+  const rule=compact(text(prose).replace(/[\r\n]+/g,';'));
+  // Read headings in source order. A model may paraphrase the next
+  // heading, so its points must end the current section even then.
+  // A parenthesised mark followed by punctuation can be a sub-mark.
+  const names=parts.map(p=>({p,name:compact(p.name)})).sort((a,b)=>b.name.length-a.name.length);
+  const marks=[],lastUnnamed=new Map();
+  for(const token of rule.matchAll(/\((\d+(?:\.\d)?)分\)/g)){
+    const max=Number(token[1]),body=token.index+token[0].length;
+    const match=names.find(({name,p})=>name&&p.max===max&&rule.endsWith(name,token.index));
+    const mark={p:match?.p,start:token.index-(match?.name.length||0),body};
+    if(!match){
+      mark.heading=!!rule[body]&&!/[;。,.!?、)]/.test(rule[body]);
+      lastUnnamed.set(max,mark);
+    }
+    marks.push(mark);
+  }
+  // A paraphrased heading may end in a newline. Use the last compatible
+  // marker only as a boundary, never to assign points or infer a name.
+  for(const p of parts){
+    const mark=lastUnnamed.get(p.max);
+    if(mark&&!marks.some(m=>m.p===p))mark.heading=true;
+  }
+  const headings=marks.filter(m=>m.p||m.heading);
+  for(const [index,{p,body}] of headings.entries()){
+    if(!p)continue;
+    const detail=rule.slice(body,headings[index+1]?.start).split(/(?:合计|共计|总计|满分)\d+(?:\.\d)?分/,1)[0];
+    if(/(?:任选|或|至多|最多|上限|封顶|酌情|另加|加分|扣分|倒扣|合计|共计)/.test(detail))continue;
+    const weights=Array.from(detail.matchAll(/(?<![\d.])(?<!\d:)(\d+(?:\.\d)?)分(?!钟|之|米|贝|秒)/g),m=>Number(m[1]));
+    if(weights.length>=2&&weights.every(n=>n>0)&&sum(weights)===p.max)return text(p.name);
+  }
+}
+
 function matchParts(c,parts,notes){
   const fixed=c.fixedParts;
   if(!parts.length||parts.length>20){
@@ -465,6 +502,8 @@ function matchParts(c,parts,notes){
     const prose=c.criteria||c.description||'';
     if(parts.length===1&&(prose.match(/\d+(?:\.\d)?\s*分(?!钟|之)/g)||[]).length>1)
       notes.push('量表有多处分值，模型只返回一个得分点，请逐项核对');
+    const grouped=parts.length>1&&groupedMarks(prose,parts);
+    if(grouped)notes.push('「'+grouped+'」只列小计，量表还分配了细项分值，请逐点核对');
     if(max===c.max)return parts.map(p=>({name:text(p.name),earned:p.earned,max:p.max}));
     return;
   }
