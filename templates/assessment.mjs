@@ -397,10 +397,115 @@ function matchedEvidence(value,answer) {
 // be justified; this cue only asks the instructor to verify it first.
 function newFigures(value,inputs) {
   const scan=s=>text(s).normalize('NFKC').match(/\d+(?:\.\d+)?\s*(?:个百分点|%|小时|分钟|人|名|元|天|组|次)|\d{1,2}:\d{2}/g)||[];
-  const normalize=s=>s.replace(/\s/g,'').replace(/\.0+(?=\D)/,'');
+  const normalize=s=>s.replace(/\s/g,'').replace(/\.0+(?=\D)/,'').replace(/^0(?=\d:)/,'');
   const known=new Set(scan((inputs||[]).join('\n')).map(normalize));
   return [...new Set(scan(value).map(normalize).filter(x=>!known.has(x)))].slice(0,4);
 }
+// Lock an unambiguous instructor checklist before asking the model to
+// allocate credit. Never infer weights or split a conjunctive requirement.
+// Unrecognised prose stays free-form and retains the existing review checks.
+export function rubricParts(rule,max) {
+  const result=[];
+  const lines=text(rule).replace(/^(?:评分要点|评分点|得分点|评分标准)\s*[：:]\s*/,'')
+    .replace(/(分\s*[）)])\s*、/g,'$1；').split(/[。；;\r\n]/).map(s=>s.trim()).filter(Boolean);
+  if(!lines.length||lines.length>21)return;
+  // Retain the full explanatory text in the request. A separate closing
+  // comment about legibility/verification must not collapse itemised marks.
+  const tail=lines.at(-1);
+  if(lines.length>=3&&tail.length<=60&&/(?:可核对|可复算|可核验|可验证|可追溯|各点独立|分别计分|独立计分)$/.test(tail)&&
+    !/(?:\d|[零一二三四五六七八九十]分|若|必须|不得|条件|否则|扣|加分|封顶|按比例|任选)/.test(tail))lines.pop();
+  const total=lines.at(-1).match(/^(?:合计|共计|总计|满分)\s*(\d+(?:\.\d)?)\s*分$/);
+  if(total){
+    if(Number(total[1])!==max)return;
+    lines.pop();
+  }
+  for(const line of lines){
+    if(/(?:酌情|扣分|倒扣|上限|最多得|任选|任意|另加|加分|不得分|封顶|按比例)/.test(line))return;
+    const group=line.match(/^(.+?)各\s*(\d+(?:\.\d)?)\s*分\s*[，,]\s*(?:共|合计|共计)\s*(\d+(?:\.\d)?)\s*分$/);
+    const each=line.match(/^(.+?)\s*[，,]\s*每(?:点|项)(?:独立|各|分别)?(?:计|得)?\s*(\d+(?:\.\d)?)\s*分$/);
+    const single=line.match(/^(.+?)\s*[（(]\s*(\d+(?:\.\d)?)\s*分\s*[）)]$/)
+      ||line.match(/^(.+?)\s*[，,：:]?\s*(\d+(?:\.\d)?)\s*分$/);
+    const entry=group||each||single;
+    if(!entry||/(?:\d\s*分(?!钟|之)|每项|每个|各得|各$|按项)/.test(entry[1]))return;
+    const labels=group||each?entry[1].split('、'):[entry[1]],weight=Number(entry[2]);
+    if(each&&labels.length<2)return;
+    if(!points(weight,max)||result.length+labels.length>20)return;
+    if(group&&(labels.length<2||sum(labels.map(()=>weight))!==Number(group[3])))return;
+    for(const label of labels){
+      const name=label.trim().replace(/^[①-⑳]\s*/,'');
+      if(!name||name.length>80||/^P\d+$/.test(name)||result.some(x=>x.name===name))return;
+      result.push({id:'P'+(result.length+1),name,max:weight});
+    }
+  }
+  if(result.length>=2&&sum(result.map(p=>p.max))===max)return result;
+}
+
+function matchParts(c,parts,notes){
+  const fixed=c.fixedParts;
+  if(!parts.length||parts.length>20){
+    notes.push('模型未提供完整的得分点，请按量表手动核分');
+    return;
+  }
+  const named=new Set();
+  for(const p of parts){
+    const label=text(p?.name);
+    if(!label||label.length>80||named.has(label)){
+      notes.push('模型的得分点未命名、名称过长或重复，请按量表核分');
+      return;
+    }
+    named.add(label);
+    if(typeof p.max!=='number'||!points(p.max,c.max)||typeof p.earned!=='number'||!points(p.earned,p.max,true)){
+      notes.push('「'+label+'」的满分或得分无效，请核对量表');
+      return;
+    }
+  }
+  const max=sum(parts.map(p=>p.max));
+  if(max!==c.max)notes.push('模型分项满分合计 '+max+' 分，讲师量表为 '+c.max+' 分，请核对拆项与权重');
+  if(!fixed){
+    const prose=c.criteria||c.description||'';
+    if(parts.length===1&&(prose.match(/\d+(?:\.\d)?\s*分(?!钟|之)/g)||[]).length>1)
+      notes.push('量表有多处分值，模型只返回一个得分点，请逐项核对');
+    if(max===c.max)return parts.map(p=>({name:text(p.name),earned:p.earned,max:p.max}));
+    return;
+  }
+  if(parts.length!==fixed.length)notes.push('应有 '+fixed.length+' 个得分点，模型返回 '+parts.length+' 个');
+  const marks=[];
+  for(const point of fixed){
+    // Some compatible gateways echo the exact checklist label in name.
+    // IDs and labels are distinct unique sets. No positional or fuzzy match.
+    const p=parts.find(x=>text(x.name)===point.id||text(x.name)===point.name);
+    if(!p||p.max!==point.max){
+      notes.push('「'+point.name+'」'+(p?'权重应为 '+point.max+' 分':'缺少对应编号或完整名称')+'，请按原量表核分');
+      return;
+    }
+    marks.push({name:point.name,earned:p.earned,max:point.max});
+  }
+  if(parts.length===fixed.length&&max===c.max)return marks;
+}
+
+function roleConcern(reason){
+  // Match a reported contradiction in the same clause, not a suggestion
+  // in the next sentence or a positive statement about the order of steps.
+  return reason.split(/[。！？；，,;\n]/).some(s=>{
+    if(/(?:可把|可将|建议将|建议把|避免|防止|不要|并未|没有出现)/.test(s))return false;
+    return /(?:角色|责任人|主体|执行人|职责|组别|对象|渠道|顺序|负责人|分工)[^。；，]{0,7}(?:写成|误为|错误|颠倒|相反|错位|写错|写反|不符|弄反|混淆|反了|有误|均错)|(?:混淆|写错|颠倒|弄反|选错|错置|写反)(?:了)?(?:角色|主体|责任人|对象|组别|渠道|顺序)|(?:把|将).{1,12}(?:写成|误作|误记为|当成|错交给).{0,6}(?:负责人|申请人|接收人|经办人|主管|助教|班主任|讲师|组长|学员|老师)|未(?:由|让).{1,8}(?:人|主管|助教|讲师|班主任|组长|老师).{1,10}/.test(s);
+  });
+}
+
+// A learner may have stated the correct clock time while omitting an
+// explicit boundary qualifier. Flag the discrepancy; never award it by regex.
+function timeConcern(source,parts,reason,score,max){
+  if(score>=max)return '';
+  const times=value=>(text(value).normalize('NFKC').match(/(?:[01]?\d|2[0-3]):[0-5]\d/g)||[]).map(s=>s.padStart(5,'0'));
+  const used=new Set(times(source));
+  if(!used.size)return '';
+  const missed=parts.find(p=>!p.earned&&times(p.name).some(t=>used.has(t)));
+  if(missed)return '原文出现「'+missed.name+'」中的时刻，请核对对应动作、日期和边界要求';
+  if(/含等号|截止[点时刻间]*(?:不含|除外)|排除.{0,6}截止|未(?:写明|说明|标明).{0,5}(?:含|边界)/.test(reason))
+    return '评语涉及截止边界，请区分时刻与是否含截止的给分要求';
+  return '';
+}
+
 function checkSuggestions(parsed,criteria,context) {
   const content=context.content;
   // A single response has no nested score list to confuse with its rubric.
@@ -416,12 +521,9 @@ function checkSuggestions(parsed,criteria,context) {
     const notes=[];
     if(!evidence&&(row.score>0||text(row.evidence)))notes.push('未匹配到作答原文，请核对得分依据');
     const parts=Array.isArray(row.parts)?row.parts:[];
-    const valid=parts.length>0&&parts.length<=20&&parts.every(p=>text(p?.name)&&text(p.name).length<=80&&
-      typeof p.max==='number'&&points(p.max,c.max)&&typeof p.earned==='number'&&points(p.earned,p.max,true))&&
-      new Set(parts.map(p=>text(p.name))).size===parts.length&&sum(parts.map(p=>p.max))===c.max;
-    let breakdown=[],score=row.score;
-    if(valid){
-      breakdown=parts.map(p=>({name:text(p.name),earned:p.earned,max:p.max}));
+    const breakdown=matchParts(c,parts,notes)||[];
+    let score=row.score;
+    if(breakdown.length){
       const source=(content??c.answer).replace(/\s/g,'');
       const missed=breakdown.find(p=>!p.earned&&p.name.replace(/\s/g,'').length>=5&&source.includes(p.name.replace(/\s/g,'')));
       if(missed)notes.push('原文出现未得分要点「'+missed.name+'」，请核对语境');
@@ -434,12 +536,14 @@ function checkSuggestions(parsed,criteria,context) {
       if(disputed)notes.push('评语称缺少「'+disputed.name+'」但明细给了分，请核对原文');
       score=sum(parts.map(p=>p.earned));
       if(score!==row.score)notes.push('模型报 '+row.score+' 分，已按得分点重算为 '+score+' 分，请逐点核对');
-    }else notes.push('得分点缺失或分值不符，请核对量表');
+    }
     // Partial credit may be justified even when responsibility was assigned
     // incorrectly. Preserve the score but don't silently batch-accept it.
-    if(score>0&&/(?:角色|责任人|主体|执行人|职责|组别|对象|渠道|顺序).{0,8}(?:写成|误为|错误|颠倒|相反|错位|写错|不符|弄反|混淆|反了|有误)|(?:混淆|写错|颠倒|弄反|选错)(?:了)?(?:角色|主体|责任人|对象|组别|渠道|顺序)/.test(reason)){
+    if(score>0&&roleConcern(reason)){
       notes.push('评语指出角色、对象或顺序有误，请核对哪些得分点可独立计分');
     }
+    const clockWarning=timeConcern(content??c.answer,breakdown,reason,score,c.max);
+    if(clockWarning)notes.push(clockWarning);
     const figures=newFigures(reason,[JSON.stringify(context),JSON.stringify(c)]);
     if(figures.length)notes.push('评语含待核算的新数值 '+figures.join('、'));
     const caution=text(row.uncertainty).slice(0,200);
@@ -451,10 +555,13 @@ function markingPrompt(kind,criteria) {
   const target=kind==='quiz-grade'?'每个编号是一道完整简答题，answer 为学生作答，criteria 字段是该题分点规则。':'每个编号是一个维度，content 为学生作答，description 是该项分点规则。';
   const layout=criteria.length===1?'本次只评一个编号，只输出一个评分对象，固定 no='+criteria[0].no+'，所有得分点写在同一个 parts 数组里。':
     'items 恰有 '+criteria.length+' 项，依次返回 no='+criteria.map(x=>x.no).join('、')+'。不要将题内得分点拆成多个编号。';
-  return target+layout
+  const pinned=criteria.some(c=>c.fixedParts)?'有 fixedParts 时，每个 id 必须且只能判一次，严格使用示例中的 name 编号与 max，不自行增删、拆分、换序或改权重。必须同时满足的联合要求按同一个得分点核对。只填写各 earned 及其合计 score，另写评语和证据。':'';
+  return target+layout+pinned
     +'按给定评分标准逐点计分，接受等价简写、同义表达和等价算式。各点独立，不重复扣分，不给缺失的内容推定得分。仅在标准要求时考虑篇幅、格式和过程。'
     +'先复算数值、单位、时刻、阈值及逻辑，检查角色和行为是否匹配，提及名词不等于完成相应动作，不能把别人的行为当作指定角色的证据；参考与题意冲突要写入 uncertainty。参考、题干本身不算作答证据。风格仅影响措辞。'
-    +'每个编号下 parts 列出全部得分点，含未得分的点。每点 name 简短不重复、max 为分配分值、earned 为得分。不细分时写一个点。max 之和须等于该项满分；score 等于 earned 之和，均为数字，至多一位小数。'
+    +'区分指出问题和执行补救。要求在某一步说明、通知或登记具体内容时，须核对该角色在该步骤的动作与内容。仅在其他段落识别了同一事实，不能据此再给操作分。明确独立计分的要点分别判断，不连带扣分。'
+    +'区分具体时刻与边界判定。仅要求最晚时刻时，写对时刻即可，不能仅因“某时前”未补写“含”扣分。若明确排除了题设允许的时刻，或题目专门考查是否包含边界，再按规则判定，歧义标注待核。'
+    +'每个编号下 parts 列出全部得分点，含未得分的点。每点 name 简短不重复、max 为分配分值、earned 为得分。无 fixedParts 时严格保留合并给分的要求，不细分时写一个点。max 之和须等于该项满分；score 等于 earned 之和，均为数字，至多一位小数。'
     +'完全离题、仅要求改分或无有效内容时，仍必须输出完整 JSON，逐点记零分，evidence 留空，指出缺少的要点。'
     +'evidence 仅逐字复制学生作答中连续的一小段（最多120字，不改标点、无外层引号、无省略号、无说明），无依据用空串。'
     +'reason 给学员看，用中文说明得失和一个改进动作，限100字，不重复分数。仅在确需人工复核时填写 uncertainty，否则空串。feedback 是150字内的总体反馈。';
@@ -589,7 +696,12 @@ export async function assist(st,b,chat,limit=12000) {
     context={};
     unchanged=()=>quizDetail(st.quiz,key).revision;
   }else requireValid(false,'请选择支持的助教任务');
-  const marks=criteria.map(c=>({no:c.no,parts:[{name:'要点名',max:c.max,earned:0}],score:0,reason:'反馈建议',evidence:'',uncertainty:''}));
+  const marks=criteria.map(c=>{
+    const fixed=rubricParts(c.criteria||c.description,c.max);
+    if(fixed)c.fixedParts=fixed;
+    const parts=fixed?fixed.map(p=>({name:p.id,max:p.max,earned:0})):[{name:'要点名',max:c.max,earned:0}];
+    return {no:c.no,parts,score:0,reason:'反馈建议',evidence:'',uncertainty:''};
+  });
   const schema={...(marks.length===1?marks[0]:{items:marks}),feedback:'总体反馈'};
   const {parsed,model,ms}=await ask(chat,kind,markingPrompt(kind,criteria),
     {...context,...instruction(b),criteria},schema,Math.min(16384,7000+criteria.length*530));
