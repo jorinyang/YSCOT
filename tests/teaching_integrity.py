@@ -168,8 +168,8 @@ def versioning(browser, teacher, base):
     legacy = Room(teacher, code='Q4T8')
     sub=next(x for x in legacy.state('grading')['submissions'] if not x.get('score'))
     assert sub['basis']['unverified']
-    legacy.admin('score', {'key':sub['key'],'score':{'total':8}},409)
-    legacy.admin('score', {'key':sub['key'],'score':{'total':8},'confirmBasis':True})
+    legacy.admin('score', {'key':sub['key'],'revision':sub['revision'],'score':{'total':8}},409)
+    legacy.admin('score', {'key':sub['key'],'revision':sub['revision'],'score':{'total':8},'confirmBasis':True})
     l.context.close()
 
 

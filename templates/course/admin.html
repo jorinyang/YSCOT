@@ -183,6 +183,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 </div><div id="pane-quiz" class="hidden">
     <div id="examStudio" class="studio st-stack"></div>
   </div><div id="pane-history" class="hidden">
+    <div class="ys-score-note"><a class="btn ghost" id="reviewLog" hidden>导出评审记录</a><span>包含版本、复核人、分数差异和调整理由，不含原作答或模型输入。</span></div>
     <div id="historyBox" class="studio st-block"></div>
   </div><div id="pane-model" class="hidden">
     <div class="card">
@@ -207,7 +208,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 <script src="/dialog.js"></script><script src="/lifecycle.js"></script>
 <script src="/materials.js"></script><script src="/ops.js"></script>
 <script src="/assessment-rules.js"></script>
-<script src="/studio.js"></script>
+<script src="/studio.js"></script><script src="/review-editor.js"></script>
 <script src="/assignments.js"></script>
 <script src="/question-bank.js"></script>
 <script src="/exam-review.js"></script>
@@ -416,6 +417,8 @@ async function refresh(){
   }
   if(id!==revision)return;
   state=data;
+  document.getElementById('reviewLog').hidden=state.role!=='manager';
+  document.getElementById('reviewLog').href=YSStudio.route('/api/admin/reviews.json');
   render();
 }
 document.getElementById('resetGroups').addEventListener('click',async function(){ if(!confirm('清空所有人的分组？学员需要重新抽签。'))return; await post('/api/admin/reset',{scope:'groups'}); refresh(); });

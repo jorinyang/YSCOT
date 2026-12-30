@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import Rules from './assessment-rules.js';
 import {classroomMetrics, quizGroupStats, reportSummary, scopeOf} from './metrics.mjs';
 import * as Assessment from './assessment.mjs';
-import {operator,auditEvent,blankAdjustment} from './reviews.mjs';
+import {operator,auditEvent,blankAdjustment,reviewSlot,editDraft,reviewPatch} from './reviews.mjs';
 import {planState, newPlan, confirmedPlan} from './exam-plan.mjs';
 import { requireValid, checkVersion } from './assessment.mjs';
 import { homeworkPack, classCSV, csvCell } from './homework-export.mjs';
@@ -727,7 +727,7 @@ function controllerView(){
     votePresets:v.presets,cards:(state.cards||[]).map(c=>({id:c.id,type:c.type,theme:c.theme,content:c.content}))
   };
 }
-function adminView(fileStatus=false,compact=false,scope){
+function adminView(fileStatus=false,compact=false,scope,teacher){
   const counts=groupCounts();
   const qz=state.quiz||{bank:{},config:{},paper:null,answers:{}};
   const qans=Object.values(qz.answers||{});
@@ -744,7 +744,7 @@ function adminView(fileStatus=false,compact=false,scope){
   const subs=records.map(({key:k})=>{
     const p=k.split('||'),st=state.students[p[0]]||{},sub=state.submissions[k];
     if(compact)return {task:p[1]};
-    return {key:k,studentKey:p[0],name:st.name||p[0],tail:st.tail||'',task:p[1],basis:fileStatus?Assessment.basis(ctxState(),sub,p[1]):undefined,text:sub.text||'',note:sub.note||'',reviews:fileStatus?(sub.reviews||[]).slice(-3).map(r=>({at:r.at,previous:{total:r.previous?.total,feedback:r.previous?.feedback}})):undefined,jsonScore:sub.jsonScore,partial:!!sub.partial,revision:fileStatus?Assessment.submissionVersion(ctxState(),k):undefined,fileName:sub.fileName||'',q1:sub.q1||'',q2:sub.q2||'',q3:sub.q3||'',files:fileStatus?gradingFiles(sub,p[0]):sub.files||[],at:sub.at,manual:sub.manual||[],score:sub.score||null}; });
+    return {key:k,studentKey:p[0],name:st.name||p[0],tail:st.tail||'',task:p[1],slot:fileStatus?reviewSlot(ctxState(),'homework',k,teacher):undefined,basis:fileStatus?Assessment.basis(ctxState(),sub,p[1]):undefined,text:sub.text||'',note:sub.note||'',reviews:fileStatus?(sub.reviews||[]).slice(-3).map(r=>({at:r.at,by:r.by,reason:r.reason,previous:{total:r.previous?.total,feedback:r.previous?.feedback}})):undefined,jsonScore:sub.jsonScore,partial:!!sub.partial,revision:fileStatus?Assessment.submissionVersion(ctxState(),k):undefined,fileName:sub.fileName||'',q1:sub.q1||'',q2:sub.q2||'',q3:sub.q3||'',files:fileStatus?gradingFiles(sub,p[0]):sub.files||[],at:sub.at,manual:sub.manual||[],score:sub.score||null}; });
   return {ok:true,homework:work,courseFiles:courseFiles(),timer:state.timer||null,workshopOpen:!!(state.config&&state.config.workshopOpen),quiz:quizInfo,model:publicModel(),config:{...state.config,model:undefined},taskRevision:Assessment.taskVersion(ctxState()),retiredTasks:state.retiredTasks||{},groupsEnabled:groupsOn(),reviewEnabled:reviewOn(),hwCount:hwCountOn(),votePresets:state.votePresets||[],cards:state.cards||[],materials:state.materials||[],rubrics:state.rubrics||{},activeCard:(state.config&&state.config.activeCard)||'',activeCardData:(function(){var c=(state.cards||[]).filter(function(x){return x.id===(state.config&&state.config.activeCard)})[0];return c?{theme:c.theme,type:c.type,content:c.content,attrs:c.attrs}:null;})(),tasks:state.tasks||[],hwOpen:!!(state.config&&state.config.hwOpen),buzz:state.buzz||{enabled:false,running:false,winner:''},students:Array.from(members,([key,score])=>({...state.students[key],key,...score})),groups,counts,roll:state.roll||{active:false},poll:{active:state.poll.active,question:state.poll.question,options:state.poll.options,votes:state.poll.votes,results,startedAt:state.poll.startedAt},submissions:subs,updatedAt:state.updatedAt};
 }
 /* 【JSON 解读模块·临时】解析考试结果 JSON，提取评分（总分/等级/姓名/提示次数/各题得分）。
@@ -2011,7 +2011,7 @@ async function serve(req,res){
       return send(res,200,{ok:true,room:ctxRoom(),model:publicModel()});
     }
     const role=access(getTeacher(req),ctxRoom());
-    return send(res,200,{...(view==='remote'?controllerView():adminView(view==='grading',view==='ops',u.searchParams.get('scope'))),role});
+    return send(res,200,{...(view==='remote'?controllerView():adminView(view==='grading',view==='ops',u.searchParams.get('scope'),getTeacher(req))),role});
   }
         if(p==='/api/report'){
           const scope=u.searchParams.get('scope'), {members,records,work}=totals(scope);
@@ -2369,8 +2369,18 @@ async function serve(req,res){
           const quiz=b.archive?getArchivedExam(b.archive):state.quiz;
           const detail=Assessment.quizDetail(quiz,key);
           const st=b.archive?{}:state.students[key]||{};
-          return send(res,200,{ok:true,...detail,operator:operator(getTeacher(req)),paperId:quiz.paper?.paperId||quiz.paper?.id||quiz.paper?.at,active:!!quiz.paper?.active,archived:!!b.archive,
+          return send(res,200,{ok:true,...detail,slot:b.archive?null:reviewSlot(ctxState(),'quiz',key,getTeacher(req)),operator:operator(getTeacher(req)),paperId:quiz.paper?.paperId||quiz.paper?.id||quiz.paper?.at,active:!!quiz.paper?.active,archived:!!b.archive,
             student:{key,name:st.name||key.split('|')[0],tail:st.tail||key.split('|')[1]||'',group:st.group||''}});
+        }
+        if(p==='/api/admin/review-draft'){
+          requireValid(['quiz','homework'].includes(b.kind)&&typeof b.key==='string','请指定评审对象');
+          const teacher=getTeacher(req);
+          const revision=b.kind==='quiz'?Assessment.quizDetail(state.quiz,b.key).revision:Assessment.submissionVersion(ctxState(),b.key);
+          requireValid(b.kind==='quiz'||state.submissions[b.key],'提交已更新',409);
+          const patch=editDraft(ctxState(),b,teacher,revision);
+          saveRoom(ctxRoom(),{...ctxState(),...patch});
+          Object.assign(ctxState(),patch);
+          return send(res,200,{ok:true,slot:reviewSlot(ctxState(),b.kind,b.key,teacher)});
         }
         if(p==='/api/admin/quiz/adjust'){
           const result=blankAdjustment(ctxState(),b,getTeacher(req));
@@ -2381,9 +2391,16 @@ async function serve(req,res){
         }
         if(p==='/api/admin/quiz/review'){
           const item=Assessment.reviewQuiz(ctxState(),b);
-          const old=state.quiz.answers[b.key];
-          state.quiz.answers[b.key]=item;
-          try{save();}catch(e){state.quiz.answers[b.key]=old;throw e;}
+          const teacher=getTeacher(req),old=state.quiz.answers[b.key],paper=state.quiz.paper;
+          requireValid(old.pending||Rules.text(b.reason),'请填写本次调整的理由');
+          const event=auditEvent({teacher,domain:'quiz',record:{paper:paper.id||paper.at},
+            learner:state.students[b.key]?.learnerId||b.key,previous:old,next:item,at:item.reviewedAt,
+            revision:b.revision,reason:b.reason,proposals:b.proposals});
+          Object.assign(item.reviews.at(-1),{by:event.by,reason:event.reason});
+          item.reviewedBy=event.by;
+          const patch={...reviewPatch(ctxState(),b,'quiz',teacher,event),quiz:{...state.quiz,answers:{...state.quiz.answers,[b.key]:item}}};
+          saveRoom(ctxRoom(),{...ctxState(),...patch});
+          Object.assign(ctxState(),patch);
           return send(res,200,{ok:true,score:item.score,total:item.total,reviewedAt:item.reviewedAt});
         }
         if(p==='/api/admin/tasks'){
@@ -2427,13 +2444,22 @@ async function serve(req,res){
         if(p==='/api/admin/score'){
           requireValid(reviewOn(),'作业评审已关闭');
           const score=Assessment.gradeHomework(ctxState(),b);
-          const prev=state.submissions[b.key];
-          const reviews=prev.score?[...(prev.reviews||[]),{at:score.at,previous:prev.score}].slice(-10):prev.reviews;
-          const checked=Assessment.basis(ctxState(),prev,b.key.split('||')[1]);
+          const teacher=getTeacher(req),prev=state.submissions[b.key];
+          const [person,taskId]=b.key.split('||');
+          const checked=Assessment.basis(ctxState(),prev,taskId);
           const taskSnapshot=checked.unverified?{...checked,unverified:false,confirmedAt:score.at}:checked;
-          state.submissions[b.key]={...prev,taskSnapshot,score,reviews,manual:Array.isArray(b.manual)?b.manual:prev.manual||[]};
-          try{save();}catch(e){state.submissions[b.key]=prev;throw e;}
-          return send(res,200,{ok:true,score,revision:Assessment.submissionVersion(ctxState(),b.key)});
+          requireValid(prev.score?.total==null||Rules.text(b.reason),'请填写本次调整的理由');
+          const event=auditEvent({teacher,domain:'homework',record:{task:taskId,version:checked.versionNo||1,
+            submitted:prev.id||Assessment.version([prev.at,prev.batch]),basis:Assessment.version(checked.rubric)},
+            learner:state.students[person]?.learnerId||person,previous:prev.score,next:score,at:score.at,
+            revision:b.revision||Assessment.submissionVersion(ctxState(),b.key),reason:b.reason,proposals:b.proposals});
+          score.by=event.by;score.reason=event.reason;
+          const reviews=prev.score?[...(prev.reviews||[]),{at:score.at,by:event.by,reason:event.reason,previous:prev.score}]:prev.reviews;
+          const updated={...prev,taskSnapshot,score,reviews,manual:Array.isArray(b.manual)?b.manual:prev.manual||[]};
+          const patch={...reviewPatch(ctxState(),b,'homework',teacher,event),submissions:{...state.submissions,[b.key]:updated}};
+          saveRoom(ctxRoom(),{...ctxState(),...patch});Object.assign(ctxState(),patch);
+          return send(res,200,{ok:true,score,slot:reviewSlot(ctxState(),'homework',b.key,teacher),basis:taskSnapshot,
+            revision:Assessment.submissionVersion(ctxState(),b.key)});
         }
         if(p==='/api/admin/reset'){
           if(b.scope==='poll'){archivePoll('cleared');state.poll={active:false,question:'',options:[],votes:{},startedAt:''};save();}

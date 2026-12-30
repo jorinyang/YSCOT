@@ -1,6 +1,6 @@
 window.YSExamReview=(()=>{
   'use strict';
-  const {R,e,icon,api,run,dialog,confirm,msg,update,reviewTools,reviewParams,recommend}=YSStudio;
+  const {R,e,icon,api,run,dialog,confirm,msg,update,reviewTools,reviewParams}=YSStudio;
   const date=s=>s&&/^\d{4}-\d{2}-\d{2}T/.test(s)?new Date(s).toLocaleString('zh-CN'):s||'—';
   const modeName=m=>m==='random'?'随机组卷':'统一试卷';
   const method={rule:'客观判分',model:'历史模型分',pending:'待讲师复核',teacher:'讲师核定',assisted:'模型建议经讲师确认'};
@@ -44,6 +44,19 @@ window.YSExamReview=(()=>{
       dlg.close();YS.notice('已更新 '+result.affected+' 人的得分，原始作答保留');await finish();
     });
   }
+  function excerptPreview(items){
+    return `<div class="review-excerpts st-stack">
+      <p class="st-hint">只发送勾选的题目和下列副本。请先删除姓名和敏感内容，修改不会写回原卷。</p>
+      ${items.map(x=>`<section data-copy-row="${x.no}" class="personal-draft">
+        <label class="review-select"><input type="checkbox" data-include checked> 第 ${x.no} 题 · ${x.max} 分</label>
+        <details ${items.length<=2?'open':''}><summary>核对或遮盖本题送评内容</summary>
+        <div class="st-stack"><label>题干<textarea rows="2" maxlength="1500" data-copy="question">${e(x.question)}</textarea></label>
+        <div class="st-pair"><label>参考答案<textarea rows="3" maxlength="3000" data-copy="reference">${e(x.reference)}</textarea></label>
+        <label>评分要点<textarea rows="3" maxlength="1600" data-copy="criteria">${e(x.explanation)}</textarea></label></div>
+        <label>学员作答副本<textarea rows="3" maxlength="5000" data-copy="answer">${e(x.userAnswer)}</textarea></label></div>
+        </details>
+      </section>`).join('')}</div>`;
+  }
   async function open(key,archive,model,after,owner){
     const data=await api('quiz/student',{key,archive});
     if(owner&&!owner.open)return;
@@ -51,17 +64,18 @@ window.YSExamReview=(()=>{
     const readOnly=!!archive||!items.length;
     const short=items.filter(q=>q.type==='short'&&String(q.userAnswer||'').trim());
     const canAssist=short.length&&!readOnly;
-    let dirty=false;
+    let dirty=false,proposal;
     const dlg=dialog({title:student.name+' · '+student.tail,kicker:(archive?'历史答卷 · 只读':'答卷复核')+' / '+modeName(data.mode),wide:true,
       confirmClose:()=>dirty,
       html:`<div class="st-row"><span class="st-hint">${e(date(data.at))} · ${items.length} 道题</span>
         <b>${data.pending?'待阅卷':(archive?'原始成绩 ':'已保存 ')+data.score+' / '+data.total+' 分'}</b></div>
         ${data.reviews?.length?`<details><summary>评分调整记录 · ${data.reviews.length} 次</summary>
-        ${data.reviews.map(x=>`<p class="st-hint">${e(date(x.at))}　调整前 ${x.previous==null?'待评':x.previous+' 分'}</p>`).join('')}</details>`:''}
-        ${canAssist?reviewTools(model,'已作答的简答题题干、参考答案、评分要点及相应作答','建议简答题得分'):''}
+        ${data.reviews.map(x=>`<p class="st-hint">${e(date(x.at))}　${e(x.by?.name||'旧记录')} · ${e(x.reason||'无备注')}　调整前 ${x.previous==null?'待评':x.previous+' 分'}</p>`).join('')}</details>`:''}
+        ${canAssist?reviewTools(model,'勾选题目的题干、参考、评分点与作答副本','建议简答题得分',excerptPreview(short)):''}
         ${items.length?`<div class="st-row"><div class="st-button-row" data-scope><button data-part="all" aria-pressed="true">全部试题</button>${items.some(q=>q.type==='short')?'<button data-part="short" aria-pressed="false">只看简答</button>':''}</div>
         <span class="st-hint">${readOnly?'已归档，不修改原成绩':'可逐题调整，收卷后学员可查看反馈。'}</span></div>`:''}
-        ${items.length?items.map(q=>renderItem(q,readOnly,!data.active)).join(''):'<div class="st-empty">这份历史记录只有成绩汇总，未保留对应试卷。</div>'}`,
+        ${items.length?items.map(q=>renderItem(q,readOnly,!data.active)).join(''):'<div class="st-empty">这份历史记录只有成绩汇总，未保留对应试卷。</div>'}
+        ${readOnly?'':YSReview.recorder(!data.pending)}`,
       foot:`<b id="reviewSum" class="st-hint" role="status"></b><button class="btn ghost" data-dismiss>${readOnly?'关闭':'取消'}</button>
         ${readOnly?'':'<button class="btn primary" id="reviewSave">确认成绩</button>'}`});
     const cards=Array.from(dlg.node.querySelectorAll('[data-exam-index]'));
@@ -82,6 +96,16 @@ window.YSExamReview=(()=>{
     });
     const read=()=>cards.map((el,i)=>({id:items[i].id,score:el.querySelector('[data-quiz-score]').value,
       feedback:el.querySelector('[data-quiz-feedback]').value.trim(),assisted:el.dataset.assisted==='true'}));
+    const write=(no,x)=>{
+      const el=cards[no-1];
+      el.dataset.assisted=String(!!x.assisted);
+      el.querySelector('[data-quiz-score]').value=x.score;
+      el.querySelector('[data-quiz-feedback]').value=x.feedback||'';
+    };
+    const recorder=YSReview.mount(dlg.node,{
+      kind:'quiz',key,slot:data.slot,revision,read:()=>({items:read()}),
+      apply:d=>d.items.forEach((x,i)=>write(i+1,x)),changed:()=>{dirty=true;totals();proposal?.sync();},park:()=>{dirty=false;}
+    });
     function totals(){
       const rows=read(), blanks=rows.filter((x,i)=>!R.points(x.score,items[i].max,true));
       const sum=R.sum(rows.filter((x,i)=>R.points(x.score,items[i].max,true)).map(x=>x.score));
@@ -90,36 +114,40 @@ window.YSExamReview=(()=>{
       for(const [i,row] of rows.entries())cards[i].dataset.open=String(!R.points(row.score,items[i].max,true));
     }
     totals();
-    dlg.node.oninput=ev=>{
-      if(!ev.target.closest('[data-exam-index]'))return;
-      dirty=true;totals();
-    };
+    dlg.node.addEventListener('input',ev=>{
+      if(ev.target.closest('[data-exam-index]'))recorder.auto();
+    });
     if(canAssist){
-      const button=dlg.q('[data-assist]');
+      const button=dlg.q('[data-assist]'),copies=dlg.q('.review-excerpts');
+      const collect=()=>[...copies.querySelectorAll('[data-copy-row]')].filter(r=>r.querySelector('[data-include]').checked)
+        .map(r=>({no:Number(r.dataset.copyRow),...Object.fromEntries([...r.querySelectorAll('[data-copy]')].map(x=>[x.dataset.copy,x.value]))}));
+      copies.oninput=()=>{
+        button.disabled=!collect().length;
+        dlg.q('.st-recommend').hidden=true;
+      };
       button.onclick=()=>run(button,async()=>{
-        const result=await api('assist',{key,kind:'quiz-grade',revision,...reviewParams(dlg.node)});
-        if(!dlg.node.open)return;
-        recommend(dlg.node,result,draft=>{
-          for(const row of draft.items){
-            const el=cards[row.no-1];
-            el.dataset.assisted='true';
-            el.querySelector('[data-quiz-score]').value=row.score;
-            el.querySelector('[data-quiz-feedback]').value=row.reason;
-          }
-          dirty=true;totals();
-          dlg.q('[data-part=short]').click();
-          cards[draft.items[0].no-1].scrollIntoView({block:'nearest'});
-        });
+        const excerpts=collect();
+        copies.inert=true;
+        try{
+          const result=await api('assist',{key,kind:'quiz-grade',revision,excerpts,...reviewParams(dlg.node)});
+          if(!dlg.node.open)return;
+          proposal=YSReview.compare(dlg.node,result,{
+            label:no=>'第 '+no+' 题 · '+items[no-1].max+' 分',current:no=>read()[no-1],write,complete:recorder.auto
+          });
+          dlg.q('.st-recommend').scrollIntoView({block:'nearest'});
+        }finally{copies.inert=false;}
       },dlg.status,'正在核对');
     }
     const save=dlg.q('#reviewSave');
     save.onclick=async()=>{
       const rows=read(), total=R.sum(rows.map(x=>x.score));
+      if(!data.pending&&!recorder.reason()){msg(dlg.status,'请填写本次调整的理由','warn');dlg.q('[data-change-note]').focus();return;}
       if(!data.pending && !await confirm('更新这份成绩？','原成绩 '+data.score+' 分，本次确认 '+total+' 分。上次分数会保留在调整记录。','确认更新'))return;
       dlg.body.inert=true;
       try{
         await dlg.act(save,async()=>{
-          const saved=await api('quiz/review',{key,revision,items:rows});
+          const saved=await api('quiz/review',{key,revision,items:rows,...recorder.metadata(),proposals:proposal?.audit()});
+          recorder.clear();
           dirty=false;dlg.close();YS.notice('已确认 '+student.name+' 的成绩 · '+saved.score+' / '+saved.total+' 分');
           if(after)await after();
         },'正在保存');

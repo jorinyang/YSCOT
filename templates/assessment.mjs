@@ -14,7 +14,7 @@ export function checkVersion(given, expected, required=false) {
 }
 export const taskVersion = st => version([st.tasks,st.rubrics,st.config?.hwCount]);
 export const bankVersion = st => version(st.quiz?.bank||Rules.empty());
-export const submissionVersion = (st,key) => version([key,st.submissions?.[key],taskVersion(st)]);
+export const submissionVersion = (st,key) => version([key,st.submissions?.[key],st.submissions?.[key]?.taskSnapshot?null:taskFor(st,key.split('||')[1])]);
 export function nextTaskId(st, extra=[]) {
   const ids=[...(st.tasks||[]).map(t=>t.id),...Object.keys(st.rubrics||{}),...Object.keys(st.submissions||{}).map(k=>k.split('||')[1]),
     ...(st.history?.submissions||[]).map(s=>s.task),...Object.keys(st.retiredTasks||{}),...extra];
@@ -147,7 +147,7 @@ export function quizDetail(quiz,key) {
       max:Number(q.score)||0,ratio:d.ratio||0,via:d.via||'rule',feedback:d.feedback||''};
   });
   return {score:a.pending?null:a.score??0,total:a.total||0,pending:!!a.pending,at:a.at||'',mode:quiz.paper?.mode||'',
-    reviewedAt:a.reviewedAt||'',reviews:(a.reviews||[]).map(r=>({at:r.at,previous:r.previous})),items,revision:version([key,quiz.paper?.id,questions,a])};
+    reviewedAt:a.reviewedAt||'',reviews:(a.reviews||[]).map(r=>({at:r.at,previous:r.previous,by:r.by,reason:r.reason,affected:r.affected})),items,revision:version([key,quiz.paper?.id,questions,a])};
 }
 export function reviewQuiz(st,{key,revision,items}) {
   const q=st.quiz, original=quizDetail(q,key), a=q.answers[key];
@@ -163,7 +163,7 @@ export function reviewQuiz(st,{key,revision,items}) {
   });
   const reviewedAt=stamp();
   return {...a,pending:false,score:sum(detail.map(d=>d.score)),detail,reviewedAt,
-    reviews:[...(a.reviews||[]),{at:reviewedAt,previous:a.score,detail:a.detail}].slice(-10)};
+    reviews:[...(a.reviews||[]),{at:reviewedAt,previous:a.score,detail:a.detail}]};
 }
 export function submissionText(sub) {
   return [sub.note,sub.text,sub.q1,sub.q2,sub.q3].map(text).filter(Boolean).join('\n\n');
@@ -171,7 +171,7 @@ export function submissionText(sub) {
 export function gradeHomework(st,b) {
   const sub=st.submissions[b.key];
   requireValid(sub,'提交记录已变更，请刷新后重试',404);
-  checkVersion(b.revision,submissionVersion(st,b.key));
+  checkVersion(b.revision,submissionVersion(st,b.key),true);
   const task=basis(st,sub,b.key.split('||')[1]);
   requireValid(!task.unverified||b.confirmBasis===true,'旧记录没有原量表，请核对满分和评分依据后确认',409);
   const max=sum(task.rubric.map(c=>c.pts));
@@ -221,7 +221,7 @@ function checkSuggestions(parsed,criteria) {
     const reason=text(row?.reason);
     requireValid(row && typeof row.score==='number' && points(row.score,c.max,true) && reason.length>0 && reason.length<=500,
       '模型的第 '+c.no+' 项缺少依据或超出分值，请重试或手动评分',502);
-    return {no:c.no,score:row.score,reason};
+    return {no:c.no,score:row.score,reason,evidence:text(row.evidence).slice(0,300),uncertainty:text(row.uncertainty).slice(0,200)};
   });
 }
 export async function assist(st,b,chat,limit=12000) {
@@ -281,17 +281,28 @@ export async function assist(st,b,chat,limit=12000) {
     const detail=quizDetail(st.quiz,key);
     revision=detail.revision;
     checkVersion(b.revision,revision,true);
-    criteria=detail.items.filter(x=>x.type==='short' && text(x.userAnswer)).map(x=>({
-      no:x.no,question:x.question,reference:x.reference,criteria:x.explanation,max:x.max,answer:x.userAnswer
-    }));
-    requireValid(criteria.length>0,'这份试卷没有已作答的简答题');
+    const eligible=detail.items.filter(x=>x.type==='short'&&text(x.userAnswer));
+    requireValid(Array.isArray(b.excerpts)&&b.excerpts.length>0,'请先核对并选择本次送评的简答题');
+    const selected=new Set();
+    criteria=b.excerpts.map(row=>{
+      const item=eligible.find(q=>q.no===row?.no);
+      requireValid(item&&!selected.has(item.no),'请核对选中的简答题编号');
+      selected.add(item.no);
+      const copy={no:item.no,max:item.max};
+      for(const [key,max] of Object.entries({question:1500,reference:3000,criteria:1600,answer:5000})){
+        requireValid(Object.hasOwn(row,key)&&typeof row[key]==='string'&&row[key].length<=max,'请核对送评字段与长度');
+        copy[key]=text(row[key]);
+      }
+      requireValid(copy.question&&copy.answer,'送评的题干或作答不能为空');
+      return copy;
+    });
     requireValid(criteria.length<=20&&JSON.stringify(criteria).length<=32000,'简答题内容过长，请人工复核');
     context={};
     unchanged=()=>quizDetail(st.quiz,key).revision;
   }else requireValid(false,'请选择支持的助教任务');
   const {parsed,model,ms}=await ask(chat,kind,
-    '按照 criteria 中的实际编号 no 逐项独立评分。score 是 0 至对应 max 的数，最多一位小数。reason 用中文描述作答证据和建议，控制在 100 字内。feedback 是 150 字内的整体反馈。',
-    {...context,...instruction(b),criteria},{items:[{no:1,score:2,reason:'证据与改进建议'}],feedback:'总体反馈'},Math.min(7200,1200+criteria.length*300));
+    '按照 criteria 中的实际编号 no 逐项独立评分。score 是 0 至对应 max 的数，最多一位小数。reason 用中文描述作答证据和建议，控制在 100 字内。evidence 只写可核对的依据，不确定项在 uncertainty 中说明。feedback 是 150 字内的整体反馈。',
+    {...context,...instruction(b),criteria},{items:[{no:1,score:2,reason:'反馈建议',evidence:'作答中的证据',uncertainty:'待人工核实的部分'}],feedback:'总体反馈'},Math.min(7200,1200+criteria.length*300));
   checkVersion(unchanged(),revision,true);
   const items=checkSuggestions(parsed,criteria);
   return {draft:{items,total:sum(items.map(r=>r.score)),feedback:text(parsed.feedback).slice(0,1000)},revision,model,ms};

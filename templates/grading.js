@@ -1,7 +1,7 @@
 // A draft lives only in this grader tab. Refreshing classroom totals never rewrites an open form.
 window.YSGrading=(()=>{
   'use strict';
-  const {R,$,e,icon,api,dialog,confirm,run,msg,reviewTools,reviewParams,recommend}=YSStudio;
+  const {R,$,e,icon,api,dialog,confirm,run,msg,reviewTools,reviewParams}=YSStudio;
   const suggestions=new Map();
   let currentStudent='',work=[],saving=false,closeRequested=false;
   function tasksFor(d){
@@ -86,7 +86,7 @@ window.YSGrading=(()=>{
       ${t.unverified?`<label class="st-feedback" data-tone="warn"><span>旧记录缺少原量表。请展开逐项评分核对，无法核实时请暂缓评分。</span><span><input type="checkbox" data-basis> 我已核对原作业的 ${t.pts} 分制及评分依据</span></label>`:t.recovered?'<p class="st-hint">评分项取自原成绩，未保留当时的说明。</p>':''}
       ${note?`<details class="grade-text" ${note.length<600?'open':''}><summary>提交内容 · ${note.length} 字</summary><p>${e(note)}</p></details>`:'<p class="st-hint">未提取到正文。请下载原件后人工评分，或在下方准备助评摘录。</p>'}
       ${s.jsonScore?.total!=null?`<p class="st-feedback">文件自带分数 ${e(s.jsonScore.total)} 分，仅供核对。</p>`:''}
-      ${history.length?`<details><summary>最近的评分记录</summary>${history.map(h=>`<p class="st-hint">${e(new Date(h.at).toLocaleString('zh-CN'))} 调整前 · ${e(h.previous?.total)} 分　${e(h.previous?.feedback)}</p>`).join('')}</details>`:''}
+      ${history.length?`<details><summary>最近的评分记录</summary>${history.map(h=>`<p class="st-hint">${e(new Date(h.at).toLocaleString('zh-CN'))} ${e(h.by?.name||'旧记录')} ${e(h.reason||'')} 调整前 · ${e(h.previous?.total)} 分　${e(h.previous?.feedback)}</p>`).join('')}</details>`:''}
       ${reviewOpen?reviewTools(st.model,'作业要求、评分标准和已核对的摘录','生成评分建议',excerpt(s,note)):''}
       <fieldset class="grade-editor st-stack" ${reviewOpen?'':'disabled'}>
         <legend class="sr-only">评分表</legend>
@@ -95,6 +95,7 @@ window.YSGrading=(()=>{
           <p class="st-hint" data-mode-note>${items.length?'按分项合计':'可直接给总分，或展开逐项评分'}</p></div>
         <details class="grade-criteria" ${items.length?'open':''}><summary>逐项评分 · ${t.rubric.length} 项</summary>${rubricRows(t,items)}</details>
         <label>给学员的反馈<textarea rows="2" data-feedback maxlength="1500" placeholder="完成情况、建议或下一步练习">${e(s.score?.feedback||'')}</textarea></label>
+        ${YSReview.recorder(score!=null)}
         <div class="st-row"><span class="st-hint">${reviewOpen?'保存后学员可见成绩与反馈。':'本场作业评审已关闭。'}</span>
           <button class="btn primary" data-ovr="${e(s.key)}">${icon('check')} 确认保存</button></div>
       </fieldset>
@@ -107,13 +108,28 @@ window.YSGrading=(()=>{
     const q=sel=>el.querySelector(sel), total=q('[data-score-total]'),detail=q('.grade-criteria');
     const rows=Array.from(el.querySelectorAll('[data-row-index]'));
     const status=q('[data-grade-msg]'),note=q('[data-mode-note]'),feedback=q('[data-feedback]');
-    let assisted=false;
+    let assisted=false,proposal;
     const read=()=>rows.map(row=>({score:row.querySelector('[data-item-score]').value,reason:row.querySelector('[data-reason]').value.trim()}));
+    const recorder=YSReview.mount(el,{
+      kind:'homework',key:s.key,slot:s.slot,revision:s.revision,
+      read:()=>({mode:el.dataset.mode,score:total.value,feedback:feedback.value,items:read(),assisted}),
+      apply:data=>{
+        rows.forEach((row,j)=>{
+          row.querySelector('[data-item-score]').value=data.items[j]?.score??'';
+          row.querySelector('[data-reason]').value=data.items[j]?.reason||'';
+        });
+        total.value=data.score??'';feedback.value=data.feedback||'';
+        el.dataset.mode=data.mode;assisted=data.assisted;
+        if(data.mode==='items'){detail.open=true;aggregate();}
+      },
+      changed:()=>{el.dataset.dirty='1';proposal?.sync();},park:()=>delete el.dataset.dirty
+    });
     function aggregate(){
       el.dataset.mode='items';el.dataset.dirty='1';
       const entries=read();
       const complete=entries.filter((x,j)=>R.points(x.score,t.rubric[j].pts,true)).length;
       total.value=complete===entries.length?R.sum(entries.map(x=>x.score)):'';
+      recorder.auto();
       note.textContent=complete===entries.length?'按分项合计':'已核对 '+complete+' / '+entries.length+' 项';
     }
     detail.oninput=aggregate;
@@ -122,20 +138,27 @@ window.YSGrading=(()=>{
       aggregate();
     };
     total.oninput=()=>{
-      el.dataset.mode='total';el.dataset.dirty='1';assisted=false;
+      el.dataset.mode='total';el.dataset.dirty='1';assisted=false;recorder.auto();
       note.textContent='直接给总分，不再计入分项。';
     };
-    feedback.oninput=()=>el.dataset.dirty='1';
+    feedback.oninput=recorder.auto;
     function showDraft(result){
-      recommend(el,{...result,labels:t.rubric.map(c=>c.t)},draft=>{
-        rows.forEach((row,j)=>{
-          row.querySelector('[data-item-score]').value=draft.items[j].score;
-          row.querySelector('[data-reason]').value=draft.items[j].reason;
-        });
-        feedback.value=draft.feedback;
-        detail.open=true;assisted=true;aggregate();
-        total.scrollIntoView({block:'center',behavior:YS.reduce.matches?'auto':'smooth'});
+      proposal=YSReview.compare(el,result,{
+        label:no=>t.rubric[no-1].t,
+        current:no=>({score:rows[no-1].querySelector('[data-item-score]').value,feedback:rows[no-1].querySelector('[data-reason]').value}),
+        write:(no,x)=>{
+          rows[no-1].querySelector('[data-item-score]').value=x.score;
+          rows[no-1].querySelector('[data-reason]').value=x.feedback;
+        },
+        complete:comment=>{
+          if(comment&&!feedback.value.trim())feedback.value=comment;
+          detail.open=true;assisted=proposal.audit().some(x=>x.adopted);aggregate();
+        }
       });
+      if(total.value!==''&&el.dataset.mode==='total'){
+        q('[data-adopt]').disabled=true;
+        q('[data-adopt]').textContent='保留手填总分，可逐项采纳';
+      }
       const dismiss=q('[data-ignore]');
       dismiss.addEventListener('click',()=>{suggestions.delete(s.key);sync(st);});
     }
@@ -192,15 +215,17 @@ window.YSGrading=(()=>{
         detail.open=true;msg(status,'请逐项给分，分值不能超过对应满分。','error');return;
       }
       if(!R.points(total.value,t.pts,true)){msg(status,'请输入 0 至 '+t.pts+' 的总分，最多一位小数。','error');return;}
+      if(savedScore(s)!=null&&!recorder.reason()){msg(status,'请填写本次调整理由。','warn');q('[data-change-note]').focus();return;}
       if(savedScore(s)!=null && !(await confirm('确认更新这份评分？','目前为 '+savedScore(s)+' 分，将更新到 '+total.value+' 分。上次记录将保留。','确认更新')))return;
       saving=true;closeRequested=false;
       let saved=false;
       try{
         await run(btn,async()=>{
           const score={total:Number(total.value),feedback:feedback.value.trim(),assisted,items:byItem?read():[]};
-          const result=await api('score',{key:s.key,revision:s.revision,confirmBasis:!!q('[data-basis]')?.checked,score});
+          const result=await api('score',{key:s.key,revision:s.revision,...recorder.metadata(),proposals:proposal?.audit(),confirmBasis:!!q('[data-basis]')?.checked,score});
           suggestions.delete(s.key);
-          work[i]={...s,score:result.score,revision:result.revision,reviews:[...(s.reviews||[]),...(s.score?[{at:result.score.at,previous:s.score}]:[])]};
+          recorder.clear();
+          work[i]={...s,slot:result.slot,basis:result.basis,score:result.score,revision:result.revision,reviews:[...(s.reviews||[]),...(s.score?[{at:result.score.at,by:result.score.by,reason:result.score.reason,previous:s.score}]:[])]};
           // The save response is authoritative. Allow reopening immediately even on a slow list refresh.
           const index=st.submissions.findIndex(row=>row.key===s.key);
           if(index!==-1&&st.submissions[index].revision===s.revision)st.submissions[index]=work[i];
@@ -234,7 +259,7 @@ window.YSGrading=(()=>{
   }
   async function close(){
     if(saving){closeRequested=true;return;}
-    if($('detailBody').querySelector('[data-dirty]') && !await confirm('放弃未保存的评分？','关闭后，本次没有保存的修改会丢失。','放弃',true))return;
+    if($('detailBody').querySelector('[data-dirty]') && !await confirm('离开当前评分？','未确认的分数不会发布。暂存成功的编辑可在本标签页内恢复。','离开',true))return;
     $('detailCard').close();
   }
   function proposals(){

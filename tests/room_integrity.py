@@ -17,6 +17,12 @@ def check_integrity(browser):
         def admin(room='K7P2'):
             return api.get('/api/admin/state?room=' + room).json()
 
+        def current_work():
+            return api.get('/api/admin/state?room=K7P2&view=grading').json()['submissions']
+
+        def rev(key):
+            return next(s['revision'] for s in current_work() if s['key']==key)
+
         def enrolled(key, action, **fields):
             return api.post('/api/admin/student?room=K7P2', data=dict(action=action, key=key, **fields))
 
@@ -31,8 +37,10 @@ def check_integrity(browser):
         old, new = '学员 01|1000', '示例,更名|6012'
         upload(old, 'original', b'first document')
         assert file(old).body() == b'first document'
-        post(ctx, 'score', {'key': old + '||T2', 'score': {'auto': 11, 'total': 11}})
-        post(ctx, 'score', {'key': '学员 02|1001||T1', 'score': {'total': 0}})
+        post(ctx, 'score', {'key':old+'||T2', 'revision':rev(old+'||T2'), 'score': {'auto': 11, 'total': 11}})
+        current=api.get('/api/admin/state?room=K7P2&view=grading').json()['submissions']
+        previous=next(s for s in current if s['key']=='学员 02|1001||T1')
+        post(ctx, 'score', {'key':previous['key'],'revision':previous['revision'],'reason':'重新核对','score': {'total': 0}})
         p = new_page(ctx)
         p.goto('/grader?room=K7P2')
         expect(p.locator('#svc')).to_have_text('已连接')
@@ -106,12 +114,12 @@ def check_integrity(browser):
         assert api.get('/api/file?room=K7P2&i=0&record=' + prior['id']).body() == b'first document'
         original = admin('Q4T8')['students']
         assert enrolled(new, 'delete').status==409
-        post(ctx, 'score', {'key':new+'||T2','score':{'total':16}})
+        post(ctx, 'score', {'key':new+'||T2','revision':rev(new+'||T2'),'score':{'total':16}})
         assert enrolled(new, 'delete').ok
         assert all(a['key'] != new for a in api.get('/api/report?room=K7P2').json()['quiz']['answers'])
         assert enrolled('', 'clear').status==409
-        for sub in admin()['submissions']:
-            if not sub.get('score'):post(ctx,'score',{'key':sub['key'],'score':{'total':0}})
+        for sub in current_work():
+            if not sub.get('score'):post(ctx,'score',{'key':sub['key'],'revision':sub['revision'],'score':{'total':0}})
         assert enrolled('', 'clear').ok
         stale='/api/state?room=K7P2&'+urlencode({'name':'学员 02','tail':'1001'})
         assert api.get(stale).status==409

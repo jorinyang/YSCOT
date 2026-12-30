@@ -702,7 +702,7 @@ def check_showcase(browser):
         work = ctx.request.get('/api/admin/state?room=Q4T8&view=grading').json()['submissions']
         for sub in work:
             if not sub.get('score'):
-                post(ctx, 'score', {'key':sub['key'], 'score':{'total':0}, 'confirmBasis':True}, 'Q4T8')
+                post(ctx, 'score', {'key':sub['key'], 'revision':sub['revision'], 'score':{'total':0}, 'confirmBasis':True}, 'Q4T8')
         page.click('#resetAll')
         page.fill('[data-name="room"]', 'Q4T8')
         with page.expect_response('**/api/admin/reset?room=Q4T8') as reset:

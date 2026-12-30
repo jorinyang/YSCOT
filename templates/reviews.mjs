@@ -70,3 +70,46 @@ export function blankAdjustment(st,body,teacher) {
   }
   return {scope,patch:{quiz:{...quiz,answers},reviewEvents:[...(st.reviewEvents||[]),...events]}};
 }
+
+const draftTTL=7*24*3600000;
+export function reviewSlot(st,kind,key,teacher) {
+  const quiz=kind==='quiz',person=quiz?key:key.split('||')[0],s=st.students?.[person];
+  const by=operator(teacher);
+  const record=quiz?st.quiz?.paper?.id||st.quiz?.paper?.at:key.split('||')[1];
+  const id=version([kind,record,s?.learnerId||[person,s?.joinedAt],by.id]);
+  const old=st.reviewDrafts?.[id];
+  const draft=old&&old.expires>Date.now()?old:null;
+  return {id,by,draft};
+}
+function cleanDraft(raw,kind) {
+  const cut=(v,n=1000)=>Rules.text(v).slice(0,n);
+  requireValid(Array.isArray(raw?.items)&&raw.items.length<=200,'草稿项目不完整');
+  const data={items:raw.items.map(item=>({
+    id:cut(item?.id,180),score:cut(item?.score,20),feedback:cut(item?.feedback),reason:cut(item?.reason,500),
+    assisted:item?.assisted===true
+  })),reason:cut(raw.reason,500)};
+  if(kind==='homework')Object.assign(data,{mode:raw.mode==='items'?'items':'total',feedback:cut(raw.feedback,1500),
+    score:cut(raw.score,20),assisted:raw.assisted===true});
+  requireValid(JSON.stringify(data).length<=48000,'草稿过长，请精简反馈后再保存');
+  return data;
+}
+export function editDraft(st,b,teacher,currentRevision){
+  const slot=reviewSlot(st,b.kind,b.key,teacher),now=Date.now();
+  checkVersion(b.draftRevision,slot.draft?.id||'',true);
+  requireValid(b.action==='save'||b.action==='clear','请指定暂存或丢弃');
+  const drafts=Object.fromEntries(Object.entries(st.reviewDrafts||{}).filter(([,d])=>d.expires>now));
+  delete drafts[slot.id];
+  if(b.action==='save'){
+    checkVersion(b.revision,currentRevision,true);
+    drafts[slot.id]={id:randomUUID(),basedOn:b.revision,savedAt:now,expires:now+draftTTL,data:cleanDraft(b.data,b.kind)};
+  }
+  return {reviewDrafts:drafts};
+}
+
+export function reviewPatch(st,b,kind,teacher,event){
+  const slot=reviewSlot(st,kind,b.key,teacher);
+  const drafts={...st.reviewDrafts};
+  // Do not erase a draft in another tab or account.
+  if(b.draftRevision&&b.draftRevision===slot.draft?.id)delete drafts[slot.id];
+  return {reviewEvents:[...(st.reviewEvents||[]),event],reviewDrafts:drafts};
+}

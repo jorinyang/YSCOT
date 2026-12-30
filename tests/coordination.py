@@ -117,7 +117,10 @@ def check_channels(browser):
         assert summary['scope']=='current' and summary['generatedAt'] and 'people' not in summary
         assert summary['homework']['submitted']==summary['homework']['pending']==1
         assert summary['homework']['status']=='待评' and summary['homework']['total'] is None
-        post(c,'score',{'key':'Guide|8778||'+revised,'score':{'total':0}})
+        key='Guide|8778||'+revised
+        work=http.get('/api/admin/state?room=K7P2&view=grading').json()['submissions']
+        rev=next(s['revision'] for s in work if s['key']==key)
+        post(c,'score',{'key':key,'revision':rev,'score':{'total':0}})
         summary=call('report.export')
         assert summary['homework']['total']==0 and summary['homework']['status']=='已评完'
         full=call('report.export',scope='all',details=True)
