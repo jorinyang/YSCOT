@@ -141,7 +141,7 @@ window.YSAssignments=(()=>{
       <div class="st-pair"><label>任务背景<textarea data-field="scenario" rows="3" maxlength="1000" placeholder="角色、目标和约束">${e(t.scenario)}</textarea></label>
       <label>任务要求 · 每行一条<textarea data-field="requirements" rows="3" placeholder="写出具体步骤">${e((t.requirements||[]).join('\n'))}</textarea></label></div>
       <div class="st-pair"><label>交付物<textarea rows="2" data-field="deliverable" maxlength="1000" placeholder="文件格式、篇幅或文字说明">${e(t.deliverable)}</textarea></label>
-      <label>验收说明<textarea rows="2" data-field="acceptance" maxlength="1000" placeholder="如何判断作业合格">${e(t.acceptance)}</textarea></label></div>
+      <label>验收说明 · 学员可见<textarea rows="2" data-field="acceptance" maxlength="1000" placeholder="写核对方法，答案放在讲师内部参考">${e(t.acceptance)}</textarea></label></div>
       <label>讲师内部参考<textarea data-field="reference" maxlength="4000" rows="3" placeholder="参考解法、示例成果或常见误区，不向学员显示">${e(t.reference)}</textarea></label>
       ${t.needsConfirmation?'<label class="st-feedback" data-tone="warn"><span>待确认的建议分配，请核对下方评分标准。</span><span><input type="checkbox" data-approve-rubric> 我已确认分项与总分</span></label>':''}
       <div class="st-row st-split"><h3>评分标准</h3><b class="hw-points" id="hwPoints"></b></div>
@@ -162,6 +162,16 @@ window.YSAssignments=(()=>{
       t.rubric[+el.closest('[data-ci]').dataset.ci][el.dataset.criterion]=el.value;
     }else return;
     change();
+  }
+  function instructorPreview(t){
+    const risks=R.disclosureRisks(t);
+    return `<div class="st-tag">学员看到的作业</div>${preview(t)}
+      ${risks.length?`<p class="st-feedback" data-tone="warn">${e(risks.join('。'))}。请在清单中修改可能透露答案的字段。</p>`:''}
+      <details class="st-preview" data-private-preview open>
+        <summary>讲师参考与得分点 · 不向学员展示</summary>
+        <p>${e(t.reference||'尚未填写参考')}</p>
+        <ul>${t.rubric.map(c=>`<li><b>${e(c.t)} · ${e(c.pts)} 分</b>　${e(c.desc)}</li>`).join('')}</ul>
+      </details>`;
   }
   function preview(t){
     return `<div class="st-preview"><div class="st-row"><h3>${e(t.title||'未命名作业')}</h3><strong class="hw-points">${max(t)} 分</strong></div>
@@ -204,7 +214,7 @@ window.YSAssignments=(()=>{
       dlg.q('[data-replace]').hidden=!current();
       const panel=dlg.q('[data-preview]');
       panel.hidden=!t;
-      panel.innerHTML=t?preview(t):'';
+      panel.innerHTML=t?(ai?instructorPreview(t):preview(t)):'';
       if(t)YS.reveal(panel);
     };
     function select(i){
@@ -270,12 +280,13 @@ window.YSAssignments=(()=>{
     const previous=R.taskList(state);
     const retired=previous.filter(x=>linked(x)&&!tasks.some(t=>t.id===x.id));
     const changed=previous.filter(x=>(linked(x)||state.config?.openedTasks?.includes(x.id)||state.hwOpen)&&tasks.some(t=>t.id===x.id&&JSON.stringify(t)!==JSON.stringify(x)));
-    if(retired.length||changed.length||state.hwOpen){
-      const lines=[];
+    const risks=tasks.flatMap((t,i)=>R.disclosureRisks(t).map(note=>'第 '+(i+1)+' 份 · '+note));
+    if(retired.length||changed.length||state.hwOpen||risks.length){
+      const lines=risks.length?['公开字段可能透露答案，请核实是否需要展示。',...risks.slice(0,5)]:[];
       if(state.hwOpen)lines.push('当前允许提交，学员会看到已保存的新要求。');
       if(retired.length)lines.push(retired.length+' 份作业将停止接收提交，已有记录保留在评分页。');
       if(changed.length)lines.push(changed.length+' 份作业将另存为新版，旧版保留原要求和评分，学员可找回旧稿。');
-      if(!(await confirm('确认更新本课堂作业？',lines.join('\n'),'保存并同步')))return;
+      if(!(await confirm(risks.length?'确认保留公开内容？':'确认更新本课堂作业？',lines.join('\n'),risks.length?'已核对，保存并同步':'保存并同步')))return;
     }
     editing=true;root.inert=true;
     try{

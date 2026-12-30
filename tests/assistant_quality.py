@@ -1,0 +1,78 @@
+"""Check review boundaries in synthetic classrooms. Never contact a model service."""
+from scenario import A, Room, check, expect, json
+from model_fixture import model_fixture
+
+
+def blind_attempt(browser, teacher, base):
+    r = Room(teacher)
+    with model_fixture() as model:
+        r.admin('model', model.config)
+        page = r.pg('/ops?room={room}#quiz/bank', mobile=True)
+        data = dict(choice=[dict(q='哪个符合目标？', options=['目标','方法','数据','时间'],
+                                 answer='A', quote='模拟讲义摘录', explanation='讲师核实的私有解析')],
+                    judge=[dict(q='是否有不确定性', answer='错')])
+        page.set_input_files('#quizFile', dict(name='测试.json',mimeType='application/json',
+                                                buffer=json.dumps(data).encode()))
+        expect(page.locator('#quizCommit')).to_be_enabled()
+        page.click('#quizBlind')
+        assert not model.seen
+        page.locator('[data-solve="1"]').uncheck()
+        page.click('[data-solve-now]')
+        expect(page.locator('.blind-result')).to_have_count(1)
+        expect(page.locator('.blind-result')).to_contain_text('答案有分歧')
+        assert model.seen[-1]['questions']==[dict(no=1,type='choice',q=data['choice'][0]['q'],options=data['choice'][0]['options'])]
+        assert not r.get('admin/quizbank')['bank']['choice']
+        page.click('#quizCommit')
+        expect(page.locator('dialog[open]')).to_contain_text('已核对 1 道')
+        page.keyboard.press('Escape')
+        page.click('#quizBlind')
+        page.check('[data-with-quotes]')
+        page.click('[data-solve-now]')
+        expect(page.locator('.blind-result')).to_have_count(2)
+        assert model.seen[-1]['questions'][0]['quote']=='模拟讲义摘录'
+        page.click('[data-draft-edit="0"]')
+        page.select_option('[data-answer]', 'B')
+        page.click('[data-apply]')
+        expect(page.locator('.blind-result')).to_have_count(1)
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+        page.click('#quizCommit')
+        page.click('[data-proceed]')
+        expect(page.locator('#savedBankTitle')).to_contain_text('2 道')
+        assert r.get('admin/quizbank')['bank']['choice'][0]['answer']=='B'
+        page.close()
+
+
+def mandatory_review(browser, teacher, base):
+    r = Room(teacher)
+    r.join(A)
+    with model_fixture() as model:
+        r.admin('model', model.config)
+        r.bank({'short':[dict(q='如何评估',ref='检查两项数据')]})
+        r.publish(dict(counts={'short':1},scores={'short':10},mode='seq'))
+        r.submit()
+        r.close()
+        p = r.pg('/ops?room={room}#quiz/review')
+        p.click('#nextQuiz')
+        model.mode='truncated'
+        p.click('[data-assist]')
+        expect(p.locator('dialog[open]')).to_contain_text('输出已达长度上限')
+        expect(p.locator('[data-adopt]')).not_to_be_visible()
+        model.mode='disagreement'
+        p.click('[data-assist]')
+        expect(p.locator('[data-verify=true]')).to_contain_text('重算为 5 分')
+        expect(p.locator('[data-verify=true]')).to_contain_text('未匹配到作答原文')
+        expect(p.locator('.review-proposal')).not_to_contain_text('未出现的句子')
+        p.click('[data-adopt]')
+        expect(p.locator('[data-quiz-score]')).to_have_value('')
+        p.click('[data-use="1"]')
+        p.click('[data-proceed]')
+        expect(p.locator('[data-quiz-score]')).to_have_value('5')
+        assert r.own()['quiz']['myScore'] is None
+        p.click('#reviewSave')
+        expect(p.locator('#examPending')).to_have_text('0')
+        assert r.own()['quiz']['myScore']==5
+        p.close()
+
+
+if __name__=='__main__':
+    check(blind_attempt, mandatory_review)

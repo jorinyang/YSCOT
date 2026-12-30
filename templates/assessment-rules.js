@@ -84,6 +84,28 @@
     t.pts=sum(t.rubric.map(c=>c.pts));
     return t;
   }
+  // A warning for the teacher, not a ban on intentionally worked examples.
+  // Given values repeated in the scenario are expected in the specification.
+  function disclosureRisks(task) {
+    const strip=s=>text(s).normalize('NFKC').replace(/\s/g,'');
+    const reference=strip(task.reference);
+    if(!reference)return [];
+    const given=strip(task.scenario);
+    const values=s=>s.match(/\d+(?:\.\d+)?(?:%|个百分点)|(?:[01]?\d|2[0-3]):[0-5]\d/g)||[];
+    const known=new Set(values(given));
+    const results=new Set(values(reference).filter(x=>!known.has(x)));
+    const phrases=reference.split(/[，,。；;！!？?\n]/).filter(x=>x.length>=10&&!given.includes(x));
+    const fields=[['标题',task.title],['学习目标',task.goal],['任务要求',(task.requirements||[]).join('；')],
+      ['交付物',task.deliverable],['验收说明',task.acceptance],['评分项名称',(task.rubric||[]).map(x=>x.t).join('；')]];
+    const alerts=[];
+    for(const [name,raw] of fields){
+      const s=strip(raw);
+      const match=values(s).find(x=>results.has(x))||phrases.find(x=>s.includes(x));
+      if(match)alerts.push(name+'中出现讲师参考里的「'+match.slice(0,28)+'」');
+    }
+    if(given&&reference.length>=10&&given.includes(reference))alerts.push('任务背景包含完整讲师参考');
+    return alerts;
+  }
   function taskIssue(task) {
     if(!text(task?.title) || text(task.title).length>80) return '请填写 1 至 80 字的作业标题';
     if(text(task.goal).length>500||text(task.reference).length>4000)return '学习目标限 500 字，内部参考限 4000 字';
@@ -146,6 +168,46 @@
     }
     return q;
   }
+  // Compare only questions with the same substantial, student-visible case.
+  // Shared material is allowed. The teacher decides whether a cue is intended.
+  function draftHints(list){
+    const groups=new Map(),notes=list.map(()=>[]);
+    const compact=s=>text(s).normalize('NFKC').replace(/\s/g,'');
+    const seen=(s,a)=>/^\d+(?:\.\d+)?$/.test(a)
+      ?(s.match(/\d+(?:\.\d+)?/g)||[]).includes(a):s.includes(a);
+    const bodies=list.map(q=>{
+      const lines=text(q.q).split(/\r?\n/);
+      const given=lines.length>1?compact(lines.shift()):'';
+      return {given,ask:compact(lines.join(''))};
+    });
+    bodies.forEach(({given},i)=>{
+      if(given.length>=20){
+        if(!groups.has(given))groups.set(given,[]);
+        groups.get(given).push(i);
+      }
+    });
+    list.forEach((q,i)=>{
+      if(q.type!=='blank')return;
+      const answer=compact(q.answer),{given,ask}=bodies[i];
+      if(!answer||answer.length<2)return;
+      if(seen(given,answer)||seen(ask,answer))notes[i].push('题干中出现填空答案，请检查是否直接提示');
+      const peers=groups.get(given)||[];
+      if(peers.length>100){notes[i].push('本组共用题干较多，请分批核对');return;}
+      const match=peers.find(j=>j!==i&&seen(bodies[j].ask,answer));
+      if(match!==undefined)notes[i].push('第 '+(match+1)+' 题使用相同材料且出现本题答案');
+    });
+    return notes;
+  }
+  function judgeConflict(q) {
+    if(q.type!=='judge')return '';
+    // Only match an explicit verdict about the whole statement, not e.g.
+    // "第一个前提错误", which may explain why the proposition is true.
+    const marked=q.explanation?.match(/(?:结论(?:为|是|[：:])|(?:本题|该陈述|此说法|本说法)(?:判为|为|是|应为)?|应判(?:为)?)\s*[“「"]?(正确|错误|对|错)[”」"]?[。，.!！\s]*$/);
+    const quoted=q.explanation?.match(/[“「"]([^“”「」"]{4,})[”」"](?:的说法|这一说法)?(?:是|为)?(错误|正确)[。.!！\s]*$/);
+    const answer=marked?.[1]||(quoted&&q.q.includes(quoted[1])?quoted[2]:'');
+    if(answer&&q.answer!==(/^(正确|对)$/.test(answer)?'对':'错'))return '答案与解析的判断结论相反，请核对';
+    return '';
+  }
   function questionIssue(q) {
     if(!types.includes(q.type)) return '题型无法识别';
     if(!norm(q.q) || q.q.length>1500)return '题干应为 1 至 1500 字';
@@ -156,6 +218,7 @@
       if(new Set(q.options.map(o=>o.normalize('NFKC').toLowerCase())).size!==q.options.length)return '选项不能重复';
       if(!/^[A-D]$/.test(q.answer) || !q.options[q.answer.charCodeAt(0)-65])return '正确答案必须对应已填写的选项';
     }else if(q.type==='judge'&&!['对','错'].includes(q.answer))return '判断题答案请填对或错';
+    else if(q.type==='judge')return judgeConflict(q);
     else if(q.type==='short'&&(!q.ref||q.ref.length>3000))return '参考答案应为 1 至 3000 字';
     else if(q.type==='blank'){
       if(!q.answer||q.answer.length>500)return '请填写标准答案，限 500 字';
@@ -272,5 +335,5 @@
     }
     return {errors,matches:[...actual.filter(x=>x.count||x.target),...topics],points:sum(types.map((t,i)=>actual[i].count*config.scores[t]))};
   }
-  return {blueprint,coverage,selectedBank,names,types,byType,counts,empty,sum,mean,percent,text,points,rows,templates,examPresets,reviewStyles,styleNames,defaults,criteria,taskList,templateTask,taskIssue,question,questionKey,questionIssue,inspect,acceptsBlank,paperPlan};
+  return {blueprint,coverage,selectedBank,names,types,byType,counts,empty,sum,mean,percent,text,points,rows,templates,examPresets,reviewStyles,styleNames,defaults,criteria,taskList,templateTask,taskIssue,disclosureRisks,question,questionKey,questionIssue,judgeConflict,draftHints,inspect,acceptsBlank,paperPlan};
 });

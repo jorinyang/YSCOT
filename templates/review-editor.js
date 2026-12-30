@@ -73,18 +73,21 @@ window.YSReview=(()=>{
   // requires the button for that specific row; batch adoption only fills gaps.
   function compare(root,result,{label,current,write,complete}){
     const area=root.querySelector('.st-recommend'),{draft,model}=result;
-    const adopted=new Map();
+    const adopted=new Map(),flagged=draft.items.filter(x=>x.needsReview).length;
     area.innerHTML=`<div class="st-row"><b>建议 ${e(draft.total)} 分 · ${e(model)}</b>
       <span class="st-hint">仅供复核，确认前不会公布</span></div>
-      ${draft.items.map(x=>`<div class="review-proposal" data-proposal="${x.no}">
+      ${flagged?`<p class="st-hint" data-tone="warn" role="status">${flagged} 项待核实，批量采纳将跳过。请对照原文逐项决定。</p>`:''}
+      ${draft.items.map(x=>`<div class="review-proposal" data-proposal="${x.no}" data-verify="${!!x.needsReview}">
         <strong>${e(label(x.no))}</strong><div class="proposal-pair">
           <div><span>我的评分</span><b data-manual></b><p data-manual-note></p></div>
           <div><span>模型建议</span><b>${e(x.score)} 分</b><p>${e(x.reason)}</p>
-            ${x.evidence?`<p>依据　${e(x.evidence)}</p>`:''}
+            ${x.parts?.length?`<ul class="mark-parts" aria-label="建议得分明细">${x.parts.map(p=>`<li><span>${e(p.name)}</span><strong>${e(p.earned)} / ${e(p.max)}</strong></li>`).join('')}</ul>`:''}
+            ${x.evidence?`<blockquote><span>作答原文</span>${e(x.evidence)}</blockquote>`:''}
             ${x.uncertainty?`<p class="st-hint" data-tone="warn">待核实　${e(x.uncertainty)}</p>`:''}</div>
         </div><div class="st-actions"><button class="btn sm" type="button" data-use="${x.no}">采纳本项</button>
           <button class="btn sm ghost" type="button" data-undo-suggestion="${x.no}" hidden>撤销采纳</button></div></div>`).join('')}
-      <p>${e(draft.feedback)}</p><div class="st-actions"><button type="button" class="btn sm primary" data-adopt>只补空项</button>
+      <p>${e(draft.feedback)}</p>${draft.feedbackWarning?`<p class="st-hint" data-tone="warn">${e(draft.feedbackWarning)}</p>`:''}
+      <div class="st-actions"><button type="button" class="btn sm primary" data-adopt>只补空项</button>
       <button type="button" class="btn sm ghost" data-ignore>收起建议</button></div>`;
     const empty=x=>x.score===''&&!x.feedback.trim();
     function sync(){
@@ -93,7 +96,7 @@ window.YSReview=(()=>{
         if(!node)continue;
         node.querySelector('[data-manual]').textContent=c.score===''?'未评分':c.score+' 分';
         node.querySelector('[data-manual-note]').textContent=c.feedback||'未写评语';
-        node.querySelector('[data-use]').textContent=adopted.has(x.no)?'重新采纳':empty(c)?'采纳本项':'替换本项';
+        node.querySelector('[data-use]').textContent=adopted.has(x.no)?'重新采纳':x.needsReview?'核对后采纳':empty(c)?'采纳本项':'替换本项';
         node.querySelector('[data-undo-suggestion]').hidden=!adopted.has(x.no);
       }
     }
@@ -101,8 +104,10 @@ window.YSReview=(()=>{
       if(!adopted.has(x.no))adopted.set(x.no,current(x.no));
       write(x.no,{score:x.score,feedback:x.reason,assisted:true});
     }
-    area.querySelectorAll('[data-use]').forEach(btn=>btn.onclick=()=>{
+    area.querySelectorAll('[data-use]').forEach(btn=>btn.onclick=async()=>{
       const x=draft.items.find(v=>v.no===+btn.dataset.use);
+      if(x.needsReview&&!await confirm('已核对本项依据？',x.uncertainty,'仍采纳 '+x.score+' 分'))return;
+      if(!area.isConnected)return;
       adopt(x);complete();sync();
     });
     area.querySelectorAll('[data-undo-suggestion]').forEach(btn=>btn.onclick=()=>{
@@ -111,13 +116,16 @@ window.YSReview=(()=>{
       write(no,adopted.get(no));adopted.delete(no);complete();sync();
     });
     area.querySelector('[data-adopt]').onclick=()=>{
-      const eligible=draft.items.filter(x=>empty(current(x.no)));
-      if(!eligible.length){YS.notice('已填写的分数和评语全部保留，可逐项替换');return;}
-      eligible.forEach(adopt);complete(draft.feedback);sync();
+      const eligible=draft.items.filter(x=>!x.needsReview&&empty(current(x.no)));
+      if(!eligible.length){YS.notice(flagged?'没有可批量采纳的空项，请逐项核实':'已填写的分数和评语全部保留，可逐项替换');return;}
+      eligible.forEach(adopt);complete(!draft.feedbackWarning&&eligible.length===draft.items.length?draft.feedback:'');sync();
     };
     area.querySelector('[data-ignore]').onclick=()=>{area.hidden=true;};
     area.hidden=false;sync();YS.reveal(area);
-    return {sync,audit:()=>draft.items.map(x=>({no:x.no,score:x.score,adopted:adopted.has(x.no)}))};
+    return {sync,audit:()=>draft.items.map(x=>{
+      const score=current(x.no).score;
+      return {no:x.no,score:x.score,adopted:adopted.has(x.no)&&score!==''&&Number(score)===x.score};
+    })};
   }
   return {recorder,mount,compare};
 })();

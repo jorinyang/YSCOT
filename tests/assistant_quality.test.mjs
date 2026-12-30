@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import R from '../templates/assessment-rules.js';
+import {assist, prepareBank, submissionVersion} from '../templates/assessment.mjs';
+
+const produce = (value, check=()=>{}) => async (messages, tokens, json, purpose)=>{
+  const body=JSON.parse(messages[1].content);
+  assert.equal(purpose,body.kind);
+  assert(json&&tokens>0);
+  check(body);
+  return {ok:true,content:JSON.stringify(value),ms:4,model:'isolated-test'};
+};
+
+test('staff-only answers: flag reused results in public descriptions, not given conditions',()=>{
+  const task={reference:'达到78%，应在09:55前交。',scenario:'目标78%',acceptance:'核算是否达到78%'};
+  assert.deepEqual(R.disclosureRisks(task),[]);
+  assert.match(R.disclosureRisks({...task,acceptance:'算得09：55'})[0],/验收说明/);
+  assert.equal(R.disclosureRisks({...task,scenario:'',title:'结果为78%'}).length,2);
+});
+
+test('judge contradictions stay editable, but cannot enter the bank or replace it',async()=>{
+  const judge={q:'通知和切换均未超过时限。',answer:'对',explanation:'超时。因此“均未超过时限”错误。'};
+  const original={quiz:{bank:R.empty()}};
+  const {draft}=await assist(original,{kind:'questions',source:'通知迟到。',counts:{judge:1}},produce({judge:[judge]}));
+  assert.match(R.questionIssue(draft[0]),/结论相反/);
+  assert.throws(()=>prepareBank(original,{action:'replace',bank:{judge:draft}}),/结论相反/);
+  assert.deepEqual(original.quiz.bank,R.empty());
+  assert.equal(R.questionIssue({...draft[0],answer:'错'}),'');
+  assert.equal(R.questionIssue({...draft[0],explanation:'题干的前一个假设错误。'}),'');
+  assert.match(R.questionIssue({...draft[0],explanation:'重新计算后的结论为错。'}),/结论相反/);
+});
+
+test('source quotes must resolve to original text and only approved numeric variants are added',async()=>{
+  const bad={mode:'number',tolerance:'70',accepted:['0']};
+  const blank=[
+    {q:'填百分数 ____%',answer:'70',given:'本次训练营合计到场 70 人，报名 100 人，名单无重复。',quote:'到场70人',rule:bad},
+    {q:'最晚时间 ____',answer:'09:55',quote:'这个时间是正确的'},
+    {q:'应该有 ____ 组',answer:'两'},
+    {q:'编号 ____',answer:'0123'},
+  ].map(x=>({...x,topic:'验证',explanation:'请核对'}));
+  const brief={name:'复盘',focus:'确定输入',level:'应用',topics:[{label:'验证',weight:100}],counts:{blank:4},scores:{blank:2}};
+  const data={kind:'questions',brief,source:'签到记录，到场 70 人。'};
+  const {draft}=await assist({},data,produce({blank},p=>assert.equal(p.slots.blank.length,4)));
+  const [percent,clock,count,id]=draft;
+  assert.equal(percent.quote,'到场 70 人');
+  assert(percent.q.startsWith(blank[0].given));
+  assert.equal(clock.quote,undefined);
+  assert(R.acceptsBlank(percent,'７０.０％')&&!R.acceptsBlank(percent,'0'));
+  assert(R.acceptsBlank(clock,'9：55')&&!R.acceptsBlank(clock,'9:50'));
+  assert(R.acceptsBlank(count,'2')&&R.acceptsBlank(count,'二'));
+  assert(!R.acceptsBlank(id,'123'));
+  const form={blank:[{q:'最迟在____上传（格式：HH:MM）。',answer:'次日10:20',explanation:'跨日计算'}]};
+  const [timed]=(await assist({},{kind:'questions',source:'值班制度',counts:{blank:1}},produce(form))).draft;
+  assert(R.acceptsBlank(timed,'10:20')&&R.acceptsBlank(timed,'次日10:20')&&!R.acceptsBlank(timed,'昨日10:20'));
+  assert(!R.acceptsBlank({answer:'两'},'2'));
+  const hints=R.draftHints([percent,{type:'judge',q:blank[0].given+'\n总体是 70%。'}]);
+  assert.equal(hints[0].length,2);
+});
+
+test('independent attempt never includes the key or reference; excerpts are opt-in',async()=>{
+  const questions=[{type:'choice',q:'哪个更合理',options:['一','二','三','四'],answer:'C',quote:'原文',ref:'仅供讲师',explanation:'讲师解析'}];
+  const spec={kind:'question-check',questions};
+  for(const includeQuotes of [true,false]){
+    const {draft}=await assist({},{...spec,includeQuotes},produce({items:[{no:1,reason:'选择第二项',answer:'二'}]},p=>{
+      assert.deepEqual(p.questions,[{no:1,type:'choice',q:'哪个更合理',options:questions[0].options,...(includeQuotes?{quote:'原文'}:{})}]);
+    }));
+    assert.equal(draft.items[0].answer,'B');
+  }
+  await assert.rejects(assist({},spec,produce({items:[{no:1,answer:'E',reason:'不能匹配'}]})),/试做选项/);
+  await assert.rejects(assist({},spec,produce({items:[]})),/不完整/);
+});
+
+test('verify arithmetic, direct evidence and new quantities without writing a grade',async()=>{
+  const key='模拟|0000||HW1';
+  const content='接收人在验收页确认，未完成归档。';
+  const sub={text:content,taskSnapshot:{title:'验收',rubric:[{t:'处理',pts:5,desc:'验收3分、归档2分'}]}};
+  const state={config:{},submissions:{[key]:sub}};
+  const spec={kind:'homework-grade',key,revision:submissionVersion(state,key)};
+  const example={no:1,score:5,evidence:'“接收人在验收页确认”',reason:'补做归档。',feedback:'建议改为每组40人。',
+    parts:[{name:'验收确认',max:3,earned:3},{name:'归档',max:2,earned:0}],uncertainty:'无'};
+  const {draft}=await assist(state,spec,produce(example));
+  const item=draft.items[0];
+  assert.equal(draft.total,3);
+  assert.equal(item.reported,5);
+  assert(item.needsReview&&item.evidence==='接收人在验收页确认');
+  assert.match(draft.feedbackWarning,/40人/);
+  assert.match(item.uncertainty,/重算/);
+  assert.equal(sub.score,undefined);
+  const check=await assist(state,{...spec,excerpt:'只发送这一句'},produce({...example,score:3}));
+  assert.equal(check.draft.items[0].evidence,'');
+  assert.match(check.draft.items[0].uncertainty,/未匹配/);
+  const conflict=await assist(state,spec,produce({...example,score:0,parts:[{name:'接收人在验收页确认',max:5,earned:0}]}));
+  assert.match(conflict.draft.items[0].uncertainty,/未得分要点/);
+  await assert.rejects(assist(state,spec,produce({...example,no:2})),/缺少依据/);
+  await assert.rejects(assist(state,spec,produce({...example,score:10})),/超出分值/);
+});
