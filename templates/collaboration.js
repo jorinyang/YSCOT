@@ -8,7 +8,7 @@ window.YSTeamFlow=(()=>{
   const path='/collaboration?room='+code;
   const names={signed:'已签到',absent:'应到未签到',notGrouped:'未分组',unvoted:'未投票',quizReceived:'已交卷',
     quizMissing:'已签到未交卷',quizPending:'待阅答卷',quizGraded:'已评答卷',workReceived:'已交作业',
-    workMissing:'已签到未交作业',workPending:'本轮待评',feedback:'已有评语',noFeedback:'尚无评语',extended:'补交中',assigned:'已分派作业',mine:'分派给我的作业'};
+    workMissing:'已发未交作业',workPending:'本轮待评',feedback:'已有评语',noFeedback:'尚无评语',extended:'补交中',assigned:'已分派作业',mine:'分派给我的作业'};
   const actions={assign:'分派',claim:'接手',release:'释放分派',complete:'确认交接',resume:'重新打开',
     roster:'更新应到名单',clearRoster:'移除应到名单',finish:'确认结束本场',reopen:'重新开启本场'};
   const unit=k=>['signed','absent','notGrouped','unvoted','quizMissing'].includes(k)?'人':'份';
@@ -220,7 +220,7 @@ function drawStep(){
     const items=d.todo.map(k=>({step:k,why:(d.steps[k].mine?'待我处理':d.steps[k].who+' 待处理')+' · '+d.steps[k].title})).concat(
       d.blockers.filter(b=>d.manager||d.steps[b.step]?.permitted));
     const pick=items[0];
-    const summary=d.stats.hasRoster?'应到 '+d.stats.expected+' 人，未签到 '+d.counts.absent+' 人':'未交按签到与分配记录统计';
+    const summary=d.stats.hasRoster?'应到 '+d.stats.expected+' 人，未签到 '+d.counts.absent+' 人':'未交按实际分配记录统计';
     const rosterControls=d.closure?'':d.manager?'<button class="ys-link" data-roster>核对应到名单</button>':'';
     update($('liveIssues'),`<div>${pick&&!d.closure?`<a class="relay-issue" data-jump="${pick.step}" href="#${pick.step}">${icon('arrow')} ${e(pick.why)}</a>`:d.closure?'记录已保留，可继续查阅':'暂无需要交接的事项'}</div><div>${summary} ${rosterControls}</div>`);
     drawStep();

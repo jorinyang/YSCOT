@@ -4,7 +4,8 @@ window.YSBench=(()=>{
   const order=['design','intake','review','feedback'];
   const path={design:'tasks',intake:'hw/intake',review:'hw',feedback:'hw/feedback'};
   const titles={design:'布置',intake:'收件',review:'评审',feedback:'反馈'};
-  const states={missing:'已签到未交',pending:'待评',scored:'已评 · 未写评语',feedback:'已反馈'};
+  const states={planned:'尚未发给此人',missing:'已发未交',pending:'待评',scored:'已评 · 未写评语',feedback:'已反馈'};
+  const received=row=>!['planned','missing'].includes(row.status);
   const date=value=>new Date(value).toLocaleString('zh-CN',{hour12:false});
   let step='design',data,version=0,busy=false,subset=[],pendingOpen=null,loadedAt=0;
   const picked=new Set();
@@ -121,15 +122,15 @@ window.YSBench=(()=>{
     $('chosenWork').textContent=rows.length?'选中 '+rows.length+' / '+subset.length+' 份':'全选筛选结果 · '+subset.length+' 份';
     $('allWork').closest('.work-bar').dataset.selected=String(rows.length>0);
     const all=$('allWork');
-    all.disabled=!subset.length;all.checked=!!subset.length&&rows.length===subset.length;
+    all.disabled=!subset.length||!!data?.closed;all.checked=!!subset.length&&rows.length===subset.length;
     all.indeterminate=!!rows.length&&!all.checked;
     document.querySelectorAll('[data-handoff]').forEach(b=>{
       const mode=b.dataset.handoff;
       b.hidden=['assign','unassign'].includes(mode)&&!data?.canAssign;
-      const ok=mode==='cancel'?rows.every(x=>x.extension):mode==='assign'?rows.every(x=>x.status!=='missing'):
+      const ok=mode==='cancel'?rows.every(x=>x.extension):mode==='assign'?rows.every(received):
         mode==='unassign'?rows.every(x=>x.assignment):true;
-      b.disabled=!rows.length||!ok;
-      b.title=ok?'':mode==='assign'?'只可分派已交作业':mode==='cancel'?'只可取消有效补交':'只可撤回已有分派';
+      b.disabled=!!data?.closed||!rows.length||!ok;
+      b.title=data?.closed?'本场已结束，请联系负责人重新开启':ok?'':mode==='assign'?'只可分派已交作业':mode==='cancel'?'只可取消有效补交':'只可撤回已有分派';
     });
     return rows;
   }
@@ -139,11 +140,11 @@ window.YSBench=(()=>{
     subset=(data?.rows||[]).filter(r=>
       (!id||id===r.task)&&(!query||[r.name,r.tail,r.group,task(r.task).title,r.assignment?.to.name].join(' ').toLowerCase().includes(query))&&
       (filter==='all'||filter===r.status||filter==='mine'&&r.mine||filter==='extended'&&r.extension||
-       filter==='sent'&&r.status!=='missing'||filter==='assigned'&&r.assignment));
+       filter==='sent'&&received(r)||filter==='assigned'&&r.assignment));
     const rows=subset.map(r=>{
       const t=task(r.task),a=r.assignment;
       return `<article class="work-line" data-line="${r.token}">
-        <input type="checkbox" data-work-pick="${r.token}" aria-label="选择 ${e(r.name)} ${e(t.title)}" ${picked.has(r.token)?'checked':''}>
+        <input type="checkbox" data-work-pick="${r.token}" ${data.closed?'disabled':''} aria-label="选择 ${e(r.name)} ${e(t.title)}" ${picked.has(r.token)?'checked':''}>
         <div><strong>${e(r.name)}</strong> <span class="st-hint">${e(r.tail)} ${r.group?' · '+e(r.group)+' 组':''}</span>
           <p>${e(t.title)} · 第 ${t.versionNo} 版</p></div>
         <div><b data-work-state="${r.status}">${states[r.status]}${r.points!=null?' · '+r.points+' / '+(r.max??t.points):''}</b>
@@ -151,7 +152,7 @@ window.YSBench=(()=>{
         <div class="work-owner">${a?`<b>${a.recheck?'复核':'初评'} · ${e(a.to.name)}</b><p>${e(a.reason)}</p>`:
           r.gradedBy?'已评阅 · '+e(r.gradedBy):r.status==='pending'?'待接手':''}
           ${r.extension?`<p class="deadline">${r.extension.replace?'退回修改':'补交'}至 ${e(date(r.extension.until))} · ${e(r.extension.reason)}</p>`:''}</div>
-        ${r.status!=='missing'?`<button class="btn sm ghost" data-work-open="${r.token}">${r.status==='pending'?'评审':a?'复核':'查看'}</button>`:''}
+        ${received(r)?`<button class="btn sm ghost" data-work-open="${r.token}">${r.status==='pending'?'评审':a?'复核':'查看'}</button>`:''}
         ${step==='feedback'&&r.feedback?`<p class="work-quote">${e(r.feedback)}${r.feedback.length===360?'…':''}</p>`:''}
       </article>`;
     }).join('');

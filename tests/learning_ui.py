@@ -52,6 +52,7 @@ def personal_results(browser,teacher,base):
     p.click('[data-proceed]')
     expect(p.locator('[data-answer]')).to_have_attribute('readonly','')
     p.keyboard.press('Escape')
+    expect(p.locator('dialog[open]')).to_have_count(0)
     s.click('#openLearning')
     expect(row).to_contain_text('7 / 10')
     expect(row).to_contain_text('已核对，加 1 分')

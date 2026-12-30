@@ -295,14 +295,14 @@ function cleanupRoom(b,reset=false){
     if(reset){
       next.history=work.history;
       next.reviewEvents=work.reviewEvents||[];
-      for(const k of ['supplements','corrections','reviewDrafts','materialHistory','retiredLinks','retiredCards','workEvents','collaborationEvents'])if(work[k])next[k]=work[k];
+      for(const k of ['supplements','corrections','reviewDrafts','materialHistory','retiredLinks','retiredCards','workEvents','collaborationEvents','questionBriefs'])if(work[k])next[k]=work[k];
       next.config.hwCount=0;
       if(work.config?.model)next.config.model=work.config.model;
       next.retiredTasks={...work.retiredTasks,...Object.fromEntries(Rules.taskList(work).map(t=>[t.id,t]))};
       next.materials=(work.materials||[]).map(f=>({...f,released:false}));
     }
     closeActivities(next);
-    next.students={};next.submissions={};next.handoffs={};next.stepWork={};next.expectedRoster=null;next.studyClaims={};next.studyEpochs={};
+    next.students={};next.submissions={};next.handoffs={};next.workAudience={};next.config.openedTasks=[];next.stepWork={};next.expectedRoster=null;next.studyClaims={};next.studyEpochs={};
     next.quiz={...next.quiz,paper:null,answers:{},papers:{},audience:null,plan:null};
     next.updatedAt=new Date().toISOString();
     saveRoom(room,next);
@@ -328,10 +328,10 @@ function hwCountOn(){return Rules.taskList(ctxState()).length;}
 function setHomeworkOpen(open){
   const list=Rules.taskList(ctxState());
   requireValid(!open||list.length,'本场还没有作业。请先在「布置作业」选择模板、应用课程包或新建一份。',409);
-  if(open||state.config.hwOpen)state.config.openedTasks=list.map(t=>t.id);
-  state.config.hwOpen=open;
-  state.updatedAt=new Date().toISOString();
-  save();
+  const config={...state.config,hwOpen:open};
+  if(open||state.config.hwOpen)config.openedTasks=list.map(t=>t.id);
+  const frozen=!open&&state.config.hwOpen?Desk.freezeAudience(ctxState(),list):{};
+  applyPatch({...frozen,config,updatedAt:new Date().toISOString()});
 }
 function taskAllowed(t){ const list=state.tasks||[]; if(list.length) return list.some(function(x){return String(x.id)===String(t||'')}); const m=/^T([1-6])$/.exec(String(t||'')); return !!m && Number(m[1])<=hwCountOn(); }
 function keyOf(name,tail){ return String(name||'').trim()+'|'+String(tail||'').trim(); }
@@ -701,7 +701,7 @@ function quizPaperFor(k){
   return q.papers[k]||[];
 }
 function studentTasks(k){
-  return Rules.taskList(ctxState()).map(t=>({extension:k?Desk.extension(ctxState(),k,t.id):undefined,id:t.id,title:t.title,rootId:t.rootId||t.id,versionNo:t.versionNo||1,goal:t.goal||'',scenario:t.scenario||'',requirements:t.requirements||[],
+  return Rules.taskList(ctxState()).filter(t=>!k||Desk.issued(ctxState(),k,t.id)).map(t=>({extension:k?Desk.extension(ctxState(),k,t.id):undefined,id:t.id,title:t.title,rootId:t.rootId||t.id,versionNo:t.versionNo||1,goal:t.goal||'',scenario:t.scenario||'',requirements:t.requirements||[],
     deliverable:t.deliverable||'',acceptance:t.acceptance||'',pts:t.pts,rubric:t.rubric.map(c=>({t:c.t,pts:c.pts}))}));
 }
 function studentView(k,scope){
@@ -710,23 +710,23 @@ function studentView(k,scope){
   const voted=!!(poll.votes&&poll.votes[k]!==undefined);
   const _groupsOn=groupsOn();
   const {work,members,current}=totals(scope,true);
-  const points=members.get(k)||{};
+  const points=members.get(k)||{},available=studentTasks(k);
   const older=Object.keys(state.submissions||{}).filter(id=>id.startsWith(k+'||')&&!current.has(id.split('||')[1])).length;
   return {
     ok:true,room:ctxRoom(),closed:!!state.closure,scope:work.scope,older,
     me:s?{name:s.name,tail:s.tail,group:s.group,...points,score:_groupsOn?points.groupScore:points.individualScore}:null,
-    groupsEnabled:_groupsOn,groupMax:Math.max(1,Math.min(10,Number(state.config&&state.config.groupMax)||3)),reviewEnabled:reviewOn(),hwCount:hwCountOn(),
+    groupsEnabled:_groupsOn,groupMax:Math.max(1,Math.min(10,Number(state.config&&state.config.groupMax)||3)),reviewEnabled:reviewOn(),hwCount:available.length,
     poll: poll.active?{active:true,roundId:pollRound(poll),question:poll.question,options:poll.options,voted,myVote:voted?poll.votes[k]:null,startedAt:poll.startedAt}:{active:false},
     hwOpen: !!(state.config&&state.config.hwOpen),
     workshopOpen: !!(state.config&&state.config.workshopOpen),
     tasksVersion:Assessment.taskVersion(ctxState()),
-    tasksCount:hwCountOn(),
+    tasksCount:available.length,
     pastTasks:Object.values(state.retiredTasks||{}).map(t=>({id:t.id,title:t.title,rootId:t.rootId||t.id,versionNo:t.versionNo||1,pts:t.pts})),
     roll:(function(){var r=state.roll||{};return {active:!!r.active,name:r.name||'',selected:!!(r.active&&r.key===k)};})(),
     card:activeCard(ctxState()),
     materialOpen:!!(state.config&&state.config.materialOpen),
     materials:!state.config?.materialOpen?[]:(function(){var out=[];try{var m=cachedRoomMeta(ctxRoom());out=(m.files||[]).filter(function(f){return f.released!==false}).map(function(f){return {name:f.name,url:'/api/room/file?name='+encodeURIComponent(f.stored)+'&room='+encodeURIComponent(ctxRoom())+'&download=1&filename='+encodeURIComponent(f.name)}})}catch(e){}; (state.materials||[]).filter(visible).forEach(function(x){out.push({name:x.name,url:x.url,type:x.type||''})}); return out})(),
-    tasks:state.tasks?.length?studentTasks(k):[],assignmentGuide:state.tasks?.length?undefined:studentTasks(k),
+    tasks:state.tasks?.length?available:[],assignmentGuide:state.tasks?.length?undefined:available,
     timer:Clock.state(state.timer),
     buzz:{enabled:!!(state.buzz&&state.buzz.enabled),running:!!(state.buzz&&state.buzz.running),winner:(state.buzz&&state.buzz.winner)||'',winnerKey:(state.buzz&&state.buzz.winnerKey)||'',won:!!(state.buzz&&state.buzz.winnerKey&&state.buzz.winnerKey===k),round:(state.buzz&&state.buzz.round)||0},
     quiz:studentExam(k),
@@ -2691,7 +2691,14 @@ async function serve(req,res){
         if(p==='/api/admin/delsub'){
           const sub=state.submissions[b.key];
           requireValid(sub,'未找到提交记录',404);
-          checkVersion(b.revision,Assessment.submissionVersion(ctxState(),b.key));
+          requireValid(Roles.allows(access(getTeacher(req),ctxRoom()),'manage'),'移入历史请联系负责人',403);
+          checkVersion(b.revision,Assessment.submissionVersion(ctxState(),b.key),true);
+          const [student,task]=b.key.split('||');
+          const learner=state.students[student]?.learnerId;
+          requireValid(sub.score?.total!=null,'作业尚待评审，请先评分或退回修改',409);
+          requireValid(!Desk.extension(ctxState(),student,task)&&!Desk.reviewFor(ctxState(),state.students[student],task,sub),
+            '仍有补交或复核安排，请先完成或撤回',409);
+          requireValid(!learner||!(state.corrections||[]).some(x=>x.learnerId===learner&&!x.answeredAt),'该学员仍有核分请求，请先答复',409);
           archiveSubmission(b.key,sub,'removed');
           delete state.submissions[b.key];
           state.updatedAt=new Date().toISOString();

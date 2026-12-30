@@ -16,6 +16,22 @@ export function extension(st,k,id,now=Date.now()){
   if(!item||item.attempt!==attempt(sub)||Date.parse(item.until)<=now)return null;
   return {reason:item.reason,until:item.until,replace:!!sub};
 }
+// Closing the class-wide window freezes who could actually submit it. Never count
+// a later join, a saved draft, or somebody else's one-off extension as overdue.
+export function freezeAudience(st,tasks){
+  const students={...st.students},audience={...st.workAudience};
+  for(const [key,student] of Object.entries(students)){
+    if(!student.learnerId)students[key]={...student,learnerId:randomUUID()};
+  }
+  const roster=Object.fromEntries(Object.values(students).map(s=>[s.learnerId,true]));
+  for(const task of tasks)audience[task.id]=roster;
+  return {students,workAudience:audience};
+}
+export function issued(st,key,id){
+  if(st.config?.hwOpen||st.submissions?.[key+'||'+id])return true;
+  const learner=st.students?.[key]?.learnerId;
+  return !!learner&&(!!st.workAudience?.[id]?.[learner]||!!st.handoffs?.[identity(learner,id)]?.extension);
+}
 export function accepting(st,k,id){
   return !!st.config?.hwOpen||!!extension(st,k,id);
 }
@@ -40,8 +56,8 @@ export function reviewers(meta,directory,teacher){
   if(teacher?.role==='admin')add(teacher);
   return [...staff.values()];
 }
-function reviewFor(state,student,task,s){
-  if(!s||!student.learnerId)return null;
+export function reviewFor(state,student,task,s){
+  if(!s||!student?.learnerId)return null;
   const item=state.handoffs?.[identity(student.learnerId,task)]?.assignment;
   if(!item||item.attempt!==attempt(s)||item.prior!==version(s.score||null))return null;
   return {to:item.to,at:item.at,by:item.by,recheck:item.recheck,reason:item.reason};
@@ -54,18 +70,18 @@ export function worklist(st,team,teacher,canAssign,now=Date.now()){
     for(const task of tasks){
       const key=k+'||'+task.id,sub=st.submissions?.[key],isGraded=marked(sub);
       const extra=extension(st,k,task.id,now);
-      const status=!sub?'missing':!isGraded?'pending':sub.score.feedback?.trim()?'feedback':'scored';
+      const status=!sub?(issued(st,k,task.id)?'missing':'planned'):!isGraded?'pending':sub.score.feedback?.trim()?'feedback':'scored';
       const assignment=reviewFor(st,student,task.id,sub);
       const ref=identity(learner,task.id);
-      const token=version([ref,task,student.name,student.tail,student.group,attempt(sub),sub?.score,extra,assignment]);
+      const token=version([ref,task,student.name,student.tail,student.group,attempt(sub),sub?.score,extra,assignment,status]);
       rows.push({ref,token,key,person:k,task:task.id,name:student.name,tail:student.tail,group:student.group,
         status,at:sub?.at,files:sub?.files?.length||0,points:sub?.score?.total??null,max:sub?.score?.max,
         feedback:sub?.score?.feedback?.slice(0,360),gradedBy:sub?.score?.by?.name,
         extension:extra,assignment,mine:!!assignment&&assignment.to.id===me.id});
     }
   }
-  return {tasks,rows,team,canAssign,me,open:!!st.config?.hwOpen,review:st.config?.reviewEnabled!==false,
-    revision:version([rows.map(x=>x.token),team,canAssign,st.config?.hwOpen,st.config?.reviewEnabled])};
+  return {tasks,rows,team,canAssign,me,closed:!!st.closure,open:!!st.config?.hwOpen,review:st.config?.reviewEnabled!==false,
+    revision:version([rows.map(x=>x.token),team,canAssign,st.closure?.id,st.config?.hwOpen,st.config?.reviewEnabled])};
 }
 export function changeWork(st,desk,body){
   const {action,selected,until}=body;

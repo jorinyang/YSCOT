@@ -223,7 +223,7 @@ function renderSubs(){
   rows.forEach(function(x){
     var t=taskOf(x.task)||{pts:20,name:x.task}; var score=savedScore(x);
     html+='<tr><td>'+escH(x.name)+'</td><td>'+escH(x.task)+' '+escH(t.name)+'</td><td>'+((x.files||[]).length)+' 个</td><td>'+(score==null?'<span class="grade-pending">待评</span>':score+' / '+(x.score?.max||t.pts)+rateLabel(x))+'</td>'+
-      '<td class="rowflex"><a href="#" data-open="'+escH(x.studentKey||x.key.split('||')[0])+'" data-prefer="'+escH(x.key)+'">查看/评分</a> <button class="btn sm danger" data-del="'+escH(x.key)+'">移入历史</button></td></tr>';
+      '<td class="rowflex"><a href="#" data-open="'+escH(x.studentKey||x.key.split('||')[0])+'" data-prefer="'+escH(x.key)+'">查看/评分</a> '+(YSAccess.can(st.role,'manage')&&!st.closed&&score!=null?'<button class="btn sm danger" data-del="'+escH(x.key)+'">移入历史</button>':'')+'</td></tr>';
   });
   $('subs').innerHTML=html+'</tbody>';
 }
@@ -279,8 +279,10 @@ document.addEventListener('click',async function(e){
   if(link){e.preventDefault();YSGrading.open(link.dataset.open||link.dataset.person,link.dataset.prefer);return}
   var del=e.target.closest('[data-del]');
   if(del){e.preventDefault();var key=del.getAttribute('data-del');
-    if(!await YSStudio.confirm('从当前作业中移除？','学员需重新提交。原附件、正文和分数保留在历史记录中。','移入历史',true))return;
-    try{await post('/api/admin/delsub',{key:key,revision:st.submissions.find(s=>s.key===key)?.revision});await refresh();$('detailCard').close()}catch(err){YS.notice(err.message,true)}
+    const current=st.submissions.find(s=>s.key===key);
+    if(!current?.revision)return YS.notice('作业已更新，请重新核对',true);
+    if(!await YSStudio.confirm('将这份作业移入历史？',current.name+' · '+(taskOf(current.task)?.name||current.task)+' · '+savedScore(current)+' 分将不再计入当前成绩。原附件、正文和分数保留在历史记录中。如需重交，请核对提交范围。','移入历史',true))return;
+    try{await post('/api/admin/delsub',{key:key,revision:current.revision});await refresh();$('detailCard').close()}catch(err){YS.notice(err.message,true)}
   }
 });
 refresh().then(()=>{

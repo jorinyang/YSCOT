@@ -67,6 +67,7 @@ function queues(st,desk){
       q.assigned.push(handoff);
       if(row.mine)q.mine.push(handoff);
     }
+    if(row.status==='planned')continue;
     if(row.status==='missing'){q.workMissing.push(p);continue;}
     q.workReceived.push(p);
     q[row.status==='pending'?'workPending':row.status==='feedback'?'feedback':'noFeedback'].push(p);
@@ -112,7 +113,7 @@ function conditions(st,meta,desk,counts,model,plan){
     poll:[Object.keys(st.poll?.votes||{}).length+' 人已投票',st.poll?.active?counts.unvoted+' 人未投票':'当前没有开放投票','unvoted'],
     assets:[current+' 份可领取',assets.open?'':'未开启学员领取'],
     openWork:[live.collecting?'全班收件中':'全班提交已关',noWork||(!live.collecting&&counts.extended?counts.extended+' 份仍可定向补交':''),'workMissing'],
-    missingWork:[counts.workMissing+' 份已签到未交',noWork||(!live.collecting&&counts.workMissing?'如需补交，按任务指定学员与期限':''),'workMissing'],
+    missingWork:[counts.workMissing+' 份已发未交',noWork||(!live.collecting&&counts.workMissing?'如需补交，按任务指定学员与期限':''),'workMissing'],
     receivedWork:[counts.workReceived+' 份已收件',noWork,'workReceived'],
     markWork:[live.grading+' 份待评',!desk.review?'评审已关闭':live.grading>counts.workPending?'还有往期任务，请切换到全部轮次':'','workPending'],
     feedback:[counts.feedback+' 份有评语',counts.noFeedback?counts.noFeedback+' 份已评作业尚无评语':'','feedback'],

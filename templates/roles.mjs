@@ -29,7 +29,7 @@ export function routeAction(p,view) {
   if(p==='/api/report')return 'read';
   if(['/api/report.csv','/api/quiz-export.csv','/api/admin/homework/zip','/api/admin/reviews.json'].includes(p))return 'export';
   if(p.startsWith('/api/room/')&&!['/api/room/file','/api/room/asset'].includes(p))return 'manage';
-  if(['/api/admin/model','/api/admin/reset','/api/admin/team','/api/admin/package-impact'].includes(p))return 'manage';
+  if(['/api/admin/model','/api/admin/delsub','/api/admin/reset','/api/admin/team','/api/admin/package-impact'].includes(p))return 'manage';
   if(p==='/api/admin/state'&&['settings','cleanup'].includes(view))return 'manage';
   if(p.startsWith('/api/admin/')||p==='/api/file'||p==='/api/screen/perf'||p==='/api/screen/tab')return 'operate';
   if(p.startsWith('/api/generate/')||p==='/api/packages/ai')return 'manage';

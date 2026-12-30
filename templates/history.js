@@ -105,7 +105,8 @@ window.YSHistory=(()=>{
         await api('learning',{action:'reply',id:r.id,reply});
         const form=dlg.q('[data-answer="'+i+'"]');
         form.readOnly=true;btn.replaceWith('已答复');YS.notice('答复已写入学习记录');
-        await load();
+        // The write is complete. A slow list refresh must not swallow Escape.
+        void load();
       });
     };
   }
