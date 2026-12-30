@@ -395,12 +395,15 @@ def trial_materials(browser):
         for val,ok in [('82.5','false'),('75','false'),('81','true')]:
             demo.click('[data-rate="'+val+'"]')
             expect(demo.locator('#result')).to_have_attribute('data-ok',ok)
-        demo.click('#trialReview summary')
+        toggle=demo.locator('#trialReview summary')
+        toggle.scroll_into_view_if_needed()
+        toggle.click()
+        expect(demo.locator('#trialReview')).to_have_js_property('open',True)
         demo.evaluate('window.YS.copy=async v=>{ window.copied=v;return true; }')
         for item in ('partial','strong','reviewFocus'):
             demo.click('[data-copy='+item+']')
             assert demo.evaluate('window.copied')==demo.locator('#'+item).text_content()
-        for key in ('assignment','bank','paper'):
+        for key in ('assignment','bank','paper','brief'):
             with demo.expect_download() as dl:
                 demo.click('a[href="/assets/trial-'+key+'.json"]')
             target=Path(tmp)/(key+'.json')
