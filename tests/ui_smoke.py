@@ -118,7 +118,9 @@ def check_student(browser, base, teacher):
     print('PASS  Partial upload failure, retry only failed files, accurate submission state')
 
     post(teacher, 'workshop', {'open': True})
-    post(teacher, 'quiz', {'action': 'startPreset'})
+    status=teacher.request.get('/api/admin/state?room=K7P2').json()['quiz']
+    plan=post(teacher, 'quiz', {'action':'savePlan','revision':status['revision'],**status['config']})['plan']
+    post(teacher, 'quiz', {'action': 'startPreset','revision':plan['revision']})
     page.evaluate('refresh()')
     expect(page.locator('.q-item')).to_have_count(1)
     for link in page.locator('.ws-files a').all():

@@ -1,4 +1,7 @@
 /* Assessment workspace */
+.exam-saved{gap:8px;padding:14px 0;border-block:var(--st-border)}
+.exam-saved [role=status]{white-space:pre-line;overflow-wrap:anywhere}
+.exam-saved [data-tone=good]{color:var(--lime)}
 #examStudio{gap:20px}
 .exam-head{position:relative;isolation:isolate;display:flex;align-items:center;justify-content:space-between;gap:20px 42px;flex-wrap:wrap;overflow:hidden;padding:clamp(20px,2.5vw,36px);border:1px solid #374653;border-radius:21px;background:radial-gradient(ellipse 58% 245% at 28% 110%,#133541,transparent 77%),linear-gradient(122deg,#18263a,#141822 80%)}
 .exam-head::before{content:"";position:absolute;inset:0;z-index:-1;opacity:.46;background-image:linear-gradient(90deg,#89daf21a 1px,transparent 1px),linear-gradient(#89daf21a 1px,transparent 1px);background-size:30px 30px;mask-image:linear-gradient(90deg,transparent 4%,black 34%,transparent 70%);transform:skewX(-24deg)}

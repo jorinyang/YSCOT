@@ -3,7 +3,7 @@ window.YSExam=(()=>{
   const {R,$,e,icon,api,clone,storage,dialog,confirm,update,msg,run,segments}=YSStudio;
   const shell=$('examStudio'), labels={bank:'准备题库',plan:'组卷发布',review:'答卷复核'},steps=Object.keys(labels);
   let state,bank,bankPanel,reviewPanel,step='bank',plan,dirty=false,entered=false,loading,assigned=false;
-  let lastConfig='',lastPaper='',lastActive=false;
+  let planBasis='',saving=false,lastConfig='',lastPaper='',lastActive=false;
   const storageKey='exam-plan-v1';
   function mount(){
     shell.innerHTML=`<section class="exam-head">
@@ -31,7 +31,7 @@ window.YSExam=(()=>{
                 <b id="qp-${t}"></b></div>`).join('')}
             </div>
             <label>出卷方式<select id="quizMode"><option value="random">随机组卷 · 每人独立抽题</option><option value="seq">统一试卷 · 依题库顺序出卷</option></select></label>
-            <div class="st-actions"><button id="savePaperTpl" class="btn sm ghost">${icon('download')} 保存组卷模板</button>
+            <div class="st-actions"><button id="savePaperTpl" class="btn sm ghost">${icon('download')} 导出模板</button>
               <button id="loadPaperTpl" class="btn sm ghost">${icon('folder')} 载入模板</button><input type="file" accept=".json" id="paperTpl" hidden aria-label="载入组卷模板"></div>
           </div>
           <aside class="st-block exam-summary"><div class="st-row"><h3>试卷预览</h3><button class="btn sm ghost" id="previewPaper">查看样卷</button></div>
@@ -39,6 +39,11 @@ window.YSExam=(()=>{
             <div id="paperBalance"></div>
             <div class="st-hint" id="scorePolicy"></div>
             <div id="planIssue" role="status" class="st-feedback" hidden></div>
+            <div class="exam-saved st-stack"><div class="st-tag">本场待发卷</div>
+              <div id="roomPlanText" class="st-hint" role="status"></div>
+              <div class="st-actions"><button class="btn sm" id="saveRoomPlan">${icon('check')} 保存到本场</button>
+                <button class="btn sm ghost" id="loadRoomPlan" hidden>载入已保存版本</button></div>
+            </div>
             <button class="btn primary" id="quizPublish">确认发卷 ${icon('arrow')}</button>
             <p class="st-hint">发卷后，学员可在课堂页直接作答。上次试卷和成绩会转入历史记录。</p>
           </aside>
@@ -87,12 +92,19 @@ window.YSExam=(()=>{
       }catch{YS.notice('请选择有效的组卷模板 JSON 文件',true);}
     };
     $('previewPaper').onclick=preview;
+    $('saveRoomPlan').onclick=saveRoomPlan;
+    $('loadRoomPlan').onclick=async()=>{
+      if(!state.quiz.plan)return;
+      if(dirty&&!await confirm('重新载入本场试卷？','本标签页未保存的组卷设置会被替换。可以先导出模板。','重新载入'))return;
+      dirty=false;planBasis=state.quiz.plan.revision;plan=clone(state.quiz.plan.config);
+      storage(storageKey,null);fill();
+    };
     $('quizPublish').onclick=publish;
     $('quizClose').onclick=close;
     $('quizClear').onclick=()=>retire(false);
     $('quizResetBank').onclick=()=>retire(true);
   }
-  function remember(){dirty=true;storage(storageKey,plan);}
+  function remember(){dirty=true;storage(storageKey,{...plan,planBasis});}
   function setPlan(i){
     const p=R.examPresets[i];
     plan={mode:plan?.mode||'random',counts:clone(p.counts),scores:clone(p.scores)};
@@ -128,7 +140,15 @@ window.YSExam=(()=>{
       held?'有未入库的草稿，请先返回题库确认或放弃。':!loaded?'正在核对题库版本…':errors.join('，');
     $('scorePolicy').textContent='选择、判断、填空按标准答案判分。'+(config.counts.short?'已作答的简答题由讲师复核，可选用模型建议。':'讲师可在阅卷时纠正单题评分。');
     msg($('planIssue'),message,'warn');
-    $('quizPublish').disabled=!!message;
+    const live=q.plan,conflict=dirty&&planBasis!==(live?.revision||'');
+    const matches=!!live&&!live.stale&&JSON.stringify(live.config)===JSON.stringify(config);
+    const report=live?`${YSExamReview.modeName(live.mode)} · ${live.count} 道 · ${live.points} 分\n${live.by} 保存于 ${new Date(live.at).toLocaleString('zh-CN',{hour12:false})}`:'还没有待发卷。保存后，手机和其他讲师将看到同一份试卷。';
+    const issue=conflict?'其他页面已更新本场设置，请先载入已保存版本。':live?.stale?'题库有变化，请检查样卷后重新保存。':live&&!matches?'本地修改尚未同步到本场。':'';
+    $('roomPlanText').textContent=report+(issue?'\n'+issue:'');
+    $('roomPlanText').dataset.tone=issue?'warn':matches?'good':'';
+    $('loadRoomPlan').hidden=!live||matches&&!dirty;
+    $('saveRoomPlan').disabled=saving||!!message||conflict||matches&&!dirty;
+    $('quizPublish').disabled=!!message||!matches||conflict||saving;
     $('previewPaper').disabled=!!errors.length||!loaded;
   }
   function preview(){
@@ -142,12 +162,32 @@ window.YSExam=(()=>{
     dlg.body.classList.add('hide-key');
     dlg.q('[data-show-key]').onclick=ev=>ev.target.textContent=dlg.body.classList.toggle('hide-key')?'显示答案':'隐藏答案';
   }
+  async function saveRoomPlan(){
+    const snapshot=R.paperPlan(plan,state.quiz.bank), revision=bank?.revision;
+    if(snapshot.errors.length||!revision||saving)return;
+    const planRevision=planBasis, old=state.quiz.plan;
+    if(old&&!await confirm(old.stale?'确认已重新核对题库？':'更新本场待发卷？',
+      YSExamReview.modeName(snapshot.config.mode)+' · '+snapshot.count+' 道 · 满分 '+snapshot.points+' 分。其他讲师和手机端将同步更新，学员暂时看不到题目。','保存到本场'))return;
+    saving=true;
+    try{
+      const result=await run($('saveRoomPlan'),()=>api('quiz',{action:'savePlan',...snapshot.config,revision,planRevision}),$('planIssue'),'同步中');
+      if(result){
+        state.quiz.plan=result.plan;planBasis=result.plan.revision;
+        if(JSON.stringify(snapshot.config)===JSON.stringify(R.paperPlan(plan).config)){
+          dirty=false;storage(storageKey,null);
+        }else remember();
+        YS.notice('已保存到 '+YSStudio.room()+'，可用手机确认发卷');
+        await refresh();
+      }
+    }finally{saving=false;drawPlan();}
+  }
   async function publish(){
     const snapshot=R.paperPlan(plan,state.quiz.bank), revision=bank?.revision;
-    if(snapshot.errors.length||!revision)return;
+    const live=state.quiz.plan;
+    if(snapshot.errors.length||!revision||!live||live.stale||JSON.stringify(snapshot.config)!==JSON.stringify(live.config))return;
     const name=YSExamReview.modeName(plan.mode);
     if(!(await confirm('向 '+YSStudio.room()+' 发卷？',name+' · '+snapshot.count+' 道 · 满分 '+snapshot.points+' 分。\n发卷后学员可立即作答。'+(state.quiz.paper?'本次会将上一份试卷和成绩转入历史。':''),'确认发卷')))return;
-    const result=await run($('quizPublish'),()=>api('quiz',{action:'publish',...snapshot.config,revision}),$('planIssue'),'发卷中');
+    const result=await run($('quizPublish'),()=>api('quiz',{action:'startPreset',revision:live.revision}),$('planIssue'),'发卷中');
     if(result){
       dirty=false;storage(storageKey,null);
       YS.notice('已发布 '+result.count+' 道题 · 满分 '+result.points+' 分');
@@ -223,11 +263,13 @@ window.YSExam=(()=>{
     state=d;
     if(!entered||$('pane-quiz').classList.contains('hidden'))return;
     if(!bankPanel)mount();
-    const q=state.quiz, config=JSON.stringify(q.config);
+    const q=state.quiz, config=JSON.stringify([q.config,q.plan?.revision]);
     const first=!plan;
     if(!plan||(!dirty&&lastConfig!==config)){
       const saved=storage(storageKey);
-      if(saved&&saved.counts&&saved.scores){plan=saved;dirty=true;}
+      planBasis=q.plan?.revision||'';
+      if(saved&&saved.counts&&saved.scores){plan=saved;planBasis=saved.planBasis||'';dirty=true;}
+      else if(q.plan)plan=clone(q.plan.config);
       else{
         const fallback=R.examPresets[0];
         plan=clone({mode:q.config.mode||'random',counts:q.config.counts||fallback.counts,scores:q.config.scores||fallback.scores});

@@ -9,6 +9,7 @@ import zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import Rules from './assessment-rules.js';
 import * as Assessment from './assessment.mjs';
+import {planState, newPlan, confirmedPlan} from './exam-plan.mjs';
 import { requireValid, checkVersion } from './assessment.mjs';
 import { homeworkPack, classCSV, csvCell } from './homework-export.mjs';
 import * as Roles from './roles.mjs';
@@ -386,19 +387,24 @@ function changeGroupScore(group,delta){
   state.groups[group].perf=perf;state.updatedAt=new Date().toISOString();save();
   return perf;
 }
+function savePlan(body,teacher){
+  const st=ctxState(),plan=newPlan(st,body,teacher);
+  const quiz={...st.quiz,plan};
+  saveRoom(ctxRoom(),{...st,quiz});
+  st.quiz=quiz;
+  return {ok:true,plan:planState(st)};
+}
 function remoteExam(){
   const q=state.quiz||{},answered=Object.keys(q.answers||{}).length;
   const pending=Object.values(q.answers||{}).filter(a=>a.pending).length;
   const active=!!q.paper?.active;
   const paper=q.paper?{id:q.paper.id||q.paper.at||'',active}:null;
-  const result={paper,answered,pending};
+  const plan=planState(ctxState());
+  const result={paper,answered,pending,plan};
   if(!active&&!pending){
-    try{
-      const cfg=Assessment.publishPlan(ctxState(),q.config||Rules.examPresets[0],true);
-      const plan=Rules.paperPlan(cfg);
-      result.next={count:plan.count,points:plan.points,mode:cfg.mode,
-        revision:Assessment.version([Assessment.bankVersion(ctxState()),q.config,paper?.id])};
-    }catch{result.issue='请先检查题库与组卷数量'}
+    if(!plan)result.issue='请先保存本场试卷';
+    else if(plan.stale)result.issue='题库已变，请重新核题';
+    else result.next=plan;
   }
   return result;
 }
@@ -409,11 +415,11 @@ function closeExam(){
     save();
   }
 }
-function startExam(body,clamp=false){
-  const cfg=Assessment.publishPlan(ctxState(),body,clamp);
+function startExam(body){
+  const cfg=Assessment.publishPlan(ctxState(),body);
   const questions=quizBuildPaper(cfg);
   requireValid(questions.length,'题库为空，请先备题');
-  const paper={id:crypto.randomUUID(),active:true,at:new Date().toLocaleString('zh-CN'),mode:cfg.mode,counts:cfg.counts,scores:cfg.scores,questions};
+  const paper={id:crypto.randomUUID(),planId:state.quiz?.plan?.id||'',active:true,at:new Date().toLocaleString('zh-CN'),mode:cfg.mode,counts:cfg.counts,scores:cfg.scores,questions};
   const papers={};
   if(cfg.mode==='random')for(const key of Object.keys(state.students))papers[key]=quizBuildPaper(cfg);
   archiveQuiz('replaced');
@@ -631,7 +637,7 @@ function remoteView(){
     roll:{active:!!roll.active,name:roll.name||'',round:roll.round||0},
     poll:{active:!!poll.active,question:poll.question||'',options:poll.options||[],count:Object.keys(poll.votes||{}).length,results:poll.results||{},startedAt:poll.startedAt||''},
     buzz:{enabled:!!buzz.enabled,running:!!buzz.running,winner:buzz.winner||'',winnerKey:buzz.winnerKey||'',round:buzz.round||0},
-    quiz:{active:!!paper.active,mode:paper.mode||(quiz.config&&quiz.config.mode)||'',count:paper.count||((paper.questions||[]).length),answered:Object.keys(quiz.answers||{}).length,bank:{choice:((quiz.bank||{}).choice||[]).length,judge:((quiz.bank||{}).judge||[]).length,blank:((quiz.bank||{}).blank||[]).length,short:((quiz.bank||{}).short||[]).length}},
+    quiz:{...remoteExam(),active:!!paper.active,mode:paper.mode||(quiz.config&&quiz.config.mode)||'',count:paper.count||((paper.questions||[]).length),answered:Object.keys(quiz.answers||{}).length,bank:{choice:((quiz.bank||{}).choice||[]).length,judge:((quiz.bank||{}).judge||[]).length,blank:((quiz.bank||{}).blank||[]).length,short:((quiz.bank||{}).short||[]).length}},
     timer:{running:!!timer.running,endAt:timer.endAt||0,left:timer.running?Math.max(0,(timer.endAt||0)-Date.now()):0,workshopOpen:!!cfg.workshopOpen},
     activeCard:active?{id:active.id,theme:active.theme,type:active.type,content:active.content}:null,
     cards:cards,
@@ -700,7 +706,7 @@ function adminView(fileStatus=false,compact=false){
   const qz=state.quiz||{bank:{},config:{},paper:null,answers:{}};
   const qans=Object.values(qz.answers||{});
   const graded=qans.filter(a=>!a.pending);
-  const quizInfo={bank:Rules.counts(qz.bank),revision:Assessment.bankVersion(ctxState()),config:qz.config||{},
+  const quizInfo={plan:planState(ctxState()),bank:Rules.counts(qz.bank),revision:Assessment.bankVersion(ctxState()),config:qz.config||{},
     paper:qz.paper?{id:qz.paper.id,active:!!qz.paper.active,at:qz.paper.at,closedAt:qz.paper.closedAt,mode:qz.paper.mode,
       count:qz.paper.questions.length,points:Rules.sum(qz.paper.questions.map(q=>q.score))}:null,
     answered:qans.length,graded:graded.length,pending:qans.length-graded.length,
@@ -742,13 +748,14 @@ function parseExamJson(text){
 }
 function mcpToolDefs(){
   return [
-    {name:'room.create',description:'创建课堂房间',inputSchema:{type:'object',properties:{title:{type:'string'}}}},
+    {name:'room.create',description:'默认创建空白场次，sample=true 使用示例作业',inputSchema:{type:'object',properties:{title:{type:'string'},sample:{type:'boolean'}}}},
     {name:'room.list',description:'列出房间',inputSchema:{type:'object',properties:{}}},
     {name:'room.state',description:'读取房间状态',inputSchema:{type:'object',properties:{room:{type:'string'}},required:['room']}},
     {name:'poll.start',description:'发起投票',inputSchema:{type:'object',properties:{room:{type:'string'},question:{type:'string'},options:{type:'array',items:{type:'string'}}},required:['room','question','options']}},
     {name:'poll.stop',description:'结束投票',inputSchema:{type:'object',properties:{room:{type:'string'}},required:['room']}},
     {name:'buzz.start',description:'开始一轮抢答',inputSchema:{type:'object',properties:{room:{type:'string'}},required:['room']}},
-    {name:'quiz.publish',description:'按题库发布答题；mode=random 每个学员独立随机卷，seq 统一顺序卷',inputSchema:{type:'object',properties:{room:{type:'string'},mode:{type:'string',enum:['random','seq']},counts:{type:'object'},scores:{type:'object'}}}},
+    {name:'quiz.plan',description:'读取本场待发卷、库存与版本。action=save 时需传入 revision（题库版本）、planRevision（原方案版本或空串）、mode、counts、scores。不会发布。',inputSchema:{type:'object',properties:{room:{type:'string'},action:{type:'string',enum:['read','save']},revision:{type:'string'},planRevision:{type:'string'},mode:{type:'string',enum:['random','seq']},counts:{type:'object'},scores:{type:'object'}},required:['room']}},
+    {name:'quiz.publish',description:'发布已保存且与题库一致的本场试卷。可用 planRevision 锁定核对过的版本。',inputSchema:{type:'object',properties:{room:{type:'string'},planRevision:{type:'string'}},required:['room']}},
     {name:'score.adjust',description:'调整小组表现分',inputSchema:{type:'object',properties:{room:{type:'string'},group:{type:'string'},delta:{type:'number'}},required:['room','group','delta']}},
     {name:'report.export',description:'导出课堂报告',inputSchema:{type:'object',properties:{room:{type:'string'}},required:['room']}},
     {name:'homework.download',description:'批量下载学员作业文件。返回带签名的 zip 下载地址，可直接 HTTP GET；支持按任务(task)或学员(student=姓名|尾号)筛选。',inputSchema:{type:'object',properties:{room:{type:'string'},task:{type:'string'},student:{type:'string'}},required:['room']}},
@@ -764,7 +771,7 @@ function mcpToolDefs(){
 
 ,
     {name:'remote.state',description:'读取遥控器状态：投票、抢答、答题、计时、分组、卡片、素材/作业开关。语音控制前先查状态。',inputSchema:{type:'object',properties:{room:{type:'string'}},required:['room']}},
-    {name:'remote.control',description:'执行遥控器操作，适合语音/Agent：material.open/close/toggle、hw.open/close/toggle、screen.set、group.score、roll.start/stop、poll.start/stop、buzz.enable/disable/start/reset、quiz.start/close、timer.start/pause/reset、workshop.open/close、card.push/withdraw。',inputSchema:{type:'object',properties:{room:{type:'string'},action:{type:'string',enum:['material.open','material.close','material.toggle','hw.open','hw.close','hw.toggle','screen.set','group.score','roll.start','roll.stop','poll.start','poll.stop','buzz.enable','buzz.disable','buzz.start','buzz.reset','quiz.start','quiz.close','timer.start','timer.pause','timer.reset','workshop.open','workshop.close','card.push','card.withdraw']},group:{type:'string'},delta:{type:'number'},view:{type:'string',enum:['course','data','report','workshop']},presetId:{type:'string'},question:{type:'string'},options:{type:'array',items:{type:'string'}},cardId:{type:'string'},id:{type:'string'},minutes:{type:'number'},mode:{type:'string',enum:['random','seq']},counts:{type:'object'},scores:{type:'object'}},required:['room','action']}}
+    {name:'remote.control',description:'执行遥控器操作，适合语音/Agent：material.open/close/toggle、hw.open/close/toggle、screen.set、group.score、roll.start/stop、poll.start/stop、buzz.enable/disable/start/reset、quiz.start/close、timer.start/pause/reset、workshop.open/close、card.push/withdraw。',inputSchema:{type:'object',properties:{room:{type:'string'},action:{type:'string',enum:['material.open','material.close','material.toggle','hw.open','hw.close','hw.toggle','screen.set','group.score','roll.start','roll.stop','poll.start','poll.stop','buzz.enable','buzz.disable','buzz.start','buzz.reset','quiz.start','quiz.close','timer.start','timer.pause','timer.reset','workshop.open','workshop.close','card.push','card.withdraw']},group:{type:'string'},delta:{type:'number'},view:{type:'string',enum:['course','data','report','workshop']},presetId:{type:'string'},question:{type:'string'},options:{type:'array',items:{type:'string'}},cardId:{type:'string'},id:{type:'string'},minutes:{type:'number'},planRevision:{type:'string'},materialRevision:{type:'string'},mode:{type:'string',enum:['random','seq']},counts:{type:'object'},scores:{type:'object'}},required:['room','action']}}
   ];
 }
 function mcpHelpHtml(){
@@ -823,7 +830,8 @@ curl -s https://yscot.clawshell.online/mcp \
   <tr><td><code>material.put</code></td><td>课程素材</td><td><code>room, name, data_base64</code> 或 <code>url</code></td></tr>
   <tr><td><code>card.put</code></td><td>行动卡 / 场景卡</td><td><code>room, theme, type, content, attrs</code></td></tr>
   <tr><td><code>rubric.put</code></td><td>作业评分标准</td><td><code>room, task(见 homework.list), items[{t,pts,desc}]</code></td></tr>
-  <tr><td><code>quiz.publish</code></td><td>按已有答题题库发布</td><td><code>room, mode(random/seq), counts, scores</code></td></tr>
+  <tr><td><code>quiz.plan</code></td><td>读写本场待发卷</td><td><code>room, action, revision, planRevision, mode, counts, scores</code></td></tr>
+  <tr><td><code>quiz.publish</code></td><td>按已保存的本场试卷发布</td><td><code>room, planRevision</code></td></tr>
 
   <tr><td><code>remote.state</code></td><td>读取遥控器状态</td><td><code>room</code>；返回投票、答题、计时、分组、卡片</td></tr>
   <tr><td><code>remote.control</code></td><td>执行遥控器动作</td><td><code>room, action</code>；如 <code>screen.set</code>、<code>material.toggle</code>、<code>roll.start</code>、<code>poll.start</code>、<code>timer.start</code></td></tr>
@@ -924,9 +932,7 @@ async function mcpHandle(msg, mcpTeacher, mcpBase){
           state.quiz=state.quiz||{bank:{choice:[],judge:[],blank:[],short:[]},answers:{}};
           if(act==='quiz.close')closeExam();
           else{
-            const prev=state.quiz.config||{};
-            const cfg={mode:a.mode==='seq'?'seq':(a.mode==='random'?'random':(prev.mode==='seq'?'seq':'random')),counts:a.counts||prev.counts||{choice:5,judge:3,blank:2,short:1},scores:a.scores||prev.scores||{choice:2,judge:2,blank:3,short:10}};
-            try{ startExam(cfg,!a.counts); }catch(e){ return bad(e.message); }
+            try{startExam(confirmedPlan(ctxState(),a,false));}catch(e){return bad(e.message);}
           }
         }
         else if(act.indexOf('timer.')===0){
@@ -949,12 +955,16 @@ async function mcpHandle(msg, mcpTeacher, mcpBase){
       if(name==='poll.start'){ beginPoll(a.question,a.options); return reply({content:[{type:'text',text:JSON.stringify({ok:true})}]}); }
       if(name==='poll.stop'){ state.poll.active=false; save(); return reply({content:[{type:'text',text:JSON.stringify({ok:true})}]}); }
       if(name==='buzz.start'){ state.buzz.enabled=true; state.buzz.running=true; state.buzz.winner='';state.buzz.winnerKey=''; state.buzz.round=(state.buzz.round||0)+1; save(); return reply({content:[{type:'text',text:JSON.stringify({ok:true,round:state.buzz.round})}]}); }
+      if(name==='quiz.plan'){
+        requireValid(['save','read'].includes(a.action||'read'),'请选择 read 或 save');
+        if(a.action==='save')savePlan(a,mcpTeacher);
+        const plan=planState(ctxState());
+        const result={ok:true,plan,planRevision:plan?.revision||'',bank:Rules.counts(state.quiz?.bank),revision:Assessment.bankVersion(ctxState())};
+        return reply({content:[{type:'text',text:JSON.stringify(result)}]});
+      }
       if(name==='quiz.publish'){
-        const prev=state.quiz?.config||Rules.examPresets[0];
-        try{
-          const result=startExam({mode:a.mode||prev.mode,counts:a.counts||prev.counts,scores:a.scores||prev.scores},!a.counts);
-          return reply({content:[{type:'text',text:JSON.stringify(result)}]});
-        }catch(e){return reply({isError:true,content:[{type:'text',text:e.message}]});}
+        const result=startExam(confirmedPlan(ctxState(),a,false));
+        return reply({content:[{type:'text',text:JSON.stringify(result)}]});
       }
       if(name==='score.adjust'){
         const perf=changeGroupScore(a.group,a.delta);
@@ -2129,11 +2139,12 @@ async function serve(req,res){
           return send(res,409,{ok:false,error:'已切换为草稿复核模式，请刷新页面后生成建议并手动确认'});
         }
         if(p==='/api/admin/quiz'){
-          if(b.action==='publish')return send(res,200,startExam(b));
-          if(b.action==='startPreset'){
-            if(b.revision!=null)checkVersion(b.revision,remoteExam().next?.revision,true);
-            return send(res,200,startExam(state.quiz?.config||Rules.examPresets[0],true));
+          if(b.action==='savePlan')return send(res,200,savePlan(b,getTeacher(req)));
+          if(b.action==='publish'){
+            const config=state.quiz?.plan ? confirmedPlan(ctxState(),b):b;
+            return send(res,200,startExam(config));
           }
+          if(b.action==='startPreset')return send(res,200,startExam(confirmedPlan(ctxState(),b)));
           const quiz=state.quiz;
           if(b.paperId!==undefined)requireValid(b.paperId===(quiz.paper?.id||quiz.paper?.at||''),'考试已更新，请刷新后重试',409);
           if(b.action==='close'){

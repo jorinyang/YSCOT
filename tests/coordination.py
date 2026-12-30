@@ -63,6 +63,12 @@ def check_channels(browser):
         page=new_page(c,True)
         page.goto('/remote?room=D8N4#action')
         page.click('[data-pad=action]')
+        expect(page.locator('#quizStart')).to_be_disabled()
+        call('quiz.publish',room='D8N4',fail=True)
+        raw=call('quiz.plan',room='D8N4')
+        selection=call('quiz.plan',room='D8N4',action='save',revision=raw['revision'],planRevision='',mode='seq',
+                       counts={'choice':1},scores={'choice':5})
+        assert selection['plan']['points']==5
         expect(page.locator('#quizStart')).to_be_enabled()
         page.click('#quizStart')
         expect(page.locator('dialog')).to_contain_text('1 道')

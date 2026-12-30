@@ -138,8 +138,10 @@
     $('quizManage').href='/ops'+query+'#quiz/'+(quiz.paper?.active||quiz.pending?'review':'plan');
     $('quizManage').innerHTML=(quiz.paper?.active||quiz.pending?'检查答卷与待评项':'查看题库与组卷设置')+YS.icon('upRight');
     $('quizClose').disabled=!quiz.paper?.active;
+    $('planStamp').hidden=!quiz.plan;
+    if(quiz.plan)$('planStamp').textContent=(quiz.plan.mode==='seq'?'统一卷':'每人随机抽题')+' · '+quiz.plan.by+' 于 '+new Date(quiz.plan.at).toLocaleString('zh-CN',{hour12:false})+' 保存';
     $('quizStart').disabled=!next;
-    $('quizStart').textContent=quiz.paper?.active?'考试进行中':quiz.pending?'请先阅卷':'按题库发卷';
+    $('quizStart').textContent=quiz.paper?.active?'考试进行中':quiz.pending?'请先阅卷':'确认发卷';
     const min=$('wsMin');
     if(!dirtyTime&&document.activeElement!==min)min.value=cfg.wsMinutes||90;
     timer();
