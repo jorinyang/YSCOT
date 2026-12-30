@@ -40,7 +40,11 @@ test('source quotes must resolve to original text and only approved numeric vari
   ].map(x=>({...x,topic:'验证',explanation:'请核对'}));
   const brief={name:'复盘',focus:'确定输入',level:'应用',topics:[{label:'验证',weight:100}],counts:{blank:4},scores:{blank:2}};
   const data={kind:'questions',brief,source:'签到记录，到场 70 人。'};
-  const {draft}=await assist({},data,produce({blank},p=>assert.equal(p.slots.blank.length,4)));
+  const {draft}=await assist({},data,produce({blank},p=>{
+    assert.equal(p.slots.blank.length,4);
+    assert.equal(new Set(p.itemPlan.blank).size,4);
+    assert.deepEqual(p.itemPlan.short,[]);
+  }));
   const [percent,clock,count,id]=draft;
   assert.equal(percent.quote,'到场 70 人');
   assert(percent.q.startsWith(blank[0].given));
@@ -55,6 +59,50 @@ test('source quotes must resolve to original text and only approved numeric vari
   assert(!R.acceptsBlank({answer:'两'},'2'));
   const hints=R.draftHints([percent,{type:'judge',q:blank[0].given+'\n总体是 70%。'}]);
   assert.equal(hints[0].length,2);
+});
+
+test('label the unique correct option locally and carry its distractor explanations through validation',async()=>{
+  const brief={kind:'questions',source:'本次至少达到六人',counts:{choice:1}};
+  const choice={q:'最少几人？',explanation:'包含六人本身。',correct:'6人',
+    distractors:[{option:'4人',reason:'少两人'},{option:'5人',reason:'少一人'},{option:'7人',reason:'并非最少'}]};
+  const [q]=(await assist({},brief,produce({choice:[choice]}))).draft;
+  assert.equal(q.options['ABCD'.indexOf(q.answer)],'6人');
+  for(const d of choice.distractors)assert(q.explanation.includes('ABCD'[q.options.indexOf(d.option)]+' 项　'+d.reason));
+  assert.equal(R.questionIssue(q),'');
+  assert.equal(R.questionIssue({...q,explanation:'六个人恰达要求，其他选项错误。'}),'');
+  await assert.rejects(assist({},brief,produce({choice:[{...choice,distractors:choice.distractors.slice(1)}]})),/三项错误依据/);
+  const [bad]=(await assist({},brief,produce({choice:[{...choice,explanation:'题目设计有误。将题干改为其他数字。'}]}))).draft;
+  assert.match(R.questionIssue(bad),/解析中/);
+  assert.throws(()=>prepareBank({},{bank:{choice:[bad]},action:'replace'}),/解析中/);
+});
+
+test('review the entire visible paper even if the independent solver agrees',()=>{
+  const given='甲登记80人到场60人，乙登记20人到场10人。按总人数计算。';
+  const compare='随机等分两组，提前一天短信提醒一组，另一组维持原样，同时段比较。';
+  const good={type:'choice',q:given+'\n总体到场率为多少？',options:['50%','70%','65%','75%'],answer:'B'};
+  const written={type:'blank',q:given+'\n总体到场率是____％。',answer:'70.0'};
+  const repeated={type:'choice',q:compare+'\n请选择提醒方案。',options:[compare,'自己选组','全员提醒','不作记录'],answer:'A'};
+  const cause={type:'judge',q:compare+'\n只要一组高于另一组，即可证明短信导致提升。',answer:'对'};
+  const tell={type:'judge',q:given+'\n甲为75%，乙为50%，所以总体为62.5%。',answer:'错'};
+  const result={type:'short',q:given+'\n计算分别与总体的到场率。',ref:'甲 75%，乙 50%，总体 70%。'};
+  const rows=[good,written,repeated,cause,tell,result];
+  const copy=structuredClone(rows),hints=R.draftHints(rows);
+  assert.match(hints[0].join(),/第 2 题/);
+  assert.match(hints[1].join(),/第 1 题/);
+  assert.match(hints[2].join(),/重合/);
+  assert.match(hints[3].join(),/因果/);
+  assert.match(hints[5].join(),/第 5 题/);
+  assert.deepEqual(rows,copy);
+  assert.match(R.draftHints([written],[good])[0].join(),/现有题库第 1 题/);
+  const different={...written,q:'甲登记50人，乙登记50人，共到场70人。估计缺席率为____%。',answer:'30'};
+  assert.deepEqual(R.draftHints([good,different,{...cause,answer:'错'}]),[[],[],[]]);
+  assert.deepEqual(R.draftHints([good,{...written,q:'独立调查：有效样本100人，通过____%。'}]),[[],[]]);
+  assert.match(R.draftHints([{type:'blank',q:'实际70%，比目标72%高出____个百分点',answer:'-2'}])[0].join(),/方向/);
+  assert.match(R.draftHints([{type:'blank',q:'一组先做练习。\n先做练习有____组。',answer:'一'}])[0].join(),/答案/);
+  const status={type:'short',q:'每位签到者均已报名。截至周一日终，已有14人签到。怎样复盘？',ref:'签到尚未结束。'};
+  assert.match(R.draftHints([status])[0].join(),/完成状态/);
+  assert.deepEqual(R.draftHints([{...status,q:'签到尚未结束。'+status.q}]),[[]]);
+  assert.doesNotThrow(()=>R.draftHints([null,{type:'choice',options:[],answer:null}]));
 });
 
 test('independent attempt never includes the key or reference; excerpts are opt-in',async()=>{

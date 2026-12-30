@@ -1,4 +1,4 @@
-import {createHash, randomUUID} from 'node:crypto';
+import {createHash, randomInt, randomUUID} from 'node:crypto';
 import Rules from './assessment-rules.js';
 
 const {types,names,text,points,sum,counts,rows,inspect,taskList} = Rules;
@@ -242,11 +242,27 @@ const publicInstructions='学员只能看到 title、goal、scenario、requireme
   +'这些公开字段必须给足独立完成任务所需的原始条件和规则，不出现推算后的数值、答案、判定、结论或示范解法。'
   +'acceptance 只写核验方法或交付清单，不填验算结果。具体解法和结果仅放 reference，评分细则仅放 desc。'
   +'逐项复算并写出可独立计分的得分点及各点分数，和要求一一对应，禁止增加未要求的考核项。没有数据支撑的事实不得编造。';
-const questionInstructions='依据 source 按 counts 数量逐题生成中文题，未要求的类型用空数组。每题的学员只看到 given、q 和选项。把该题必须用到的原始数值、案例事实、单位精简写进 given（建议限100字），再写独立可答的问题 q，禁止用“根据素材/上述/本期数据”代替输入。概念或规则回忆题不提示答案。'
-  +'given 只写必要输入，不把要求学员选择、填写或设计的方案当已知。每题必须是不同的决策、错误辨析或计算。一个知识点第二次出现起，换用明确标为“假设”的新案例、数值或反例，不得再问同一事实。判断和填空不能提示其他题。依原文规则复算，先简述解法，再填一致答案。'
-  +'先通读全部素材，复算比较关系，再核实各题中的对象与前提。落实“仅、最低、至少、不得”等约束；不能把原文的指代随意换成具体对象。历史人数不能直接当未来计划人数，假设案例必须明确写出新条件且不违反约束。选择方案时不得在题干中复述正确做法。'
-  +'choice 四个不带字母前缀的合理选项，仅一个正确，正确位置分散，answer 填 A 到 D。judge 为单个明确陈述，解析末尾写“结论为对”或“结论为错”，answer 必须与之相同。'
-  +'blank 恰有一处 ____，优先需要计算的数字或时刻，注明单位或精确格式、字数，answer 只填空内值，不能在本题直接出现答案。short 的 ref 为完整解答，explanation 列出覆盖题干全部要求的独立得分点及分值。';
+const questionInstructions='根据 source 按 counts 生成独立可答的中文试题，未要求的题型用空数组。遵循 itemPlan 每个位置的任务意图，知识点以 slots 为准。'
+  +'每题只有 given、q 和选项对学员可见。given 只放必要的原始数据、决策目标或限制，建议限100字，解法、要选择的流程、题目的答案只能写进解析或选项。禁止用“上述/本期数据”代替必要输入。'
+  +'只有第1道选择题可复用原始案例。其他题在遵守原规则的前提下，用独立、明确以“假设”开头的新情境。涉及数字时每题更换原始数值、日期或时刻，严禁更改政策阈值、适用对象等原规则。纯概念课可用新的正反例。'
+  +'同批各题不得重复考查同一结果，不得在其他题透露答案。先复算比较关系、依原文核准前提。核验是否按时须给实际完成时间和观察时点，尚未完成或未知时只能问截止时间。已知数量不能移用为下一期计划量。差距的方向须与计算相符。单次观察不能排除偶然波动，不得据此直接断定因果。'
+  +'choice 是单选题。先独立解题给出简短 explanation 和唯一正解 correct，再写三个必错但合理的 distractors，每项 reason 具体说明违反哪个条件。错项不能只是正确答案的换算、换个说法或另一种可行解。问能否达标时先实际验算所有方案。所有文字都不写选项序号，系统安排选项顺序。'
+  +'judge 为单个明确陈述，解析最后写“结论为对”或“结论为错”，answer 与之相同。只给检查后的最终题目，禁止在解释中附改题过程。'
+  +'blank 恰有一处 ____，优先让学员计算新数值，注明单位或精确格式、字数，answer 只填空内值，不用二选一或可照抄的原文。short 必须给出条件完整、明确独立的新案例，ref 写完整解答，explanation 列出所有独立得分点和分值。';
+// Give each item a distinct task within its existing topic allocation. Reusing
+// the original example in every format makes the answer to one a cue for another.
+function itemPlan(counts){
+  const approaches={
+    choice:['读原始案例，判断一项关键结论','给出实际目标和限制，让学员选择可行方案，题面不写做法','改变一个关键条件，只问可得出的唯一结论','问下一步该收集的证据'],
+    judge:['辨别一条推论是否超出了证据','核查边界条件或例外','判断替代流程是否合规','辨别适用范围'],
+    blank:['由新输入推出唯一结果或精确条件','换一组输入，反推达标所需的量或关键限制','推导不同的截止值或术语'],
+    short:['给足所有事实和观察时点，明确要求哪些计算、决策及依据，不把解法写进题面','处理实际变化，要求给出方案和可核验的理由']
+  };
+  return Rules.byType(t=>Array.from({length:counts[t]},(_,i)=>{
+    const approach=approaches[t][i%approaches[t].length];
+    return (t==='choice'&&!i?'':'独立假设情境 '+(i+1)+'，')+approach;
+  }));
+}
 // Supply an explicit sequence, avoiding a second weighted allocation by the model.
 function topicSlots(targets,counts) {
   const labels=[];
@@ -257,7 +273,8 @@ function topicSlots(targets,counts) {
 function questionSchema(bp){
   const fields=bp?{...(bp.targets.length?{topic:'指定知识点'}:{}),quote:'素材中一段连续原文'}:{};
   const common={given:'学员可见的原始条件，概念题可空',q:'问题'};
-  return {choice:[{...common,options:['甲','乙','丙','丁'],explanation:'解析',answer:'B',...fields}],
+  return {choice:[{...common,explanation:'解题依据',correct:'唯一正确的选项文本',
+      distractors:Array.from({length:3},()=>({option:'错误选项文本',reason:'违反的条件'})),...fields}],
     judge:[{...common,q:'判断陈述',explanation:'推断依据。结论为错。',answer:'错',...fields}],
     blank:[{...common,q:'问题 ____',explanation:'解析',answer:'唯一答案',...fields}],
     short:[{...common,ref:'参考答案',explanation:'评分要点及分值',...fields}]};
@@ -278,7 +295,22 @@ function sourceQuote(source,quote,limit=180){
   }
   return '';
 }
+// Let the model solve first, then supply a concrete fault for each distractor.
+// The application assigns option letters and keeps the original key/labels
+// together. Legacy providers may still send the original options + answer shape.
+function singleChoice(row){
+  const wrong=row.distractors;
+  requireValid(text(row.correct)&&text(row.explanation)&&Array.isArray(wrong)&&wrong.length===3&&
+    wrong.every(d=>text(d?.option)&&text(d?.reason)),'单选题缺少唯一正解或三项错误依据，请调整材料后再生成',502);
+  const items=wrong.map(d=>({value:text(d.option),reason:text(d.reason)}));
+  items.splice(randomInt(4),0,{value:text(row.correct)});
+  const labels='ABCD';
+  const answer=labels[items.findIndex(v=>!v.reason)];
+  const notes=items.flatMap((v,i)=>v.reason?[labels[i]+' 项　'+v.reason]:[]);
+  return {...row,answer,options:items.map(v=>v.value),explanation:[text(row.explanation),...notes].join('\n')};
+}
 function generatedQuestion(row){
+  if(row.type==='choice'&&(row.correct!=null||row.distractors!=null))row=singleChoice(row);
   const q=Rules.question(row),given=text(row.given);
   if(given&&!q.q.includes(given))q.q=given+'\n'+q.q;
   // Do not let a language model select a grading tolerance or accept arbitrary
@@ -410,6 +442,7 @@ async function solveDraft(b,chat) {
   const audit=compare?'先独立阅读 material，重新计算所有比较、排名与阈值，再对每题核查题干的原始条件、对象指代、时间和因果限制。不要先假定题干中给出的结论为真。题面声称的计划或对象与材料约束抵触，即使按题面存在唯一答案也要标冲突。明确写出的新假设可单独成立，不得借此改变原规则。不要把故意设计的错误选项或判断题待判断的陈述当作前提冲突。按题面试做，不用材料替学员补缺。每题额外写 alignment，从“一致、冲突、缺条件、独立假设”中选一项；basis 用计算或条件对照说明依据，冲突或缺条件时必须明确指出具体问题。':'';
   const {parsed,model,ms}=await ask(chat,'question-check',
     '独立试做试题。没有标准答案，不替出题人补充未说明的条件。quote 是可选的讲义摘录；若学员还需要具体案例数据但题干未给出，请明确指出。'
+    +'检查同批试题是否换题型重复问同一个数、把正确做法写进题干、在别题透露答案。即使答案明确也要写入 issue。核对因果措辞，不能凭一次差异排除偶然波动或直接断定干预有效。'
     +'按 questions 逐题返回相同 no，顺序和数量不变。choice 务必逐字复制选中的唯一选项全文，不写字母或序号，judge 为对或错，blank 只写空内的值，short 写简洁的作答要点。'
     +'先计算和核实，reason 用一句话给出可复核依据，answer 是最终答案。存在多解、缺少必要条件、未定义的术语或相互泄题等风险时在 issue 简述，无法作答则 answer 留空。没有疑点时 issue 留空。'+audit,
     {...(compare?{material}:{}),questions},{items:[{no:1,...(compare?{alignment:'一致',basis:'核算和对照依据'}:{}),reason:'可核对的解释',answer:'答案',issue:''}]},Math.min(15000,3000+questions.length*(compare?960:600)));
@@ -465,12 +498,12 @@ export async function assist(st,b,chat,limit=12000) {
       questionInstructions+
       (bp?'根据 scores 设置各题分值，简答题各点必须合计为该题满分。每题额外返回 quote，逐字复制素材原文中一处连续依据（保留原有空格标点，不超过 180 字），缺乏依据时留空。':'')+
       (bp?.targets.length?'按 slots 的标签顺序安排各题的考点，topic 原样填写该标签。':''),
-      {...source,counts:plan.config.counts,...(bp?{scores:bp.config.scores,targets:bp.targets,...(bp.targets.length?{slots:topicSlots(bp.targets,plan.config.counts)}:{})}:{})},
+      {...source,counts:plan.config.counts,itemPlan:itemPlan(plan.config.counts),...(bp?{scores:bp.config.scores,targets:bp.targets,...(bp.targets.length?{slots:topicSlots(bp.targets,plan.config.counts)}:{})}:{})},
       questionSchema(bp),Math.min(16384,3200+plan.count*630));
     requireValid(types.every(t=>Array.isArray(parsed[t]??[]) && (parsed[t]?.length||0)===plan.config.counts[t]),
       '返回的题型或数量不符合要求，请重试或减少题数',502);
     const draft=inspect(rows(parsed).map(generatedQuestion)).map(({q,error,duplicate,variant},i)=>{
-      requireValid((!error||duplicate||variant||error===Rules.judgeConflict(q)) && q.explanation && (q.type!=='choice'||q.options.length===4),
+      requireValid((!error||duplicate||variant||error===Rules.judgeConflict(q)||error===Rules.choiceConflict(q)) && q.explanation && (q.type!=='choice'||q.options.length===4),
         '模型第 '+(i+1)+' 题不完整。'+(error||'缺少选项、解析或评分要点'),502);
       delete q.keepVariant;
       delete q.sourceId;

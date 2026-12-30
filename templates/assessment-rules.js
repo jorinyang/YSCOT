@@ -168,35 +168,114 @@
     }
     return q;
   }
-  // Compare only questions with the same substantial, student-visible case.
-  // Shared material is allowed. The teacher decides whether a cue is intended.
-  function draftHints(list){
-    const groups=new Map(),notes=list.map(()=>[]);
+  // Teacher-only cues. These checks never modify a key or an awarded score.
+  // Compare visible stems across formats, not the bare answer or broad topic.
+  function draftHints(list,existing=[]){
+    const notes=list.map(()=>[]),groups=new Map();
     const compact=s=>text(s).normalize('NFKC').replace(/\s/g,'');
-    const seen=(s,a)=>/^\d+(?:\.\d+)?$/.test(a)
-      ?(s.match(/\d+(?:\.\d+)?/g)||[]).includes(a):s.includes(a);
-    const bodies=list.map(q=>{
-      const lines=text(q.q).split(/\r?\n/);
+    const words=s=>s.replace(/[^\p{L}\p{N}]/gu,'').toLowerCase();
+    const numbers=s=>s.match(/\d+(?:\.\d+)?/g)||[];
+    const seen=(s,a)=>/^\d+(?:\.\d+)?$/.test(a)?numbers(s).includes(a):s.includes(a);
+    function body(input,i){
+      const q=question(input||{});
+      const lines=text(q.q).slice(0,1500).split(/\r?\n/);
       const given=lines.length>1?compact(lines.shift()):'';
-      return {given,ask:compact(lines.join(''))};
-    });
-    bodies.forEach(({given},i)=>{
-      if(given.length>=20){
-        if(!groups.has(given))groups.set(given,[]);
-        groups.get(given).push(i);
+      const ask=compact(lines.join('')),stem=given+ask;
+      const answer=compact(q.type==='choice'?q.options?.['ABCD'.indexOf(q.answer)]:q.answer);
+      const value=answer.replace(/%$/,'');
+      const unit=answer.endsWith('%')||/_{2,}%/.test(ask)||q.rule?.unit==='%'?'%':'';
+      const key=/^\d+(?:\.\d+)?$/.test(value)?value.replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'')+unit:answer;
+      const group=words(given||stem).replace(/(?:需要|需|应)将/g,'将').slice(0,24);
+      const keys=[];
+      if(group.length>=18)keys.push(group);
+      const digits=numbers(given||stem);
+      if(digits.length>=3)keys.push(group.slice(0,8)+'|'+digits.slice(0,8).join('/'));
+      for(const k of keys){
+        if(!groups.has(k))groups.set(k,[]);
+        groups.get(k).push(i);
+      }
+      return {q,given,ask,stem,answer,key,keys};
+    }
+    // A long correct option copied almost verbatim makes a selection exercise
+    // a reading cue. A phrase also repeated in distractors is weak evidence.
+    function echoes({q,given,stem,answer}){
+      const option=words(answer),input=words(given||stem);
+      if(option.length<9||input.length<9||!Array.isArray(q.options))return false;
+      if(input.includes(option))return true;
+      const grams=new Set();
+      for(let i=1;i<input.length;i++)grams.add(input.slice(i-1,i+1));
+      function overlap(word){
+        let shared=0;
+        for(let i=1;i<word.length;i++)if(grams.has(word.slice(i-1,i+1)))shared++;
+        return word.length<7?0:shared/(word.length-1);
+      }
+      const score=overlap(option);
+      return score>=.72&&q.options.slice(0,4).every((s,i)=>
+        i==='ABCD'.indexOf(q.answer)||score-overlap(words(compact(s)))>=.14);
+    }
+    const entries=list.concat(existing).map(body);
+    const name=i=>i<list.length?'第 '+(i+1)+' 题':'现有题库第 '+(i-list.length+1)+' 题';
+    list.forEach((_,i)=>{
+      const row=entries[i],{q,given,ask,answer,key,keys,stem}=row;
+      if(q.type==='choice'&&echoes(row))notes[i].push('题干与正确选项高度重合，请删去直接提示做法的内容');
+      if(q.type==='judge'&&q.answer==='对'&&
+          /(?:高于|低于|多于|少于|差异|更高|更低|增加|下降|提高|变化|显著|只要|仅凭|相关).{0,48}(?:即可|足以|必定|就能|可直接|说明|证明|因此|一定).{0,32}(?:导致|造成|归因|引起|因果|有效|原因)/.test(stem)){
+        notes[i].push('结论包含因果推断，请核实仅凭观察到的差异能否排除偶然波动等解释');
+      }
+      if(q.type==='blank'&&/^[-−]\d/.test(answer)&&/(?:高出|低于|超出|还差|相差|超过|少了|多了|提前|缩短).{0,10}_{2,}/.test(ask)){
+        notes[i].push('答案是负数，请核对比较方向、差值和填空格式');
+      }
+      if(q.type==='short'&&/(?:截至|截止|观察时点|目前|当前)/.test(stem)&&
+          /(?:尚未|还未|未能|仍未|没有|已经|均已|全部).{0,12}(?:完成|结束|到期|截止|超时|逾期)/.test(compact(q.ref)+compact(q.explanation))&&
+          !/(?:尚未|还未|仍未|已经|均已|全部).{0,9}(?:完成|结束|到期|截止|超时|逾期)|(?:结束时间|截止时[刻间]|观察期已|签到已)/.test(stem)){
+        notes[i].push('参考或评分要点推断了完成状态，请核对题面有无截止时间或其他明确依据');
+      }
+      const unit=ask.match(/_{2,}(小时|分钟|组|人|天|个|级)/)?.[1];
+      if(q.type==='blank'&&((answer.length>=2&&(seen(given,answer)||seen(ask,answer)))||
+          (answer.length===1&&unit&&given.includes(answer+unit)))){
+        notes[i].push('题干中出现填空答案，请检查是否直接提示');
+      }
+      if(!keys.length||!['blank','choice','short'].includes(q.type))return;
+      const peers=new Set();
+      for(const k of keys){
+        const group=groups.get(k);
+        if(group.length>100){notes[i].push('本组共用题干较多，请分批核对');return;}
+        for(const j of group)if(i!==j)peers.add(j);
+      }
+      let exposed=false,repeated=false;
+      const shown=q.type==='short'?new Set(compact(q.ref).match(/\d+(?:\.\d+)?(?:%|个百分点)/g)):null;
+      for(const j of peers){
+        const other=entries[j];
+        if(!exposed&&q.type==='blank'&&answer.length>=2&&seen(other.ask,answer)){
+          notes[i].push(name(j)+'使用相同材料且出现本题答案');
+          exposed=true;
+        }
+        if(!repeated&&key&&key===other.key&&['blank','choice'].includes(other.q.type)&&
+           (q.type!==other.q.type||key.length>=2)&&other.stem!==stem){
+          notes[i].push('与'+name(j)+'的材料和答案相同，请确认两题考查不同能力');
+          repeated=true;
+        }
+        if(!exposed&&q.type==='short'&&other.q.type==='judge'){
+          const leaks=new Set((other.ask.match(/\d+(?:\.\d+)?(?:%|个百分点)/g)||[])
+            .filter(v=>shown.has(v)&&!stem.includes(v)));
+          if(leaks.size>=2){
+            notes[i].push(name(j)+'的判断陈述含多项参考结果，请检查跨题提示');
+            exposed=true;
+          }
+        }
+        if(exposed&&repeated)break;
       }
     });
-    list.forEach((q,i)=>{
-      if(q.type!=='blank')return;
-      const answer=compact(q.answer),{given,ask}=bodies[i];
-      if(!answer||answer.length<2)return;
-      if(seen(given,answer)||seen(ask,answer))notes[i].push('题干中出现填空答案，请检查是否直接提示');
-      const peers=groups.get(given)||[];
-      if(peers.length>100){notes[i].push('本组共用题干较多，请分批核对');return;}
-      const match=peers.find(j=>j!==i&&seen(bodies[j].ask,answer));
-      if(match!==undefined)notes[i].push('第 '+(match+1)+' 题使用相同材料且出现本题答案');
-    });
     return notes;
+  }
+  // Explicit self-corrections are not final choices. Keep the draft editable.
+  function choiceConflict(q) {
+    if(q.type!=='choice')return '';
+    const remarks=text(q.explanation);
+    if(/(?:题目|题干|本题|该题|选项设计|选项设置)(?:的)?(?:设计|设置|本身)?(?:有误|存在歧义|有多个正确|没有正确|无正确|不成立)|(?:将题干改为|改写题干|重新出题|修正后的题目|选项[ A-D]*改为)/.test(remarks)){
+      return '解析中仍有改题说明或指出题目有误，请修订题干、选项和答案';
+    }
+    return '';
   }
   function judgeConflict(q) {
     if(q.type!=='judge')return '';
@@ -217,6 +296,7 @@
       if(q.options.length<2 || q.options.length>4 || q.options.some(o=>!o || o.length>500))return '请从 A 开始连续填写 2 至 4 项，每项限 500 字';
       if(new Set(q.options.map(o=>o.normalize('NFKC').toLowerCase())).size!==q.options.length)return '选项不能重复';
       if(!/^[A-D]$/.test(q.answer) || !q.options[q.answer.charCodeAt(0)-65])return '正确答案必须对应已填写的选项';
+      return choiceConflict(q);
     }else if(q.type==='judge'&&!['对','错'].includes(q.answer))return '判断题答案请填对或错';
     else if(q.type==='judge')return judgeConflict(q);
     else if(q.type==='short'&&(!q.ref||q.ref.length>3000))return '参考答案应为 1 至 3000 字';
@@ -335,5 +415,5 @@
     }
     return {errors,matches:[...actual.filter(x=>x.count||x.target),...topics],points:sum(types.map((t,i)=>actual[i].count*config.scores[t]))};
   }
-  return {blueprint,coverage,selectedBank,names,types,byType,counts,empty,sum,mean,percent,text,points,rows,templates,examPresets,reviewStyles,styleNames,defaults,criteria,taskList,templateTask,taskIssue,disclosureRisks,question,questionKey,questionIssue,judgeConflict,draftHints,inspect,acceptsBlank,paperPlan};
+  return {blueprint,coverage,selectedBank,names,types,byType,counts,empty,sum,mean,percent,text,points,rows,templates,examPresets,reviewStyles,styleNames,defaults,criteria,taskList,templateTask,taskIssue,disclosureRisks,question,questionKey,questionIssue,judgeConflict,choiceConflict,draftHints,inspect,acceptsBlank,paperPlan};
 });
