@@ -46,7 +46,7 @@ def model_fixture():
                 elif kind == 'question-check':
                     answer = {'items':[{'no':x['no'],'reason':'再算一遍得到该结果',
                                          'answer':x['options'][1] if x['type']=='choice' else '对',
-                                         'issue':''} for x in request['questions']]}
+                                         'issue':'',**({'alignment':'冲突','basis':'原始数据表明应选择另一组'} if 'material' in request else {})} for x in request['questions']]}
                 elif kind == 'practice':
                     answer = {'materials':[{'title':f'素材{i}', 'content':'课堂资料'} for i in range(4)],
                               'homework':[dict(ASSIGNMENT, title=f'作业{i}') for i in range(6)]}

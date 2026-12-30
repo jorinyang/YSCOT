@@ -195,7 +195,7 @@ window.YSBrief=(()=>{
         const payload={kind:'questions',brief:config,source,modelRevision:q('.st-model')?.dataset.revision||undefined};
         const result=await api('assist',payload);
         if(!node.open)return;
-        dlg.close();onSuccess(result.draft,config);
+        dlg.close();onSuccess(result.draft,config,source);
       }),'正在生成');
     };
     load(R.examPresets[0],'',0);
