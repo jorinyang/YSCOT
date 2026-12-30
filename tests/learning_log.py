@@ -74,7 +74,7 @@ def transcript(browser,teacher,base):
     assert log()['needsCode']
     other.close()
     r.close()
-    r.admin('student',dict(action='delete',key=sk(A)))
+    r.admin('student',dict(action='delete',key=sk(A),impactRevision=r.state('cleanup',scope='student',key=sk(A))['revision']))
     r.join(A)
     assert not log()['rounds'] and 'final' not in log()
 

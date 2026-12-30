@@ -31,7 +31,8 @@ def records(browser, teacher, base):
         r.admin(op, body, 409)
     r.post('rooms/clear', {'code': r.code}, 409)
     assert r.state()['quiz']['answered'] == 2
-    r.admin('student', {'action':'delete', 'key': sk(C)})
+    r.admin('student', {'action':'delete', 'key': sk(C)}, 409)
+    r.admin('student', {'action':'delete', 'key': sk(C), 'impactRevision':r.state('cleanup',scope='student',key=sk(C))['revision']})
     d = r.admin('quiz/student', {'key': sk(A)})
     items = [{'id': x['id'], 'score': x['score'] or 0} for x in d['items']]
     grade = r.admin('quiz/review', {'key': sk(A), 'revision': d['revision'], 'items': items})
@@ -52,9 +53,9 @@ def records(browser, teacher, base):
     x = r.get('admin/state', view='cleanup', scope='roster')
     r.join(C)
     r.admin('student', {'action':'clear', 'impactRevision': x['revision']}, 409)
-    r.admin('student', {'action':'clear'})
+    r.admin('student', {'action':'clear','impactRevision':r.state('cleanup',scope='roster')['revision']})
     assert not r.state()['students'] and not r.state()['hwOpen'] and len(r.hist()['quizzes']) == 2
-    r.admin('reset', {'scope':'all'})
+    r.admin('reset', {'scope':'all','impactRevision':r.state('cleanup',scope='reset')['revision']})
     assert not r.state()['hwCount'] and len(r.hist()['quizzes']) == 2
     p.close()
 
@@ -173,5 +174,24 @@ def versioning(browser, teacher, base):
     l.context.close()
 
 
+def retirement(browser, teacher, base):
+    r = Room(teacher)
+    p = r.pg('/room?code={room}')
+    p.click('#roomSettings summary')
+    p.click('#delRoom')
+    expect(p.locator('.gtsc-text')).to_contain_text('留存')
+    r.join(A)
+    p.click('[data-ok]')
+    expect(p.locator('dialog[open]')).to_contain_text('内容已更新')
+    p.click('[data-cancel]')
+    r.post('rooms/delete', dict(code=r.code), 409)
+    p.click('#delRoom')
+    expect(p.locator('.gtsc-text')).to_contain_text('1 名学员')
+    p.click('[data-ok]')
+    p.wait_for_url('**/home')
+    assert not any(x['code']==r.code for x in r.get('rooms')['rooms'])
+    p.close()
+
+
 if __name__ == '__main__':
-    check(records, delivery, rounds, versioning)
+    check(records, delivery, rounds, versioning, retirement)

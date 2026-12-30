@@ -15,6 +15,14 @@ window.YSLifecycle=(()=>{
     x.summary=[counts,operations[scope],...x.blockers].join('\n\n');
     return x;
   }
+  async function retire(code,after){
+    try{
+      const x=await inspect(code,'room');
+      if(x.blockers.length)return GTSC.alert(x.summary,'请先完成教学交接');
+      GTSC.confirm({title:'移出场次 '+code+'？',message:x.summary,submitText:'移出并留存',danger:true,
+        onConfirm:async()=>{await YS.json('/api/rooms/delete',{code,impactRevision:x.revision});await after();}});
+    }catch(e){YS.notice(e.message,true);}
+  }
   async function roster(room,key,after){
     const scope=key?'student':'roster';
     try{
@@ -41,5 +49,5 @@ window.YSLifecycle=(()=>{
       }});
     }catch(e){YS.notice(e.message,true)}
   }
-  return {inspect,roster,release};
+  return {inspect,roster,release,retire};
 })();

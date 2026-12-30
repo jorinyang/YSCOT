@@ -36,14 +36,14 @@
       <a id="joinurl" target="_blank" rel="noopener"></a>
     </aside>
   </div>
-  <details id="roomSettings" hidden><summary>场次管理</summary><div class="remove-row"><p>删除后，学员、作业、投票和课堂报告都将无法恢复。</p><button class="btn danger" id="delRoom">删除场次</button></div></details>
+  <details id="roomSettings" hidden><summary>场次管理</summary><div class="remove-row"><p>移出前核对本场交接情况。场次和原件在服务端留存，原链接将停用。</p><button class="btn danger" id="delRoom">移出场次</button></div></details>
 </main>
 <dialog id="qrModal" aria-labelledby="inviteTitle">
   <button class="btn" id="qrClose" type="button" aria-label="关闭二维码"><i data-icon="close"></i></button>
   <h2 id="inviteTitle">扫码加入课堂</h2>
   <p id="inviteName"></p><div id="largeCode"></div><p id="inviteFoot"></p>
 </dialog>
-<script src="/qrcode.min.js"></script><script src="/dialog.js"></script>
+<script src="/qrcode.min.js"></script><script src="/dialog.js"></script><script src="/lifecycle.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const query=new URLSearchParams(location.search);
@@ -116,9 +116,7 @@ $('mobileInvite').onclick=$('enlarge').onclick=()=>{
   $('qrModal').showModal();YS.reveal($('qrModal'));
 };
 $('qrClose').onclick=()=>$('qrModal').close();
-$('delRoom').onclick=()=>GTSC.confirm({title:'删除场次 '+code+'？',message:'确认删除「'+$('title').textContent+'」及本场全部数据？此操作不可恢复。',submitText:'删除场次',danger:true,onConfirm:async()=>{
-  await YS.json('/api/rooms/delete',{code});location.href='/home';
-}});
+$('delRoom').onclick=()=>YSLifecycle.retire(code,()=>{location.href='/home';});
 async function init(){
   try{
     if(!/^(?:[A-Z0-9]{4}|ROOM0)$/.test(code))throw Error('场次码有误');

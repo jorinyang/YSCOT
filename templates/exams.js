@@ -55,7 +55,7 @@ window.YSExam=(()=>{
       <details class="exam-actions"><summary>本次考试与题库管理</summary>
         <p class="st-hint">收卷并完成复核后，才能归档本次答卷或清空题库。建议先导出题库和成绩。</p>
         <div class="st-actions"><button class="btn sm ghost" id="quizClear">归档本次考试</button>
-          <button class="btn sm danger" id="quizResetBank">清空题库并归档考试</button></div>
+          <button class="btn sm danger" id="quizResetBank">清空题库并归档考试</button><span data-restriction="manage" hidden class="st-hint">归档与清空请联系场次负责人</span></div>
       </details>`;
     bankPanel=YSBank.mount($('exam-bank'),{getState:()=>state,getBank:()=>bank,reload:refresh,toPlan:()=>select('plan'),setPlan});
     reviewPanel=YSExamReview.mount($('exam-review'),()=>state,refresh);
@@ -232,8 +232,8 @@ window.YSExam=(()=>{
     $('releaseGrades').hidden=active||q.paper?.published!==false;
     $('releaseGrades').disabled=!!q.pending;
     if(q.paper?.published===false)$('examStatus').textContent+=' · 成绩待统一公布';
-    $('quizClear').disabled=active||!q.paper||!!q.pending;
-    $('quizResetBank').disabled=active||!!q.pending||!R.sum(Object.values(q.bank))||bankPanel.hasDraft();
+    $('quizClear').disabled=!YSAccess.can(state.role,'manage')||active||!q.paper||!!q.pending;
+    $('quizResetBank').disabled=!YSAccess.can(state.role,'manage')||active||!!q.pending||!R.sum(Object.values(q.bank))||bankPanel.hasDraft();
     const progress=state.students.length?Math.min(1,q.answered/state.students.length):0;
     shell.querySelector('.exam-head-track i').style.transform='scaleX('+progress+')';
     const mark=shell.querySelector('[data-step=review] b');

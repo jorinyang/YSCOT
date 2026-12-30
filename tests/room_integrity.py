@@ -24,6 +24,9 @@ def check_integrity(browser):
             return next(s['revision'] for s in current_work() if s['key']==key)
 
         def enrolled(key, action, **fields):
+            if action in ('delete','clear'):
+                params=dict(view='cleanup', scope='student' if key else 'roster', key=key)
+                fields['impactRevision']=api.get('/api/admin/state?room=K7P2',params=params).json()['revision']
             return api.post('/api/admin/student?room=K7P2', data=dict(action=action, key=key, **fields))
 
         def upload(key, batch, body):

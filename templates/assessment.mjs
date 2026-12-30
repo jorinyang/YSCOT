@@ -70,6 +70,11 @@ export function prepareTasks(st,{tasks,revision},fromPackage=false) {
   });
   requireValid(new Set(list.map(t=>t.title)).size===list.length,'作业标题重复，请改成便于识别的名称');
   for(const t of old){
+    if(!ids.has(t.id)){
+      const waiting=Object.values(st.handoffs||{}).some(x=>x.assignment?.task===t.id||
+        x.extension?.task===t.id&&Date.parse(x.extension.until)>Date.now());
+      requireValid(!waiting,'此版作业仍有补交或评审安排，请在收件清单完成或撤回后再换版',409);
+    }
     if(!ids.has(t.id) && exposed(t)) retiredTasks[t.id]={...t,versionNo:t.versionNo||1,rootId:t.rootId||t.id};
   }
   const config={...st.config,hwCount:list.length};

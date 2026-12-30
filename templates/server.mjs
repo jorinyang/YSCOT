@@ -2342,6 +2342,7 @@ async function serve(req,res){
             closeExam();return send(res,200,{ok:true});
           }
           if(['clear','resetbank'].includes(b.action)){
+            requireValid(Roles.allows(access(getTeacher(req),ctxRoom()),'manage'),'请由场次负责人归档或清空题库',403);
             checkVersion(b.revision,Assessment.bankVersion(ctxState()));
             beforeCleanup('exam',b);
             archiveQuiz(b.action==='clear'?'cleared':'resetbank');

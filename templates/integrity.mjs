@@ -24,13 +24,24 @@ export function cleanupImpact(st,scope,key='',files=[]) {
   if(x.active)x.blockers.push('请先收卷');
   if(x.pending)x.blockers.push(x.pending+' 份待阅卷，请先完成复核');
   if(x.ungraded)x.blockers.push(x.ungraded+' 份作业待评，请先完成评审');
-  x.revision=version([x,key,st.quiz?.paper?.id||st.quiz?.paper?.at,answers,work.map(([id,s])=>[id,s.id,s.at,s.score?.at])]);
+  const people=one?[[key,st.students[key]]]:Object.entries(st.students||{});
+  if(!exam){
+    const ids=new Set(people.map(([,p])=>p.learnerId).filter(Boolean));
+    const corrections=(st.corrections||[]).filter(x=>!x.answeredAt&&ids.has(x.learnerId));
+    const waiting=Object.values(st.handoffs||{}).filter(x=>x.assignment&&ids.has(x.assignment.learner));
+    const late=Object.values(st.handoffs||{}).filter(x=>x.extension&&ids.has(x.extension.learner)&&Date.parse(x.extension.until)>Date.now());
+    if(corrections.length)x.blockers.push(corrections.length+' 条核分请求尚未回复');
+    if(waiting.length)x.blockers.push(waiting.length+' 项分派待复核，请先处理或撤回分派');
+    if(late.length)x.blockers.push(late.length+' 份作业仍可补交，请先核对截止时间或取消补交');
+  }
+  x.revision=version([x,key,people,st.quiz?.paper?.id||st.quiz?.paper?.at,answers,work.map(([id,s])=>[id,s.id,s.at,s.score?.at]),
+    exam?st.quiz?.bank:one?null:[st.groups,st.poll,files,st.materials,st.tasks,st.closure]]);
   return x;
 }
 export function guardCleanup(st,scope,b,files) {
   const impact=cleanupImpact(st,scope,b.key,files);
   requireValid(!impact.blockers.length,impact.blockers.join('。'),409);
-  checkVersion(b.impactRevision,impact.revision);
+  checkVersion(b.impactRevision,impact.revision,true);
   return impact;
 }
 export function closeActivities(st) {

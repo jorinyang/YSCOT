@@ -323,14 +323,7 @@ function editRoom(code){
     }
   });
 }
-async function delRoom(code){
-  try{
-    const x=await YSLifecycle.inspect(code,'room');
-    if(x.blockers.length)return GTSC.alert(x.summary,'请先完成教学交接');
-    GTSC.confirm({title:'移出场次 '+code+'？',message:x.summary,submitText:'移出并留存',danger:true,
-      onConfirm:()=>YS.json('/api/rooms/delete',{code,impactRevision:x.revision}).then(()=>loadRooms())});
-  }catch(e){YS.notice(e.message,true)}
-}
+function delRoom(code){return YSLifecycle.retire(code,loadRooms);}
 const loadTeachers=teacherDirectory($('pane-teachers'));
 $('mcpCopy').onclick=async function(){
   this.disabled=true;
