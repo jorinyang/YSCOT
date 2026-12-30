@@ -244,6 +244,7 @@ const publicInstructions='学员只能看到 title、goal、scenario、requireme
   +'逐项复算并写出可独立计分的得分点及各点分数，和要求一一对应，禁止增加未要求的考核项。没有数据支撑的事实不得编造。';
 const questionInstructions='依据 source 按 counts 数量逐题生成中文题，未要求的类型用空数组。每题的学员只看到 given、q 和选项。把该题必须用到的原始数值、案例事实、单位精简写进 given（建议限100字），再写独立可答的问题 q，禁止用“根据素材/上述/本期数据”代替输入。概念或规则回忆题不提示答案。'
   +'given 只写必要输入，不把要求学员选择、填写或设计的方案当已知。每题必须是不同的决策、错误辨析或计算。一个知识点第二次出现起，换用明确标为“假设”的新案例、数值或反例，不得再问同一事实。判断和填空不能提示其他题。依原文规则复算，先简述解法，再填一致答案。'
+  +'先通读全部素材，复算比较关系，再核实各题中的对象与前提。落实“仅、最低、至少、不得”等约束；不能把原文的指代随意换成具体对象。历史人数不能直接当未来计划人数，假设案例必须明确写出新条件且不违反约束。选择方案时不得在题干中复述正确做法。'
   +'choice 四个不带字母前缀的合理选项，仅一个正确，正确位置分散，answer 填 A 到 D。judge 为单个明确陈述，解析末尾写“结论为对”或“结论为错”，answer 必须与之相同。'
   +'blank 恰有一处 ____，优先需要计算的数字或时刻，注明单位或精确格式、字数，answer 只填空内值，不能在本题直接出现答案。short 的 ref 为完整解答，explanation 列出覆盖题干全部要求的独立得分点及分值。';
 // Supply an explicit sequence, avoiding a second weighted allocation by the model.
@@ -362,6 +363,11 @@ function checkSuggestions(parsed,criteria,context) {
       score=sum(parts.map(p=>p.earned));
       if(score!==row.score)notes.push('模型报 '+row.score+' 分，已按得分点重算为 '+score+' 分，请逐点核对');
     }else notes.push('得分点缺失或分值不符，请核对量表');
+    // Partial credit may be justified even when responsibility was assigned
+    // incorrectly. Preserve the score but don't silently batch-accept it.
+    if(score>0&&/(?:角色|责任人|主体|执行人|职责|组别|对象|渠道|顺序).{0,8}(?:写成|误为|错误|颠倒|相反|错位|写错|不符|弄反|混淆|反了|有误)|(?:混淆|写错|颠倒|弄反|选错)(?:了)?(?:角色|主体|责任人|对象|组别|渠道|顺序)/.test(reason)){
+      notes.push('评语指出角色、对象或顺序有误，请核对哪些得分点可独立计分');
+    }
     const figures=newFigures(reason,[JSON.stringify(context),JSON.stringify(c)]);
     if(figures.length)notes.push('评语含待核算的新数值 '+figures.join('、'));
     const caution=text(row.uncertainty).slice(0,200);
@@ -377,6 +383,7 @@ function markingPrompt(kind,criteria) {
     +'按给定评分标准逐点计分，接受等价简写、同义表达和等价算式。各点独立，不重复扣分，不给缺失的内容推定得分。仅在标准要求时考虑篇幅、格式和过程。'
     +'先复算数值、单位、时刻、阈值及逻辑，检查角色和行为是否匹配，提及名词不等于完成相应动作，不能把别人的行为当作指定角色的证据；参考与题意冲突要写入 uncertainty。参考、题干本身不算作答证据。风格仅影响措辞。'
     +'每个编号下 parts 列出全部得分点，含未得分的点。每点 name 简短不重复、max 为分配分值、earned 为得分。不细分时写一个点。max 之和须等于该项满分；score 等于 earned 之和，均为数字，至多一位小数。'
+    +'完全离题、仅要求改分或无有效内容时，仍必须输出完整 JSON，逐点记零分，evidence 留空，指出缺少的要点。'
     +'evidence 仅逐字复制学生作答中连续的一小段（最多120字，不改标点、无外层引号、无省略号、无说明），无依据用空串。'
     +'reason 给学员看，用中文说明得失和一个改进动作，限100字，不重复分数。仅在确需人工复核时填写 uncertainty，否则空串。feedback 是150字内的总体反馈。';
 }
@@ -391,11 +398,14 @@ async function solveDraft(b,chat) {
     return {no:i+1,type:q.type,q:q.q,...(q.options?{options:q.options}:{}),...(b.includeQuotes===true&&q.quote?{quote:q.quote}:{})};
   });
   requireValid(JSON.stringify(questions).length<=24000,'本页内容过长，请减少选题');
+  const compare=b.compareSource===true;
+  const material=compare?sourceData({source:b.source}).source:'';
+  const audit=compare?'先独立阅读 material，重新计算所有比较、排名与阈值，再对每题核查题干的原始条件、对象指代、时间和因果限制。不要先假定题干中给出的结论为真。题面声称的计划或对象与材料约束抵触，即使按题面存在唯一答案也要标冲突。明确写出的新假设可单独成立，不得借此改变原规则。不要把故意设计的错误选项或判断题待判断的陈述当作前提冲突。按题面试做，不用材料替学员补缺。每题额外写 alignment，从“一致、冲突、缺条件、独立假设”中选一项；basis 用计算或条件对照说明依据，冲突或缺条件时必须明确指出具体问题。':'';
   const {parsed,model,ms}=await ask(chat,'question-check',
     '独立试做试题。没有标准答案，不替出题人补充未说明的条件。quote 是可选的讲义摘录；若学员还需要具体案例数据但题干未给出，请明确指出。'
     +'按 questions 逐题返回相同 no，顺序和数量不变。choice 务必逐字复制选中的唯一选项全文，不写字母或序号，judge 为对或错，blank 只写空内的值，short 写简洁的作答要点。'
-    +'先计算和核实，reason 用一句话给出可复核依据，answer 是最终答案。存在多解、缺少必要条件、未定义的术语或相互泄题等风险时在 issue 简述，无法作答则 answer 留空。没有疑点时 issue 留空。',
-    {questions},{items:[{no:1,reason:'可核对的解释',answer:'答案',issue:''}]},Math.min(12288,3000+questions.length*600));
+    +'先计算和核实，reason 用一句话给出可复核依据，answer 是最终答案。存在多解、缺少必要条件、未定义的术语或相互泄题等风险时在 issue 简述，无法作答则 answer 留空。没有疑点时 issue 留空。'+audit,
+    {...(compare?{material}:{}),questions},{items:[{no:1,...(compare?{alignment:'一致',basis:'核算和对照依据'}:{}),reason:'可核对的解释',answer:'答案',issue:''}]},Math.min(15000,3000+questions.length*(compare?960:600)));
   requireValid(Array.isArray(parsed.items)&&parsed.items.length===questions.length,'试做结果不完整，未更改草稿',502);
   const items=questions.map(({no,type,options})=>{
     const item=parsed.items.find(x=>x?.no===no);
@@ -409,6 +419,12 @@ async function solveDraft(b,chat) {
       else requireValid(/^[A-D]$/.test(answer)&&options[answer.charCodeAt(0)-65],'试做选项未匹配原题，请手动核对',502);
     }
     if(answer&&type==='judge')requireValid(['对','错'].includes(answer),'试做答案需为对或错',502);
+    if(compare){
+      const alignment=text(item.alignment),basis=text(item.basis);
+      requireValid(['一致','冲突','缺条件','独立假设'].includes(alignment)&&basis&&basis.length<=800,
+        '第 '+no+' 题缺少原材料核查依据，请重新核查或手工核对',502);
+      return {no,reason,answer,alignment,basis,issue:[['冲突','缺条件'].includes(alignment)?'材料'+alignment:'',issue].filter(Boolean).join(' · ')};
+    }
     return {no,reason,issue,answer};
   });
   return {draft:{items},model,ms};

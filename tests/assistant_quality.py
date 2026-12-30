@@ -30,6 +30,22 @@ def blind_attempt(browser, teacher, base):
         page.click('[data-solve-now]')
         expect(page.locator('.blind-result')).to_have_count(2)
         assert model.seen[-1]['questions'][0]['quote']=='模拟讲义摘录'
+        assert 'material' not in model.seen[-1]
+        page.click('#quizBlind')
+        page.check('[data-compare-source]')
+        page.fill('[data-audit-source]', '本轮对照材料')
+        page.click('[data-solve-now]')
+        expect(page.locator('.blind-result').first).to_contain_text('原材料 · 冲突')
+        assert model.seen[-1]['material']=='本轮对照材料'
+        assert all('quote' not in q and 'answer' not in q for q in model.seen[-1]['questions'])
+        assert not page.evaluate('Object.values(localStorage).some(v=>v.includes("本轮对照材料"))')
+        page.click('#quizBlind')
+        page.check('[data-with-quotes]')
+        page.click('[data-solve-now]')
+        expect(page.locator('dialog[open]')).to_have_count(0)
+        expect(page.locator('.blind-result').first).to_contain_text('答案有分歧')
+        expect(page.locator('.blind-result').first).to_contain_text('原材料 · 冲突')
+        assert 'material' not in model.seen[-1]
         page.click('[data-draft-edit="0"]')
         page.select_option('[data-answer]', 'B')
         page.click('[data-apply]')

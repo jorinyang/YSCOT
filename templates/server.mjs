@@ -453,7 +453,7 @@ async function modelChat(messages,maxTokens,json,cfg=modelCfg(),purpose){
     const j=await r.json();
     if(j.choices?.[0]?.finish_reason==='length')return {ok:false,error:'模型输出已达长度上限，本次结果未使用。请减少题量、分批送评或精简材料后重试'};
     const content=j.choices?.[0]?.message?.content;
-    if(typeof content!=='string'||!content.trim())return {ok:false,error:'模型未返回正文，请重试或改用其他模型'};
+    if(typeof content!=='string'||!content.trim())return {ok:false,error:'模型未返回正文，未采纳结果。请手工处理或确认用量后重试'};
     return {ok:true,content,ms:Date.now()-t0,model:cfg.model};
   }catch(e){return {ok:false,error:e.name==='TimeoutError'?'模型请求超时，请减少素材或重试':'模型服务暂不可用，请检查连接和返回格式'};}
 }

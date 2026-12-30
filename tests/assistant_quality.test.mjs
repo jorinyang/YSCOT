@@ -70,6 +70,23 @@ test('independent attempt never includes the key or reference; excerpts are opt-
   await assert.rejects(assist({},spec,produce({items:[]})),/不完整/);
 });
 
+test('whole-source audit is opt-in, catches faulty premises and requires a basis for every verdict',async()=>{
+  const spec={kind:'question-check',source:'仅能调整最低的一组',questions:[
+    {type:'judge',q:'甲组最低，能否调整？',answer:'对',explanation:'解题细节'}
+  ]};
+  const plain={no:1,answer:'对',reason:'按题面可调整'};
+  await assist({},spec,produce({items:[plain]},obj=>assert.ok(!Object.hasOwn(obj,'material'))));
+  const active={...spec,compareSource:true};
+  const audited=await assist({},active,produce({items:[{...plain,alignment:'冲突',basis:'乙组才是最低'}]},obj=>{
+    assert.equal(obj.material,spec.source);
+    assert.deepEqual(obj.questions,[{no:1,type:'judge',q:spec.questions[0].q}]);
+  }));
+  assert.equal(audited.draft.items[0].answer,'对');
+  assert.match(audited.draft.items[0].issue,/材料冲突/);
+  await assert.rejects(assist({},active,produce({items:[plain]})),/原材料核查依据/);
+  await assert.rejects(assist({},{...active,source:' '},produce({})),/课程素材/);
+});
+
 test('verify arithmetic, direct evidence and new quantities without writing a grade',async()=>{
   const key='模拟|0000||HW1';
   const content='接收人在验收页确认，未完成归档。';
@@ -91,6 +108,9 @@ test('verify arithmetic, direct evidence and new quantities without writing a gr
   assert.match(check.draft.items[0].uncertainty,/未匹配/);
   const conflict=await assist(state,spec,produce({...example,score:0,parts:[{name:'接收人在验收页确认',max:5,earned:0}]}));
   assert.match(conflict.draft.items[0].uncertainty,/未得分要点/);
+  const mixed=await assist(state,spec,produce({...example,score:3,reason:'注明了缺口，但退回角色写成了原负责人。'}));
+  assert.equal(mixed.draft.total,3);
+  assert.match(mixed.draft.items[0].uncertainty,/独立计分/);
   await assert.rejects(assist(state,spec,produce({...example,no:2})),/缺少依据/);
   await assert.rejects(assist(state,spec,produce({...example,score:10})),/超出分值/);
 });

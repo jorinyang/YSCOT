@@ -194,17 +194,22 @@ window.YSBank=(()=>{
     if(!solution)return '';
     const same=q.type==='blank'?R.acceptsBlank(q,solution.answer):solution.answer===q.answer;
     const mismatch=q.type!=='short'&&!same;
-    const label=mismatch?'答案有分歧':q.type==='short'?'对照评分要点':'客观答案一致';
+    const label=mismatch?'答案有分歧':solution.issue?'试做有疑点':q.type==='short'?'对照评分要点':'客观答案一致';
     return `<div class="blind-result" data-check="${mismatch||solution.issue?'warn':'ok'}">
       <div class="st-row"><b>${label}</b><span class="st-hint">独立试做 · ${e(solution.model)}${solution.withQuote?' · 含摘录':''}</span></div>
       <p><strong>${e(solution.answer||'条件不足')}</strong>　${e(solution.reason)}</p>
+      ${solution.basis?`<p><b>原材料 · ${e(solution.alignment)}</b>　${e(solution.basis)}</p>`:''}
       ${solution.issue?`<p class="st-hint" data-tone="warn">请核对　${e(solution.issue)}</p>`:''}</div>`;
   }
-  function checkDraft(rows,model,done){
+  function checkDraft(rows,model,done,original=''){
     const dlg=dialog({title:'先试做，再核对',kicker:'题库校对 · 本页 '+rows.length+' 道',wide:true,
       html:`<div class="st-row">${modelLink(model)}<span class="st-hint">本次为一次单独的模型请求</span></div>
-        <p class="st-hint">只发送所选题目的题型、题干与选项。原答案、解析和判分规则留在本机比对。简答题请对照复核，试做结果不会改写题库。</p>
+        <p class="st-hint">默认只发送所选题目的题型、题干与选项。原答案、解析和判分规则留在本机比对。简答题请对照复核，试做结果不会改写题库。</p>
         <label class="st-check"><input type="checkbox" data-with-quotes> 同时发送所选题目的材料摘录</label>
+        <label class="st-check"><input type="checkbox" data-compare-source> 对照原材料核查题设、对象和数据口径</label>
+        <label data-source-row hidden>本次一并发送的材料 · 请先脱敏
+          <textarea rows="5" data-audit-source maxlength="12000" placeholder="粘贴可外发的原始材料，不要填写答案或解析">${e(original)}</textarea>
+          <span class="st-hint">用于复算原始条件。原文不会保存到题库，仍需讲师确认。</span></label>
         <div class="blind-choices">${rows.map(({q,i},j)=>`<div>
           <label class="st-check"><input type="checkbox" data-solve="${j}" checked> 第 ${i+1} 题 · ${names[q.type]}</label>
           <p>${e(q.q)}</p>
@@ -212,6 +217,8 @@ window.YSBank=(()=>{
           ${q.quote?`<blockquote class="brief-quote" hidden>${e(q.quote)}</blockquote>`:''}
           </div>`).join('')}</div>`,
       foot:`<button class="btn ghost" data-dismiss>取消</button><button class="btn primary" data-solve-now>发送所选题目试做</button>`});
+    const compare=dlg.q('[data-compare-source]');
+    compare.onchange=()=>dlg.q('[data-source-row]').hidden=!compare.checked;
     const withQuotes=dlg.q('[data-with-quotes]');
     withQuotes.closest('label').hidden=!rows.some(r=>r.q.quote);
     withQuotes.onchange=()=>dlg.node.querySelectorAll('blockquote').forEach(el=>el.hidden=!withQuotes.checked);
@@ -219,10 +226,12 @@ window.YSBank=(()=>{
       const selected=[...dlg.node.querySelectorAll('[data-solve]:checked')].map(el=>rows[+el.dataset.solve]);
       if(!selected.length)throw Error('请至少选择一道题');
       const includeQuotes=withQuotes.checked;
+      const material=compare.checked?dlg.q('[data-audit-source]').value.trim():'';
+      if(compare.checked&&!material)throw Error('请先填写可发送的原材料');
       const questions=selected.map(({q})=>({type:q.type,q:q.q,options:q.options,...(includeQuotes?{quote:q.quote}:{})}));
       dlg.body.inert=true;
       try{
-        const result=await api('assist',{kind:'question-check',questions,includeQuotes,modelRevision:model?.revision});
+        const result=await api('assist',{kind:'question-check',questions,includeQuotes,...(material?{compareSource:true,source:material}:{}),modelRevision:model?.revision});
         if(!dlg.node.open)return;
         dlg.close();
         done(selected,result,includeQuotes);
@@ -250,7 +259,7 @@ window.YSBank=(()=>{
   }
   function mount(root,{getState,getBank,reload,toPlan,setPlan}){
     let bank=[],revision='',draft=null,checked=[],onlyIssues=false,query='',type='',page=1,previewPage=1;
-    const solutions=new WeakMap();
+    const solutions=new WeakMap(),sources=new WeakMap();
     let visible=[];
     const storageKey='exam-draft-v1';
     const remembered=YSStudio.storage(storageKey);
@@ -354,8 +363,9 @@ window.YSBank=(()=>{
         pane.scrollIntoView({block:'start',behavior:YS.reduce.matches?'auto':'smooth'});YS.reveal(pane);
       }
     }
-    function start(title,list,warnings=[],preset,editing=false,brief=null){
+    function start(title,list,warnings=[],preset,editing=false,brief=null,material=''){
       draft={title,list,warnings,preset,editing,brief,revision,mode:editing?'replace':'append'};
+      if(material)sources.set(draft,material); // Never persist the source in the draft or in a portable template.
       onlyIssues=false;previewPage=1;remember();msg($('bankNotice'));msg($('examCommitMessage'));drawDraft(true);
     }
     function add(){
@@ -366,7 +376,7 @@ window.YSBank=(()=>{
       });
     }
     $('quizManual').onclick=$('moreManual').onclick=add;
-    $('quizGen').onclick=()=>YSBrief.open(getState().model,(list,brief)=>start(brief.name+' · 模型草稿',list,[],undefined,false,brief),
+    $('quizGen').onclick=()=>YSBrief.open(getState().model,(list,brief,source)=>start(brief.name+' · 模型草稿',list,[],undefined,false,brief,source),
       brief=>{setPlan(brief);toPlan();});
     $('pickQuizFile').onclick=()=>$('quizFile').click();
     $('quizFile').onchange=async ev=>{
@@ -382,11 +392,20 @@ window.YSBank=(()=>{
         if(!draft||draft!==snapshot||chosen.some(({i,q})=>R.questionKey(q)!==R.questionKey(draft.list[i]))){
           YS.notice('草稿已有变化，试做结果未套用',true);return;
         }
-        chosen.forEach(({i,q},n)=>solutions.set(draft.list[i],{...result.draft.items[n],model:result.model,withQuote:includeQuotes&&!!q.quote}));
+        chosen.forEach(({i,q},n)=>{
+          const next={...result.draft.items[n],model:result.model,withQuote:includeQuotes&&!!q.quote};
+          const prior=solutions.get(draft.list[i]);
+          // A new blind attempt cannot clear an earlier source discrepancy.
+          if(!next.basis&&prior?.basis&&prior.sourceIssue){
+            Object.assign(next,{alignment:prior.alignment,basis:prior.basis,sourceIssue:prior.sourceIssue});
+            next.issue=[prior.sourceIssue,next.issue].filter(Boolean).join(' · ');
+          }else if(next.basis)next.sourceIssue=next.issue;
+          solutions.set(draft.list[i],next);
+        });
         drawDraft();
         YS.reveal($('examPreviewList'));
         $('examPreviewList').querySelector('[data-check="warn"],.blind-result')?.scrollIntoView({block:'nearest'});
-      });
+      },sources.get(snapshot));
     };
     $('examIssues').onclick=()=>{onlyIssues=!onlyIssues;previewPage=1;drawDraft();};
     $('examDedupe').onclick=async()=>{
