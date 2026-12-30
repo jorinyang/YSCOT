@@ -176,7 +176,7 @@
       room=data.rooms.find(x=>x.code===code);
       if(!room)throw Error('没有找到场次 '+code+'，请返回工作台选择');
       room.files=room.files||[];
-      $('team').hidden=room.role!=='manager'||code==='ROOM0'||room.hasMetadata===false;
+      $('team').hidden=!YSAccess.can(room.role,'manage')||code==='ROOM0'||room.hasMetadata===false;
       if(location.hash==='#team'&&!$('team').hidden)$('team').open=true;
       cities=places;
       heading();renderFiles();

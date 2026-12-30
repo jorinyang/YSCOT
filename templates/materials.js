@@ -9,7 +9,7 @@ window.YSMaterials=(()=>{
         const res=await YS.json('/api/admin/state?view=materials&room='+encodeURIComponent(room));
         if(id!==request)return;
         open=res.open;
-        const manager=(res.role||role())==='manager';
+        const manager=YSAccess.can(res.role||role(),'manage');
         $('matLibrary').hidden=$('matLink').hidden=!manager;
         for(const value of selected)if(!res.items.some(x=>x.id===value))selected.delete(value);
         const pending=res.items.filter(x=>x.released).length;

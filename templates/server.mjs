@@ -1603,7 +1603,12 @@ function authorize(req,res,u){
     send(res,403,{ok:false,error:'使用个人令牌操作场次时请带上场次码'});return false;
   }
   if(Roles.granted(t,action,()=>access(t,code)))return true;
-  if(html){res.writeHead(302,{Location:t?'/home':'/login'});res.end();}
+  if(html){
+    const role=access(t,code);
+    const fallback=role==='viewer'&&['manage','operate'].includes(action)?'/report?room='+encodeURIComponent(code):
+      role==='assistant'&&action==='manage'?'/room?code='+encodeURIComponent(code):'/home';
+    res.writeHead(302,{Location:t?fallback:'/login','Cache-Control':'no-store'});res.end();
+  }
   else send(res,t?403:401,{ok:false,error:t?'当前角色未获此场次操作权限':'请先登录讲师账号'});
   return false;
 }
@@ -1611,7 +1616,8 @@ async function serve(req,res){
   const u=new URL(req.url,'http://x');
   const p=u.pathname;
   if(req.method==='OPTIONS') return send(res,204,'');
-  const roomQ=p==='/flow'?'':String(u.searchParams.get('room')||'').toUpperCase();
+  const publicGuide=p==='/flow'||p==='/flow.html';
+  const roomQ=publicGuide?'':String(u.searchParams.get('room')||'').toUpperCase();
   if(roomQ&&roomQ!==DEFAULT_ROOM&&!validRoom(roomQ)&&p.startsWith('/api/'))return send(res,400,{ok:false,error:'请核对场次码'});
   const selected=roomQ||cookieRoom(req)||DEFAULT_ROOM;
   if(selected!==DEFAULT_ROOM&&((roomQ&&req.method==='POST'&&p.startsWith('/api/'))||p==='/api/state'||p==='/api/join')&&
@@ -1619,6 +1625,15 @@ async function serve(req,res){
   setRoom(selected);
   if(!authorize(req,res,u))return;
   if(roomQ && validRoom(roomQ)) res.setHeader('Set-Cookie','gtsc_room='+roomQ+'; Path=/; SameSite=Lax');
+  if(publicGuide&&req.method==='GET'){
+    // Only adapt the destination labels. The public guide never embeds room state.
+    const code=(u.searchParams.get('room')||u.searchParams.get('code')||'').toUpperCase();
+    const teacher=getTeacher(req);
+    const role=teacher&&(code===DEFAULT_ROOM||validRoom(code))?access(teacher,code):'';
+    const guide=fs.readFileSync(path.join(__dirname,'flow.html'),'utf8');
+    return send(res,200,guide.replace('<html lang="zh-CN">',`<html lang="zh-CN" data-role="${role}" data-admin="${teacher?.role==='admin'}">`),
+      'text/html; charset=utf-8',{'Cache-Control':'private, no-store',Vary:'Cookie'});
+  }
   if(p==='/embed.js'){
     return send(res,200,fs.readFileSync(path.join(__dirname,'embed.js')),'text/javascript; charset=utf-8');
   }
@@ -2355,14 +2370,14 @@ async function serve(req,res){
         if(p==='/api/admin/student'){
           const act=b.action;
           if(act==='clear'){
-            requireValid(access(getTeacher(req),ctxRoom())==='manager','请由场次负责人清空名单',403);
+            requireValid(Roles.allows(access(getTeacher(req),ctxRoom()),'manage'),'请由场次负责人清空名单',403);
             cleanupRoom(b);return send(res,200,{ok:true});
           }
           const oldKey=b.key, st=state.students[oldKey];
           if(!st) return send(res,404,{ok:false,error:'student not found'});
           const related=[state.poll?.votes,state.quiz?.answers,state.quiz?.papers,state.quiz?.audience,state.buzz?.counts].filter(Boolean);
           if(act==='delete'){
-            requireValid(access(getTeacher(req),ctxRoom())==='manager','请由场次负责人移除学员',403);
+            requireValid(Roles.allows(access(getTeacher(req),ctxRoom()),'manage'),'请由场次负责人移除学员',403);
             beforeCleanup('student',b);
             archiveQuiz('student_delete',oldKey);
             for(const k of Object.keys(state.submissions)){

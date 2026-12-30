@@ -122,7 +122,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
           <select id="groupMax" aria-label="抽签每组上限人数" style="width:64px;padding:3px 6px"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select>
           <span class="muted small">人</span>
           <button class="btn sm ghost" id="addGroup">新增分组</button>
-          <button class="btn ghost" id="resetGroups">清空分组（重抽）</button>
+          <button class="btn ghost" id="resetGroups" data-requires="manage" disabled>清空分组（重抽）</button><span data-restriction="manage" class="muted small" hidden>请由场次负责人重置分组</span>
         </div>
         <p class="muted small" style="margin-top:6px">抽签按人数平均分配、不超过上限；改动会实时同步到学员页。</p>
     </div>
@@ -155,7 +155,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   <div class="card" style="margin-top:14px">
     <div class="section-title"><div class="k">课程素材</div><button type="button" class="btn sm ghost" id="matToggle">发放状态</button></div>
     <p id="matScope" class="small muted">新上传仅供备课。勾选发送前可核对学员实际领取清单。</p>
-    <div class="rowflex"><button type="button" class="btn sm ghost" id="matLibrary" hidden>备课资产</button><button type="button" class="btn sm ghost" id="matLink" hidden>添加外链</button><input disabled id="matFile" aria-label="上传课程素材" type="file" multiple /><span class="muted small" id="matMsg"></span></div>
+    <div class="rowflex"><button type="button" class="btn sm ghost" id="matLibrary" hidden>备课资产</button><button type="button" class="btn sm ghost" id="matLink" hidden>添加外链</button><input disabled data-requires="manage" id="matFile" aria-label="上传课程素材" type="file" multiple /><span data-restriction="manage" class="muted small" hidden>由负责人上传。助教可直接发放与撤回素材。</span><span class="muted small" id="matMsg"></span></div>
     <div id="matProgress" class="mat-progress"><div class="mat-progress-row"><span id="matProgressName">准备上传…</span><span id="matProgressPct">0%</span></div><div class="mat-progress-track"><i id="matProgressBar"></i></div></div>
     <div class="rowflex" style="gap:8px;margin-top:8px;align-items:center"><button class="btn sm primary" id="matSend">发送选中</button><button class="btn sm ghost" id="matWithdraw">撤回选中</button><span class="muted small" id="matBatchMsg"></span></div>
     <div id="matList" class="small" style="margin-top:8px"></div>
@@ -180,7 +180,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
         <div class="ys-score-note"><select aria-label="作业统计范围" class="ys-scope" data-work-scope><option value="current">当前任务</option><option value="all">全部轮次</option></select><span id="scoreFormula"></span><span class="small" id="overLimit" data-tone="warn"></span></div>
         <div id="studentsBox"></div>
         <p id="noMatches" class="ys-empty" hidden>没有匹配的学员</p>
-        <div class="roster-clear"><button class="btn sm danger" id="clearStudents">清空全部学员</button></div>
+        <div class="roster-clear"><button class="btn sm danger" id="clearStudents" disabled data-requires="manage">清空全部学员</button><span data-restriction="manage" class="muted small" hidden>移除学员与清空名单请联系场次负责人</span></div>
       </div>
     </section>
     </div>
@@ -208,7 +208,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
     </div>
   </div>
 <div id="pane-hw" class="hidden"><iframe id="hwFrame" title="作业评分"></iframe></div></div>
-<script src="/ui.js"></script><script src="/lesson-clock.js"></script>
+<script src="/ui.js"></script><script src="/capabilities.js"></script><script src="/lesson-clock.js"></script>
 <script src="/dialog.js"></script><script src="/lifecycle.js"></script>
 <script src="/materials.js"></script><script src="/ops.js"></script>
 <script src="/assessment-rules.js"></script>
@@ -287,7 +287,7 @@ function render(){
   YSLessonClock.controls(document,tm);
   if(wss)wss.textContent=state.config?.workshopOpen?state.config.activeCard?'已推送':'等待推送':'未推送';
   /* 模型管理 */
-  var manage=state.role!=='assistant';
+  var manage=YSAccess.can(state.role,'manage');
   ['mdSave','mdTest','mdKey','mdBase','mdModel'].forEach(function(id){
     var node=document.getElementById(id);
     if(!manage)node.disabled=true;
@@ -324,7 +324,7 @@ function render(){
         +'<td><select aria-label="'+escHtml(s.name)+' 的分组" data-group="'+escHtml(s.key)+'" style="width:80px;padding:3px 6px;font-size:12px">'+gopts(s.group)+'</select></td>'
         +'<td class="num">'+((state.groupsEnabled===false)?s.individualScore:(s.groupScore??'—'))+'</td><td class="num">'+(s.quizPending?'待阅':s.quizAnswered?s.quizScore:'—')+'</td>'+(oneGroup?'<td class="num">'+(s.hwGraded?s.hwScore:s.hwCount?'待评':'—')+'</td>':'')
         +'<td class="num">'+(s.votes||0)+'</td><td class="num">'+(s.buzzes||0)+'</td>'
-        +'<td><button class="btn sm ghost" data-edit="'+escHtml(s.key)+'">编辑</button> <button class="btn sm danger" data-del="'+escHtml(s.key)+'">删除</button></td></tr>';
+        +'<td><button class="btn sm ghost" data-edit="'+escHtml(s.key)+'">编辑</button> <button class="btn sm danger" data-requires="manage" data-del="'+escHtml(s.key)+'">删除</button></td></tr>';
     }
   });
   sb+='</table>';
@@ -332,7 +332,7 @@ function render(){
   if(!row||!editingKey||row.dataset.row!==editingKey)YSOps.html('studentsBox',sb);
   YSOps.filter();
   bind();
-  if(state.role==='assistant'){document.querySelectorAll('#studentsBox [data-del],#clearStudents,#resetGroups').forEach(el=>{el.disabled=true;el.title='请联系场次负责人处理'});}
+  YSAccess.protect(state.role);
 }
 function bind(){
   [].slice.call(document.querySelectorAll('[data-perf]')).forEach(function(b){YSOps.listen(b,'click',async function(){
@@ -435,7 +435,7 @@ async function refresh(){
   }
   if(id!==revision)return;
   state=data;
-  document.getElementById('reviewLog').hidden=state.role!=='manager';
+  document.getElementById('reviewLog').hidden=!YSAccess.can(state.role,'export');
   document.getElementById('reviewLog').href=YSStudio.route('/api/admin/reviews.json');
   render();
 }
@@ -513,7 +513,8 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
       var grpBtn=document.getElementById('groupToggleBtn');
       if(grpBtn){ var _grpOn=d.groupsEnabled!==false; grpBtn.textContent=_grpOn?'关闭抽签分组':'开启抽签分组'; grpBtn.onclick=function(){ post('/api/admin/groupcfg',{enabled:!_grpOn}).then(load); }; }
       var grpHint=document.getElementById('groupModeHint'); if(grpHint)grpHint.textContent=(d.groupsEnabled===false?'已关闭：学员按个人计分，遥控器分组加分不可用':'已启用：抽签、分组与小组积分可用');
-      ['groupMax','addGroup','resetGroups'].forEach(function(id){var el=document.getElementById(id);if(el)el.disabled=(d.groupsEnabled===false)});
+      ['groupMax','addGroup'].forEach(function(id){var el=document.getElementById(id);if(el)el.disabled=(d.groupsEnabled===false)});
+      document.getElementById('resetGroups').disabled=d.groupsEnabled===false||!YSAccess.can(d.role,'manage');
       var cl=document.getElementById('cardList');
       if(cl){
         window.__extMaterials=d.materials||[];window.__cards=d.cards||[];
@@ -527,7 +528,7 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
         }).join('');
         YSStudio.update(cl,html||'<span class="muted small">暂无卡片。填写下方主题和内容，添加后选择推送。</span>');
       }
-      const manager=d.role!=='assistant';
+      const manager=YSAccess.can(d.role,'manage');
       document.getElementById('matFile').disabled=!manager;
       document.getElementById('matFile').title=manager?'':'请联系负责人上传文件';
       var mt=document.getElementById('matToggle');

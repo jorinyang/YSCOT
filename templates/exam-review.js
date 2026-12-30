@@ -205,7 +205,7 @@ window.YSExamReview=(()=>{
       update(id('examFilters'),Object.keys(n).map(k=>`<button data-qfilter="${k}" aria-pressed="${filter===k}">${labels[k]} ${n[k]}</button>`).join(''));
       id('nextQuiz').disabled=!q.pending;
       id('quizInsights').disabled=!q.answered;
-      id('quizCsv').hidden=!q.answered||getState().role==='assistant';
+      id('quizCsv').hidden=!q.answered||!YSAccess.can(getState().role,'export');
       id('reviewProgress').textContent=q.paper?modeName(q.paper.mode||q.config.mode)+' · '+q.answered+' 份答卷 · 已评均分 '+(q.avg??'—'):'尚未发卷';
       const matches=s=>[s.name,s.tail,s.group].join(' ').toLowerCase().includes(query);
       const rows=students.filter(s=>matches(s) && (filter==='all'||filter===(s.quizPending?'pending':s.quizAnswered?'graded':'missing')))

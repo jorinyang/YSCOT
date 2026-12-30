@@ -84,3 +84,13 @@ def check(*cases):
    if args.only and case.__name__ not in args.only:continue
    case(*env)
    print('PASS ',case.__name__,flush=True)
+
+def invite(browser, base, room, role='assistant', name='协作老师'):
+    """Sign in through the isolated preview's staff selector, never a live account."""
+    staff = room.post('teachers', dict(name=name, role=role))['teacher']
+    team = room.get('admin/team')
+    room.admin('team', dict(members=team['members']+[staff['id']], revision=team['revision']))
+    ctx = browser.new_context(base_url=base, locale='zh-CN', reduced_motion='reduce')
+    sign_in = ctx.request.post('/auth/local', data={'password':'demo', 'fixtureStaff':staff['id']})
+    assert sign_in.ok and sign_in.json()['teacher']['role']==role
+    return Room(ctx, code=room.code)

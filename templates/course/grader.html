@@ -73,7 +73,7 @@
     <button class="btn danger" id="resetAll">重置整个场次</button>
   </details>
 </main>
-<script src="/ui.js"></script>
+<script src="/ui.js"></script><script src="/capabilities.js"></script>
 <script src="/dialog.js"></script><script src="/lifecycle.js"></script>
 <script src="/assessment-rules.js"></script>
 <script src="/studio.js"></script><script src="/review-editor.js"></script>
@@ -148,7 +148,7 @@ async function refresh(){
   catch(e){if(id===version){$('svc').textContent='连接中断';$('svc').className='pill offline'}return}
   if(id!==version)return;
       st=next;
-    ['exportBtn','downloadAll','room-reset'].forEach(id=>$(id).hidden=st.role==='assistant');
+    ['exportBtn','downloadAll','room-reset'].forEach(id=>$(id).hidden=!YSAccess.can(st.role,id==='room-reset'?'manage':'export'));
   $('svc').textContent='已连接';$('svc').className='pill on';
   TASKS=YSGrading.tasksFor(st);
   const w=st.homework;

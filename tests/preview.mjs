@@ -58,6 +58,10 @@ async function runPreview(){
     source = source.replace(from, () => to);
   }
   replaceOnce("const DATA_DIR = path.join(__dirname, 'data');", 'const DATA_DIR = '+JSON.stringify(data)+';');
+  // Simulated invited staff only exist in this isolated temporary application.
+  // Use the normal local login and room policy, including live directory changes.
+  replaceOnce("const t={id:'local',name:'本地讲师',role:'admin'};",
+    "const t=b.fixtureStaff?loadTeachers().find(x=>x.id===b.fixtureStaff&&['assistant','viewer'].includes(x.role)):{id:'local',name:'本地讲师',role:'admin'};if(!t)return send(res,400,{ok:false});");
   const listener = source.split(/\r?\n/).filter(line=>line.startsWith("server.listen(PORT,'0.0.0.0',"));
   if (listener.length!==1) throw Error('Review the preview listener for this server version');
   replaceOnce(listener[0], "server.listen(PORT,'127.0.0.1',4096,()=>console.log('YSCOT local preview ready at http://127.0.0.1:'+PORT+'/login?local=1'));");

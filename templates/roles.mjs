@@ -1,4 +1,5 @@
 // The directory gives a job role. An invitation gives it a scope, never a new job role.
+import access from './capabilities.js';
 export const roles = ['admin','teacher','assistant','viewer'];
 export const assignable = ['assistant','viewer'];
 export const instructor = t => ['admin','teacher'].includes(t?.role);
@@ -10,15 +11,11 @@ export function roomRole(t,code,meta={}) {
   if(assignable.includes(t.role)&&Array.isArray(meta.collaborators)&&meta.collaborators.includes(t.id))return t.role;
   return '';
 }
-export function allows(role,action) {
-  if(role==='manager')return true;
-  if(role==='assistant')return action==='operate'||action==='read';
-  if(role==='viewer')return action==='read';
-  return false;
-}
+export const allows=access.can;
 export function mcpAction(name){
   if(name==='room.list')return 'account';
   if(name==='room.create')return 'instructor';
+  if(name==='material.put')return 'manage';
   if(['homework.download','report.export'].includes(name))return 'export';
   if(['screen.url','room.state'].includes(name))return 'read';
   return 'operate';
@@ -33,7 +30,7 @@ export function routeAction(p,view) {
   if(['/api/report.csv','/api/quiz-export.csv','/api/admin/homework/zip','/api/admin/reviews.json'].includes(p))return 'export';
   if(p.startsWith('/api/room/')&&!['/api/room/file','/api/room/asset'].includes(p))return 'manage';
   if(['/api/admin/model','/api/admin/reset','/api/admin/team','/api/admin/package-impact'].includes(p))return 'manage';
-  if(p==='/api/admin/state'&&view==='settings')return 'manage';
+  if(p==='/api/admin/state'&&['settings','cleanup'].includes(view))return 'manage';
   if(p.startsWith('/api/admin/')||p==='/api/file'||p==='/api/screen/perf'||p==='/api/screen/tab')return 'operate';
   if(p.startsWith('/api/generate/')||p==='/api/packages/ai')return 'manage';
   if(p.startsWith('/api/package')||p==='/api/extract')return 'instructor';

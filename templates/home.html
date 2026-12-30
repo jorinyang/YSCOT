@@ -5,7 +5,7 @@
 <title>工作台 · 弈策课程运营系统</title>
 <link rel="stylesheet" href="/ui.css"><link rel="stylesheet" href="/dialog.css">
 <link rel="stylesheet" href="/workspace.css">
-<script src="/ui.js"></script>
+<script src="/ui.js"></script><script src="/capabilities.js"></script>
 </head><body data-page="home">
 <header class="ys-head">
   <a class="ys-brand" href="/home"><span class="ys-logo">弈</span>弈策课程运营系统</a>
@@ -218,7 +218,7 @@ function renderFocus(){
   panel.innerHTML=`<div class="spot-body"><div class="spot-meta"><span class="ys-badge">${label}</span><b>${esc(x.code)}</b></div>
     <h2>${esc(roomTitle(x))}</h2>
     <div class="spot-facts"><span>${YS.icon('calendar')}${esc(x.date||'日期待定')}</span><span>${YS.icon('map')}${esc(locationText(x))}</span><span>${YS.icon('users')}${Number(x.students||0)} 名学员</span></div>
-    <div class="spot-actions"><a class="btn primary" href="/room?code=${code}">进入场次 ${YS.icon('arrow')}</a><a class="ys-link" href="/${x.role==='viewer'?'report':'ops'}?room=${code}">${x.role==='viewer'?'课堂报告':'课堂后台'} ${YS.icon('upRight')}</a>
+    <div class="spot-actions"><a class="btn primary" href="${YSAccess.landing(x.role,x.code)}">${YSAccess.can(x.role,'operate')?'进入场次':'查看报告'} ${YS.icon('arrow')}</a>${YSAccess.can(x.role,'operate')?`<a class="ys-link" href="/ops?room=${code}">课堂后台 ${YS.icon('upRight')}</a>`:''}
     <a class="ys-link" href="/screen?room=${code}" target="_blank" rel="noopener">授课大屏 ${YS.icon('upRight')}</a></div></div>`;
   const art=document.createElement('canvas'); art.setAttribute('aria-hidden','true');panel.appendChild(art);
   YSWave(art,x.active&&x.date===todayISO());
@@ -230,23 +230,24 @@ function renderRooms(){
   $('fCount').textContent=roomFailed?'读取失败':'显示 '+list.length+' / '+ROOMS.length+' 个场次';
   if(roomFailed){el.innerHTML='<div class="ys-empty"><b>没有连上课堂服务</b><button class="btn" id="retryRooms">重新读取</button></div>';$('retryRooms').onclick=loadRooms;return}
   if(!list.length){
-    el.innerHTML=ROOMS.length?'<div class="ys-empty"><b>没有匹配的场次</b><button class="btn ghost" id="clearFilters">清除筛选</button></div>':'<div class="ys-empty"><b>还没有场次</b>点击“新建场次”安排第一堂课。</div>';
+    el.innerHTML=ROOMS.length?'<div class="ys-empty"><b>没有匹配的场次</b><button class="btn ghost" id="clearFilters">清除筛选</button></div>' :canManage()?'<div class="ys-empty"><b>还没有场次</b>点击“新建场次”安排第一堂课。</div>':'<div class="ys-empty"><b>尚未加入场次</b>被邀请后，场次会出现在这里。</div>';
     if($('clearFilters'))$('clearFilters').onclick=resetFilters;
     return;
   }
   el.innerHTML='<div class="room-line room-heading" aria-hidden="true"><span>课程名称</span><span>日期</span><span>地点</span><span>学员</span><span>状态</span><span>操作</span></div>'+list.map(x=>{
     const code=esc(x.code), url=encodeURIComponent(x.code),desc=esc(roomTitle(x));
-    const [label,kind]=when(x);
+    const [label,kind]=when(x),enter=YSAccess.landing(x.role,x.code);
+    const operate=YSAccess.can(x.role,'operate'),manage=YSAccess.can(x.role,'manage');
     return `<article class="room-line">
-      <div class="room-name"><a href="/room?code=${url}">${desc}</a><code>${code}</code>${activityText(x)?`<small class="room-activity">${esc(activityText(x))}</small>`:''}</div>
+      <div class="room-name"><a href="${enter}">${desc}</a><code>${code}</code>${activityText(x)?`<small class="room-activity">${esc(activityText(x))}</small>`:''}</div>
       <time>${esc(x.date||'待定')}</time><span class="place">${esc(locationText(x))}</span>
       <span class="students">${Number(x.students||0)} 人</span><span class="phase ${kind}">${label}</span>
-      <div class="row-actions"><a href="/room?code=${url}">进入</a>${x.role==='manager'?`<a href="/room-setup?code=${url}">课程内容</a>`:`<a href="/screen?room=${url}">授课大屏</a>`}
-      <details><summary aria-label="${code} 更多操作">${YS.icon('more')}</summary>
-        <div class="action-menu">${x.role==='manager'&&code!=='ROOM0'&&x.hasMetadata!==false&&!x.readError?`<button data-edit="${code}">${YS.icon('edit')}编辑场次</button>`:''}
+      <div class="row-actions"><a href="${enter}">${operate?'进入':'查看报告'}</a>${manage?`<a href="/room-setup?code=${url}">课程内容</a>`:`<a href="/screen?room=${url}">授课大屏</a>`}
+      ${operate?`<details><summary aria-label="${code} 更多操作">${YS.icon('more')}</summary>
+        <div class="action-menu">${manage&&code!=='ROOM0'&&x.hasMetadata!==false&&!x.readError?`<button data-edit="${code}">${YS.icon('edit')}编辑场次</button>`:''}
         <a href="/report?room=${url}" target="_blank" rel="noopener">${YS.icon('chart')}课堂报告</a>
-        ${code==='ROOM0'?`<a href="/grader?room=ROOM0#room-reset">${YS.icon('refresh')}重置设置</a>`:x.role!=='manager'||x.hasMetadata===false||x.readError?'':`<button class="remove" data-del="${code}">${YS.icon('trash')}移出场次</button>`}</div>
-      </details></div></article>`;
+        ${code==='ROOM0'?`<a href="/grader?room=ROOM0#room-reset">${YS.icon('refresh')}重置设置</a>`:!manage||x.hasMetadata===false||x.readError?'':`<button class="remove" data-del="${code}">${YS.icon('trash')}移出场次</button>`}</div>
+      </details>`:''}</div></article>`;
   }).join('');
 }
 function closeMenus(except){

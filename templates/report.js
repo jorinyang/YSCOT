@@ -125,9 +125,9 @@
       document.title=$('title').textContent='课堂报告 · '+data.room;
       $('stamp').textContent=(data.homework.scope==='all'?'全部轮次':'当前任务')+' · 已评 '+data.homework.scored+' 份 · 待评 '+data.homework.pending+' 份 · 统计截至 '+new Date(data.generatedAt).toLocaleString('zh-CN',{hour12:false});
       links(data.room);
-      $('csv').hidden=$('quizcsv').hidden=data.role!=='manager';
-      $('opsLink').hidden=data.role==='viewer';
-      if(data.role==='viewer'){
+      $('csv').hidden=$('quizcsv').hidden=!YSAccess.can(data.role,'export');
+      $('opsLink').hidden=!YSAccess.can(data.role,'operate');
+      if(!YSAccess.can(data.role,'operate')){
         $('roomLink').href='/home';
         $('roomLink').textContent='场次列表';
       }

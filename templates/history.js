@@ -145,7 +145,7 @@ window.YSHistory=(()=>{
     const data=await api('history/quiz',{id:x.id});
     const dlg=dialog({title:modeName(x.mode)+' · '+x.questionCount+' 道试题',kicker:date(x.publishedAt||x.at),wide:true,
       html:`<div class="st-row">
-        ${history.role==='manager'&&!data.summaryOnly?`<a class="btn sm ghost" href="${YSStudio.route('/api/quiz-export.csv?archive='+encodeURIComponent(x.id))}" data-export-round>导出本轮成绩</a>`:''}
+        ${YSAccess.can(history.role,'export')&&!data.summaryOnly?`<a class="btn sm ghost" href="${YSStudio.route('/api/quiz-export.csv?archive='+encodeURIComponent(x.id))}" data-export-round>导出本轮成绩</a>`:''}
         ${!data.published?'<button class="btn sm primary" data-publish-old>公布本轮成绩</button>':''}
         </div><div class="st-row"><input type="search" data-search aria-label="查找历史答卷" placeholder="学员姓名或尾号"><span class="st-hint" data-count></span></div>
         ${data.summaryOnly?'<p class="st-feedback" data-tone="warn">仅有成绩汇总，未找到原卷文件。</p>':''}

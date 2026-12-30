@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>场次入口 · 弈策课堂</title>
 <link rel="stylesheet" href="/ui.css"><link rel="stylesheet" href="/dialog.css"><link rel="stylesheet" href="/room.css">
-<script src="/ui.js"></script>
+<script src="/ui.js"></script><script src="/capabilities.js"></script>
 </head><body data-page="room">
 <header class="ys-head">
   <a class="ys-brand" href="/home"><span class="ys-logo">弈</span><strong>YSCOT</strong><span class="where">场次入口</span></a>
@@ -78,7 +78,7 @@ function renderRoom(data){
   ].map(([title,icon,page,hash])=>'<a class="ys-link" href="'+entryUrl(page)+hash+'" target="_blank" rel="noopener">'+YS.icon(icon)+title+'</a>').join('');
   const files=(data.files||[]).slice();
   if(data.frameworkUrl)files.push({name:'课程大纲网页',url:data.frameworkUrl});
-  $('roomFiles').textContent=files.length?'':'本场还没有课件，可在课程内容中上传 PPTX 或 HTML 文件。';
+  $('roomFiles').textContent=files.length?'':YSAccess.can(data.role,'manage')?'本场还没有课件，可在课程内容中上传 PPTX 或 HTML 文件。':'本场还没有课件，请联系场次负责人上传。';
   files.forEach(file=>{
     const link=document.createElement('a');
     const url=new URL(file.url,location.origin);
@@ -91,7 +91,7 @@ function renderRoom(data){
   const join=location.origin+entryUrl('join');
   $('joinurl').href=join;$('joinurl').textContent=join;
   $('roomBody').hidden=false;
-  const manage=data.role==='manager';
+  const manage=YSAccess.can(data.role,'manage');
   $('roomSettings').hidden=!manage||code==='ROOM0'||data.hasMetadata===false;
   $('setupLink').hidden=$('contentLink').hidden=!manage;
   $('inviteName').textContent=name;$('inviteFoot').textContent='场次码  '+code;
@@ -124,7 +124,7 @@ async function init(){
     if(!/^(?:[A-Z0-9]{4}|ROOM0)$/.test(code))throw Error('场次码有误');
     const room=(await YS.json('/api/rooms')).rooms.find(r=>r.code===code);
     if(!room||room.readError)throw Error('场次暂不可用');
-    if(room.role==='viewer'){location.replace('/report?room='+key);return}
+    if(!YSAccess.can(room.role,'operate')){location.replace(YSAccess.landing(room.role,code));return}
     renderRoom(room);
   }catch{
     $('roomBody').hidden=true;$('roomError').hidden=false;document.querySelector('.session-header').hidden=true;
