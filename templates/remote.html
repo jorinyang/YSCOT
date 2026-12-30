@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>讲师遥控器 · 弈策课堂</title>
 <link rel="stylesheet" href="/ui.css"><link rel="stylesheet" href="/dialog.css"><link rel="stylesheet" href="/remote.css">
-<script src="/ui.js"></script></head>
+<script src="/ui.js"></script><script src="/lesson-clock.js"></script></head>
 <body data-page="remote">
 <header class="ys-head">
   <a class="ys-brand" id="roomLink" href="/home"><span class="ys-logo">弈</span>遥控器<span id="room">—</span></a>
@@ -77,10 +77,10 @@
   </div>
   <div id="work" class="pad" hidden>
     <section><div class="section-cap"><h2>倒计时</h2><button class="btn ghost" data-view="workshop">投到大屏<i data-icon="upRight"></i></button></div>
-      <div class="digits" id="clock">--:--</div>
+      <div class="digits" id="clock">--:--</div><p id="clockLabel" class="hint">未开始</p>
       <label for="wsMin">设置时长（分钟）</label>
       <input id="wsMin" type="number" min="1" max="240" value="90" inputmode="numeric" required>
-      <div class="pair"><button class="btn primary" id="wsStart">开始计时</button><button class="btn" id="wsReset">重置计时</button></div>
+      <div class="three"><button class="btn primary" id="wsStart">开始计时</button><button class="btn" id="wsPause" disabled>暂停</button><button class="btn" id="wsReset">重置</button></div>
     </section>
     <section><div class="section-cap"><h2>行动卡与场景卡</h2><span id="wsStat" class="state"></span></div>
       <select id="cardSel" aria-label="选择卡片"></select><p id="cardBody" class="hint"></p>

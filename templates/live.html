@@ -72,10 +72,9 @@
     <div class="card hidden" id="matCard"><div class="hw-head"><b>课程素材</b><span class="small" id="matCount"></span></div><div id="matList" class="small"></div></div>
 
     <div class="card hidden" id="wsCard">
-      <div class="hw-head"><b id="wsHeadTitle">工作坊任务卡</b><span class="small" id="wsHeadMeta"></span></div>
-      <div id="activeCard" style="margin-bottom:10px"></div>
-      <div id="wsList"></div>
-      <p class="small" id="wsHint" style="margin-top:6px">每关一张：先看「输入」给它什么，再看「动作」让它干什么，最后按「验收线」自查。</p>
+      <div class="hw-head"><b id="wsHeadTitle">工作坊</b><span class="small" id="wsHeadMeta"></span></div>
+      <div id="activeCard"></div>
+      <div class="pill" id="workshopTime" hidden></div>
     </div>
 
     <div class="card" id="hwCard" style="display:none">
@@ -90,7 +89,7 @@
   </section>
 </main>
 <div id="hwToast" role="status" aria-live="polite"></div>
-<script src="/ui.js"></script>
+<script src="/ui.js"></script><script src="/lesson-clock.js"></script>
 <script src="/wave.js"></script>
 <script src="/dialog.js"></script>
 <script src="/live.js"></script>

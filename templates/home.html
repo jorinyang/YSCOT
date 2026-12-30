@@ -189,11 +189,19 @@ function filteredRooms(){
     return !kw||[x.code,x.title,x.project,x.city,x.province].join(' ').toLowerCase().includes(kw);
   });
 }
+function activityText(x){
+  return [(x.live||[]).length?'互动 · '+x.live.join('、'):'',x.clock==='paused'?'计时暂停':'',
+    x.collecting?'仍在收件':'',x.grading?'作业待评 '+x.grading:'',x.reviewing?'答卷待阅 '+x.reviewing:'',
+    x.corrections?'更正申请 '+x.corrections:''].filter(Boolean).join('　');
+}
 function when(x){
   if(x.readError)return ['记录待核',''];
   if(x.hasMetadata===false&&x.code!=='ROOM0')return ['信息待核',''];
   if(x.active&&x.date===todayISO()) return ['互动中','live'];
   if(x.active&&x.date&&x.date<todayISO())return ['往期 · 未关闭',''];
+  if(x.active)return ['互动中','live'];
+  if(x.collecting)return ['收件中','live'];
+  if(x.pending)return ['待复核','today'];
   if(!x.date) return [x.code==='ROOM0'?'默认场次':'未排期',''];
   if(x.date===todayISO())return ['今天','today'];
   return x.date>todayISO()?['即将开始','future']:['往期',''];
@@ -230,7 +238,7 @@ function renderRooms(){
     const code=esc(x.code), url=encodeURIComponent(x.code),desc=esc(roomTitle(x));
     const [label,kind]=when(x);
     return `<article class="room-line">
-      <div class="room-name"><a href="/room?code=${url}">${desc}</a><code>${code}</code></div>
+      <div class="room-name"><a href="/room?code=${url}">${desc}</a><code>${code}</code>${activityText(x)?`<small class="room-activity">${esc(activityText(x))}</small>`:''}</div>
       <time>${esc(x.date||'待定')}</time><span class="place">${esc(locationText(x))}</span>
       <span class="students">${Number(x.students||0)} 人</span><span class="phase ${kind}">${label}</span>
       <div class="row-actions"><a href="/room?code=${url}">进入</a>${x.role==='manager'?`<a href="/room-setup?code=${url}">课程内容</a>`:`<a href="/screen?room=${url}">授课大屏</a>`}

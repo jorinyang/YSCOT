@@ -1,7 +1,6 @@
 var API=(window.YSCOT_API||'');
 var ROOM=(new URLSearchParams(location.search).get('room')||'').toUpperCase();
 (function(){var f=window.fetch.bind(window);window.fetch=function(u,o){if(typeof u==='string'&&u.indexOf('/api/')===0&&ROOM&&u.indexOf('room=')<0)u+=(u.indexOf('?')>=0?'&':'?')+'room='+encodeURIComponent(ROOM);return f(u,o)}})();
-var MAT='/materials/';
 var KEY='camp_live_v4_'+ROOM;
 var inClass=false,joining=false,uploading=false,refreshId=0,refreshing=false;
 var preview=new URLSearchParams(location.search).get('preview')==='1';
@@ -17,14 +16,6 @@ function loadDraft(qz){
   try{quizPick=JSON.parse(sessionStorage.getItem(next)||'{}')||{}}catch(e){quizPick={}}
 }
 function saveQuizPick(){try{sessionStorage.setItem(QUIZPICK_KEY,JSON.stringify(quizPick))}catch(e){}}
-var WS=[
- {t:'T1 活动策划方案',p:'20 分',inp:'需求要点 + 往期方案',act:'框架生成 / 内容填充 / 风险审查',out:'可送审方案',ok:'六要素齐全、可执行',files:[['T1 任务简报','t1-brief.md']]},
- {t:'T2 表格协作',p:'20 分',inp:'报名表 / 对账表等原始表',act:'清洗 / 校验 / 统计 / 透视',out:'干净数据 + 汇总表',ok:'数值可复核',files:[['T2 报名表示例','t2-sample.csv'],['T2 规则卡','t2-rules.md']]},
- {t:'T3 汇报与推介 PPT',p:'15 分',inp:'素材包（《目标剧目》等）',act:'结构生成 / 文案精炼 / 排版',out:'成稿 PPT',ok:'叙事线清晰、可直接讲',files:[['T3 素材包','t3-pack.md']]},
- {t:'T4 对外宣传',p:'10 分 + 加分',inp:'活动素材 + 参考片',act:'选题 / 脚本 / 分镜 /（成片）',out:'宣传物料包',ok:'符合传播逻辑',files:[['T4 任务卡','t4-brief.md'],['T4 参考素材','t4-reference.md']]},
- {t:'T5 项目协作',p:'15 分',inp:'项目信息、人员、资料',act:'建项目 / 拆任务 / 排期 / 归档',out:'项目工作台',ok:'责任到人、进度可视',files:[['T5 任务简报','t5-brief.md'],['T5 项目信息','t5-info.md']]},
- {t:'T6 对外核对',p:'20 分',inp:'多方账目与资料',act:'交叉比对 / 差异定位',out:'对账差异报告',ok:'差异全找到、口径清楚',files:[['T6 核对规则','t6-rules.md'],['T6 结算单 A','t6-settlement-a.csv'],['T6 结算单 B','t6-settlement-b.csv']]}
-];
 function isSafariDownload(){var ua=navigator.userAgent||'';return /Macintosh/.test(ua)&&/Safari/.test(ua)&&!/Chrome|Chromium|CriOS|Edg|OPR|Android/i.test(ua)}
 function sleepMs(ms){return new Promise(function(r){setTimeout(r,ms)})}
 async function safariRangeDownload(url,name){
@@ -417,17 +408,15 @@ async function uploadFiles(queue,taskRevision){
   if(failed.length)showHwToast('已提交 '+count+' 份，另有 '+failed.length+' 份未成功。'+(failed[0]==='Failed to fetch'?'请检查网络后重试。':failed[0]),true);
   else{showHwToast('已提交 '+count+' 份作业');YS.cascade($('hwList').querySelectorAll('.work-receipt'));}
 }
-function renderWs(){
-  var _wsLimit=Math.max(1,Math.min(6,Number(stateData&&stateData.hwCount)||6));
-  $('wsList').innerHTML=WS.slice(0,_wsLimit).map(function(w){
-    return '<div class="ws"><div class="ws-h"><b>'+w.t+'</b><span class="pill">'+w.p+'</span></div>'+
-      '<div class="ws-row"><b>输入</b><span>'+w.inp+'</span></div>'+
-      '<div class="ws-row"><b>动作</b><span>'+w.act+'</span></div>'+
-      '<div class="ws-row"><b>产物</b><span>'+w.out+'</span></div>'+
-      '<div class="ws-row"><b>验收线</b><span>'+w.ok+'</span></div>'+
-      (w.files&&w.files.length?('<div class="ws-files">'+w.files.map(function(f){return '<a href="'+MAT+f[1]+'" download>'+f[0]+'</a>'}).join('')+'</div>'):'')+'</div>';
-  }).join('');
+function classroomTime(){
+  const t=YSLessonClock.read(stateData?.timer);
+  const clock=$('workshopTime');
+  if(!clock)return;
+  clock.hidden=t.status==='idle';
+  const text=t.label+' · '+t.clock;
+  if(clock.textContent!==text)clock.textContent=text;
 }
+setInterval(classroomTime,500);
 function render(){
   if(!stateData||!stateData.me)return;
   var m=stateData.me;
@@ -516,16 +505,18 @@ function render(){
   }
   var wso=!!(stateData&&stateData.workshopOpen);
   var cd=stateData&&stateData.card;
-  var ac=document.getElementById('activeCard');
-  if(ac&&updated(ac,cd)){ ac.innerHTML=cd?('<div style="border:1px solid rgba(203,247,78,.4);border-radius:12px;padding:10px 12px;background:rgba(203,247,78,.06)"><div class="small" style="color:#CBF74E">'+escHtml((cd.type||'行动卡'))+'</div><b style="font-size:15px">'+escHtml(cd.theme)+'</b><div class="small" style="margin-top:6px;white-space:pre-wrap">'+escHtml((cd.content||''))+'</div>'+(cd.attrs?'<div class="small muted" style="margin-top:6px">'+escHtml(cd.attrs)+'</div>':'')+'</div>'):''; }
-  var hasCard=!!cd;
-  var wsh=document.getElementById('wsHeadTitle'), wsm=document.getElementById('wsHeadMeta'), wsn=document.getElementById('wsHint'), wsl=document.getElementById('wsList');
-  if(wsh)wsh.textContent=hasCard?'工作坊场景':'工作坊任务卡';
-  if(wsm)wsm.textContent=hasCard?'讲师已推送卡片':Math.min(6,Number(stateData.hwCount)||6)+' 项任务';
-  if(wsn)wsn.style.display=hasCard?'none':'';
-  if(wsl)wsl.style.display=hasCard?'none':'';
-  $('wsCard').classList.toggle('hidden',!wso);
-  if(wso&&!hasCard&&updated(wsl,stateData.hwCount))renderWs();
+  const ac=$('activeCard');
+  if(updated(ac,cd)){
+    ac.innerHTML=cd?`<div class="live-action">
+      <div class="small">${escHtml(cd.type||'行动卡')}</div><b>${escHtml(cd.theme)}</b>
+      <p>${escHtml(cd.content)}</p><span class="small">${escHtml(cd.attrs||'')}</span>
+      ${(cd.files||[]).map(([label,name])=>`<a href="/materials/${encodeURIComponent(name)}" download>${escHtml(label)}</a>`).join('')}
+      </div>`:'<p class="small">等待讲师推送行动卡或场景卡</p>';
+    if(cd)YS.reveal(ac);
+  }
+  classroomTime();
+  $('wsHeadMeta').textContent=cd?'已推送':wso?'待推送':'';
+  $('wsCard').classList.toggle('hidden',!wso&&(!stateData.timer||stateData.timer.status==='idle'));
   var p=stateData.poll||{};
   $('pollCard').classList.toggle('hidden',!p.active||!!p.voted);
   if(p.active&&!p.voted){

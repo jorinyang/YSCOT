@@ -185,3 +185,11 @@ dialog.st-dialog[open]{display:flex;flex-direction:column}
 .proposal-pair p{white-space:pre-wrap;overflow-wrap:anywhere;margin-block:4px;font-size:14px}
 @media(max-width:600px){.review-notes,.personal-draft,.review-proposal{padding:10px}.proposal-pair{gap:6px}.proposal-pair>div{padding:8px}}
 @media(max-width:380px){.proposal-pair{grid-template-columns:1fr}}
+
+.studio-card{padding:14px 16px;margin-block:9px;border-radius:14px;border:1px solid var(--line);overflow-wrap:anywhere}
+.studio-card[data-live=true]{border-color:var(--lime);background:#b7e65509}
+.studio-card p{white-space:pre-wrap;color:var(--ink2);line-height:1.7;margin:8px 0}
+.studio-card .rowflex{margin-top:10px;flex-wrap:wrap;gap:8px}
+#wsTimer{font-variant-numeric:tabular-nums}
+#wsTimer[data-time=paused]{color:#ffd995}
+#wsTimer[data-time=running]{color:var(--lime)}

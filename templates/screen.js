@@ -167,13 +167,13 @@
   function tick(){
     if(view!=='workshop')return;
     const timer=lastData?.timer||{};
-    const time=timer.running?Math.max(0,Math.ceil((timer.endAt-Date.now())/1000)):0;
-    const label=timer.running?String(Math.floor(time/60)).padStart(2,'0')+':'+String(time%60).padStart(2,'0'):'--:--';
+    const current=YSLessonClock.read(timer);
+    const {seconds:time,clock:label}=current;
     if($('wsClock').textContent!==label){
       $('wsClock').textContent=label;
-      if(timer.running&&time<=10)YS.pop($('wsClock'));
+      if(current.status==='running'&&time<=10)YS.pop($('wsClock'));
     }
-    $('wsStatus').textContent=!timer.running?'等待开始计时':time?'倒计时进行中':'时间到';
+    $('wsStatus').textContent=({idle:'等待开始计时',running:'倒计时进行中',paused:'已暂停',finished:'时间到'})[current.status];
     $('minutes').style.strokeDashoffset=String(time?60-(time%60||60):60);
   }
   function workshop(d,changed){

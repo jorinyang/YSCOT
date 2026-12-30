@@ -10,6 +10,8 @@ import { spawnSync } from 'node:child_process';
 import Rules from './assessment-rules.js';
 import {classroomMetrics, quizGroupStats, reportSummary, scopeOf} from './metrics.mjs';
 import * as Assessment from './assessment.mjs';
+import Clock from './lesson-clock.js';
+import {activeCard,activity,changeCard,changeTimer,sampleCards} from './workshop.mjs';
 import * as Outlines from './outlines.mjs';
 import * as Catalog from './catalog.mjs';
 import * as Learning from './learning.mjs';
@@ -149,7 +151,8 @@ function saveRoom(code,st){
   const tmp=f+'.'+crypto.randomUUID()+'.tmp';
   try{
     const mode=fs.statSync(f,{throwIfNoEntry:false})?.mode & 0o777 || 0o600;
-    fs.writeFileSync(tmp,JSON.stringify(st),{mode});
+    const finished=st.timer?.running&&!Clock.state(st.timer).running;
+    fs.writeFileSync(tmp,JSON.stringify(finished?{...st,timer:Clock.state(st.timer)}:st),{mode});
     fs.renameSync(tmp,f);
     totalsByRoom.delete(code);
   }finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp);}
@@ -175,7 +178,7 @@ function listRooms(teacher){
     if(!role)return;
     let st;
     try{st=loadRoom(code);}catch{st={readError:true};}
-    out.push({code,role,readError:!!st.readError,hasMetadata:fs.existsSync(roomMetaFile(code)),title:meta.title||('课堂 '+code),city:meta.city||'',date:meta.date||'',owner:meta.owner||'',province:meta.province||'',project:meta.project||'',files:(meta.files||[]).map(function(f){return Object.assign({},f,{url:'/api/room/file?name='+encodeURIComponent(f.stored)+'&room='+encodeURIComponent(code)})}),frameworkUrl:meta.frameworkUrl||'',createdAt:meta.createdAt||'',students:Object.keys(st.students||{}).length,active:!!(st.poll&&st.poll.active)||!!(st.quiz&&st.quiz.paper&&st.quiz.paper.active)});
+    out.push({code,role,readError:!!st.readError,hasMetadata:fs.existsSync(roomMetaFile(code)),title:meta.title||('课堂 '+code),city:meta.city||'',date:meta.date||'',owner:meta.owner||'',province:meta.province||'',project:meta.project||'',files:(meta.files||[]).map(function(f){return Object.assign({},f,{url:'/api/room/file?name='+encodeURIComponent(f.stored)+'&room='+encodeURIComponent(code)})}),frameworkUrl:meta.frameworkUrl||'',createdAt:meta.createdAt||'',students:Object.keys(st.students||{}).length,...activity(st)});
   };
   one(DEFAULT_ROOM);
   if(fs.existsSync(ROOMS_DIR)) fs.readdirSync(ROOMS_DIR).forEach(function(d){ if(validRoom(d)&&d!==DEFAULT_ROOM) one(d); });
@@ -194,7 +197,7 @@ function createRoom(title, city, date, owner, province, project, sample=false){
   delete roomCache[code];totalsByRoom.delete(code);clearRoomMetaCache(code);
   fs.writeFileSync(roomMetaFile(code), JSON.stringify({title:t,city:c,date:d,province:prov,project:pj,owner:owner||'',createdAt:new Date().toISOString()},null,1));
   const initial=blank();
-  if(sample===true){initial.tasks=structuredClone(Rules.defaults);initial.config.exampleCourse=true;}
+  if(sample===true){initial.tasks=structuredClone(Rules.defaults);initial.config.exampleCourse=true;initial.cards=sampleCards();}
   else initial.config.hwCount=0;
   saveRoom(code,initial);
   return code;
@@ -443,6 +446,13 @@ async function modelChat(messages,maxTokens,json,cfg=modelCfg()){
     if(typeof content!=='string'||!content.trim())return {ok:false,error:'模型未返回正文，请重试或改用其他模型'};
     return {ok:true,content,ms:Date.now()-t0,model:cfg.model};
   }catch(e){return {ok:false,error:e.name==='TimeoutError'?'模型请求超时，请减少素材或重试':'模型服务暂不可用，请检查连接和返回格式'};}
+}
+function updateClock(b){
+  const timer=changeTimer(state.timer,b);
+  const patch={timer};
+  if(['start','restart'].includes(b.action))patch.config={...state.config,wsMinutes:timer.duration/60000};
+  applyPatch(patch);
+  return Clock.state(timer);
 }
 function preparePoll(question,options){
   const q=Rules.text(question);
@@ -700,11 +710,11 @@ function studentView(k,scope){
     tasksCount:hwCountOn(),
     pastTasks:Object.values(state.retiredTasks||{}).map(t=>({id:t.id,title:t.title,rootId:t.rootId||t.id,versionNo:t.versionNo||1,pts:t.pts})),
     roll:(function(){var r=state.roll||{};return {active:!!r.active,name:r.name||'',selected:!!(r.active&&r.key===k)};})(),
-    card:(function(){ if(!(state.config&&state.config.workshopOpen)) return null; var c=(state.cards||[]).filter(function(x){return x.id===state.config.activeCard})[0]; return c?{theme:c.theme,type:c.type,content:c.content,attrs:c.attrs}:null; })(),
+    card:activeCard(ctxState()),
     materialOpen:!!(state.config&&state.config.materialOpen),
     materials:!state.config?.materialOpen?[]:(function(){var out=[];try{var m=cachedRoomMeta(ctxRoom());out=(m.files||[]).filter(function(f){return f.released!==false}).map(function(f){return {name:f.name,url:'/api/room/file?name='+encodeURIComponent(f.stored)+'&room='+encodeURIComponent(ctxRoom())+'&download=1&filename='+encodeURIComponent(f.name)}})}catch(e){}; (state.materials||[]).filter(visible).forEach(function(x){out.push({name:x.name,url:x.url,type:x.type||''})}); return out})(),
     tasks:state.tasks?.length?studentTasks():[],assignmentGuide:state.tasks?.length?undefined:studentTasks(),
-    timer:{running:!!(state.timer&&state.timer.running),endAt:(state.timer&&state.timer.endAt)||0,left:(state.timer&&state.timer.running)?Math.max(0,state.timer.endAt-Date.now()):0},
+    timer:Clock.state(state.timer),
     buzz:{enabled:!!(state.buzz&&state.buzz.enabled),running:!!(state.buzz&&state.buzz.running),winner:(state.buzz&&state.buzz.winner)||'',winnerKey:(state.buzz&&state.buzz.winnerKey)||'',won:!!(state.buzz&&state.buzz.winnerKey&&state.buzz.winnerKey===k),round:(state.buzz&&state.buzz.round)||0},
     quiz:studentExam(k),
     groupCounts: groupCounts(),
@@ -723,7 +733,7 @@ function remoteView(){
   const paper=quiz.paper||{}, timer=state.timer||{}, roll=state.roll||{};
   const groups=Object.keys(state.groups||{}).map(function(g){return {id:g,name:(state.groups[g]&&state.groups[g].name)||g,perf:Number((state.groups[g]&&state.groups[g].perf)||0)}});
   const cards=(state.cards||[]).map(function(c){return {id:c.id,theme:c.theme,type:c.type}});
-  const active=(state.cards||[]).filter(function(c){return c.id===cfg.activeCard})[0]||null;
+  const active=activeCard(ctxState());
   return {
     ok:true,room:ctxRoom(),title:roomTitle,materialOpen:!!cfg.materialOpen,hwOpen:!!cfg.hwOpen,groupsEnabled:groupsOn(),reviewEnabled:reviewOn(),hwCount:hwCountOn(),screenView:cfg.screenView||'data',screenDataTab:cfg.screenDataTab||'base',
     screenView:cfg.screenView||'data',workshopOpen:!!cfg.workshopOpen,
@@ -732,7 +742,7 @@ function remoteView(){
     poll:{active:!!poll.active,question:poll.question||'',options:poll.options||[],count:Object.keys(poll.votes||{}).length,results:poll.results||{},startedAt:poll.startedAt||''},
     buzz:{enabled:!!buzz.enabled,running:!!buzz.running,winner:buzz.winner||'',winnerKey:buzz.winnerKey||'',round:buzz.round||0},
     quiz:{...remoteExam(),active:!!paper.active,mode:paper.mode||(quiz.config&&quiz.config.mode)||'',count:paper.count||((paper.questions||[]).length),answered:Object.keys(quiz.answers||{}).length,bank:{choice:((quiz.bank||{}).choice||[]).length,judge:((quiz.bank||{}).judge||[]).length,blank:((quiz.bank||{}).blank||[]).length,short:((quiz.bank||{}).short||[]).length}},
-    timer:{running:!!timer.running,endAt:timer.endAt||0,left:timer.running?Math.max(0,(timer.endAt||0)-Date.now()):0,workshopOpen:!!cfg.workshopOpen},
+    timer:{...Clock.state(timer),workshopOpen:!!cfg.workshopOpen},
     activeCard:active?{id:active.id,theme:active.theme,type:active.type,content:active.content}:null,
     cards:cards,
     presets:(state.votePresets||[]).map(function(v){return {id:v.id,question:v.question,options:v.options}})
@@ -782,7 +792,7 @@ function controllerView(){
     ok:true,room:v.room,courseFiles:courseFiles(),
     config:{
       screenView:v.screenView,screenDataTab:v.screenDataTab,materialOpen:v.materialOpen,
-      workshopOpen:v.workshopOpen,wsMinutes:cfg.wsMinutes,slide:Number(cfg.slide)||0,
+      workshopOpen:v.workshopOpen,activeCard:v.activeCard?.id||'',wsMinutes:cfg.wsMinutes,slide:Number(cfg.slide)||0,
       courseFile:cfg.courseFile||'',coursePages:cfg.coursePages||0
     },
     studentCount:Object.keys(state.students||{}).length,
@@ -813,7 +823,7 @@ function adminView(fileStatus=false,compact=false,scope,teacher){
     const p=k.split('||'),st=state.students[p[0]]||{},sub=state.submissions[k];
     if(compact)return {task:p[1]};
     return {key:k,studentKey:p[0],name:st.name||p[0],tail:st.tail||'',task:p[1],slot:fileStatus?reviewSlot(ctxState(),'homework',k,teacher):undefined,basis:fileStatus?Assessment.basis(ctxState(),sub,p[1]):undefined,text:sub.text||'',note:sub.note||'',reviews:fileStatus?(sub.reviews||[]).slice(-3).map(r=>({at:r.at,by:r.by,reason:r.reason,previous:{total:r.previous?.total,feedback:r.previous?.feedback}})):undefined,jsonScore:sub.jsonScore,partial:!!sub.partial,revision:fileStatus?Assessment.submissionVersion(ctxState(),k):undefined,fileName:sub.fileName||'',q1:sub.q1||'',q2:sub.q2||'',q3:sub.q3||'',files:fileStatus?gradingFiles(sub,p[0]):sub.files||[],at:sub.at,manual:sub.manual||[],score:sub.score||null}; });
-  return {ok:true,homework:work,courseFiles:courseFiles(),timer:state.timer||null,workshopOpen:!!(state.config&&state.config.workshopOpen),quiz:quizInfo,model:publicModel(),config:{...state.config,model:undefined},taskRevision:Assessment.taskVersion(ctxState()),retiredTasks:state.retiredTasks||{},groupsEnabled:groupsOn(),reviewEnabled:reviewOn(),hwCount:hwCountOn(),votePresets:state.votePresets||[],cards:state.cards||[],materials:state.materials||[],rubrics:state.rubrics||{},activeCard:(state.config&&state.config.activeCard)||'',activeCardData:(function(){var c=(state.cards||[]).filter(function(x){return x.id===(state.config&&state.config.activeCard)})[0];return c?{theme:c.theme,type:c.type,content:c.content,attrs:c.attrs}:null;})(),tasks:state.tasks||[],hwOpen:!!(state.config&&state.config.hwOpen),buzz:state.buzz||{enabled:false,running:false,winner:''},students:Array.from(members,([key,score])=>({...state.students[key],key,...score})),groups,counts,roll:state.roll||{active:false},poll:{active:state.poll.active,question:state.poll.question,options:state.poll.options,votes:state.poll.votes,results,startedAt:state.poll.startedAt},submissions:subs,updatedAt:state.updatedAt};
+  return {ok:true,homework:work,courseFiles:courseFiles(),timer:Clock.state(state.timer),workshopOpen:!!(state.config&&state.config.workshopOpen),quiz:quizInfo,model:publicModel(),config:{...state.config,model:undefined},taskRevision:Assessment.taskVersion(ctxState()),retiredTasks:state.retiredTasks||{},groupsEnabled:groupsOn(),reviewEnabled:reviewOn(),hwCount:hwCountOn(),votePresets:state.votePresets||[],cards:state.cards||[],materials:state.materials||[],rubrics:state.rubrics||{},activeCard:(state.config&&state.config.activeCard)||'',activeCardData:(function(){var c=(state.cards||[]).filter(function(x){return x.id===(state.config&&state.config.activeCard)})[0];return c?{theme:c.theme,type:c.type,content:c.content,attrs:c.attrs}:null;})(),tasks:state.tasks||[],hwOpen:!!(state.config&&state.config.hwOpen),buzz:state.buzz||{enabled:false,running:false,winner:''},students:Array.from(members,([key,score])=>({...state.students[key],key,...score})),groups,counts,roll:state.roll||{active:false},poll:{active:state.poll.active,question:state.poll.question,options:state.poll.options,votes:state.poll.votes,results,startedAt:state.poll.startedAt},submissions:subs,updatedAt:state.updatedAt};
 }
 /* 【JSON 解读模块·临时】解析考试结果 JSON，提取评分（总分/等级/姓名/提示次数/各题得分）。
    通用字段名匹配（中/英），兼容不同 JSON 结构；解析不出的字段留 null，raw 保留原始 JSON。
@@ -864,7 +874,7 @@ function mcpToolDefs(){
 
 ,
     {name:'remote.state',description:'读取遥控器状态：投票、抢答、答题、计时、分组、卡片、素材/作业开关。语音控制前先查状态。',inputSchema:{type:'object',properties:{room:{type:'string'}},required:['room']}},
-    {name:'remote.control',description:'执行遥控器操作，适合语音/Agent：material.open/close/toggle、hw.open/close/toggle、screen.set、group.score、roll.start/stop、poll.start/stop、buzz.enable/disable/start/reset、quiz.start/close、timer.start/pause/reset、workshop.open/close、card.push/withdraw。',inputSchema:{type:'object',properties:{room:{type:'string'},action:{type:'string',enum:['material.open','material.close','material.toggle','hw.open','hw.close','hw.toggle','screen.set','group.score','roll.start','roll.stop','poll.start','poll.stop','buzz.enable','buzz.disable','buzz.start','buzz.reset','quiz.start','quiz.close','timer.start','timer.pause','timer.reset','workshop.open','workshop.close','card.push','card.withdraw']},group:{type:'string'},delta:{type:'number'},view:{type:'string',enum:['course','data','report','workshop']},presetId:{type:'string'},question:{type:'string'},options:{type:'array',items:{type:'string'}},cardId:{type:'string'},id:{type:'string'},minutes:{type:'number'},planRevision:{type:'string'},materialRevision:{type:'string'},mode:{type:'string',enum:['random','seq']},counts:{type:'object'},scores:{type:'object'}},required:['room','action']}}
+    {name:'remote.control',description:'执行遥控器操作，适合语音/Agent：material.open/close/toggle、hw.open/close/toggle、screen.set、group.score、roll.start/stop、poll.start/stop、buzz.enable/disable/start/reset、quiz.start/close、timer.start/restart/pause/resume/reset、workshop.open/close、card.push/withdraw。',inputSchema:{type:'object',properties:{room:{type:'string'},action:{type:'string',enum:['material.open','material.close','material.toggle','hw.open','hw.close','hw.toggle','screen.set','group.score','roll.start','roll.stop','poll.start','poll.stop','buzz.enable','buzz.disable','buzz.start','buzz.reset','quiz.start','quiz.close','timer.start','timer.restart','timer.pause','timer.resume','timer.reset','workshop.open','workshop.close','card.push','card.withdraw']},group:{type:'string'},delta:{type:'number'},view:{type:'string',enum:['course','data','report','workshop']},presetId:{type:'string'},question:{type:'string'},options:{type:'array',items:{type:'string'}},cardId:{type:'string'},id:{type:'string'},minutes:{type:'number'},timerRevision:{type:'string'},planRevision:{type:'string'},materialRevision:{type:'string'},mode:{type:'string',enum:['random','seq']},counts:{type:'object'},scores:{type:'object'}},required:['room','action']}}
   ];
 }
 function mcpHelpHtml(){
@@ -1029,17 +1039,11 @@ async function mcpHandle(msg, mcpTeacher, mcpBase){
           }
         }
         else if(act.indexOf('timer.')===0){
-          state.timer=state.timer||{running:false,endAt:0,duration:0};
-          if(act==='timer.start'){const min=Math.max(1,Math.min(240,Number(a.minutes)||90));state.timer={running:true,endAt:Date.now()+min*60000,duration:min*60000};}
-          else if(act==='timer.pause'){state.timer.running=false;state.timer.endAt=0;}
-          else if(act==='timer.reset'){state.timer={running:false,endAt:0,duration:0};}
-          else return bad('timer 动作不支持：'+act);
-          save();
+          updateClock({action:act.slice(6),minutes:a.minutes,revision:a.timerRevision});
         }
-        else if(act==='workshop.open'||act==='workshop.close'||act==='card.push'||act==='card.withdraw'){
-          if(act==='workshop.open'){state.config.workshopOpen=true;save();}
-          else if(act==='workshop.close'||act==='card.withdraw'){state.config.workshopOpen=false;state.config.activeCard='';save();}
-          else{const cid=String(a.cardId||a.id||'');const card=(state.cards||[]).filter(function(c){return c.id===cid})[0];if(!card)return bad('卡片不存在：'+cid);state.config.activeCard=cid;state.config.workshopOpen=true;save();}
+        else if(['workshop.open','workshop.close','card.push','card.withdraw'].includes(act)){
+          const action=act==='workshop.open'?'wait':act==='card.push'?'push':'withdraw';
+          applyPatch(changeCard(ctxState(),action,String(a.cardId||a.id||'')));
         }
         else return bad('不支持的遥控器动作：'+act);
         return reply({content:[{type:'text',text:JSON.stringify({ok:true,action:act,room:room,state:remoteView()})}]});
@@ -1504,12 +1508,12 @@ function screenView(scope){
     groups,
     students:_students.length,individualTop:_indivTop,
     files:(_meta.files||[]).filter(onProjector).map(function(f){return {name:f.name,url:'/api/room/file?name='+encodeURIComponent(f.stored)+'&room='+encodeURIComponent(ctxRoom())}}),
-    timer:{running:!!(state.timer&&state.timer.running),endAt:(state.timer&&state.timer.endAt)||0,left:(state.timer&&state.timer.running)?Math.max(0,state.timer.endAt-Date.now()):0},
+    timer:Clock.state(state.timer),
     poll:{active:!!poll.active,question:poll.question||'',options:poll.options||[],results,count:Object.keys(poll.votes||{}).length},
     buzz:{enabled:!!(state.buzz&&state.buzz.enabled),running:!!(state.buzz&&state.buzz.running),winner:(state.buzz&&state.buzz.winner)||'',winnerKey:(state.buzz&&state.buzz.winnerKey)||'',round:(state.buzz&&state.buzz.round)||0},
     quiz:paper?{active:!!paper.active,published:paper.published!==false,count:paper.questions.length,points:Rules.sum(paper.questions.map(q=>q.score)),answered:Object.keys(quiz.answers||{}).length,graded:_quizVals.length,pending:Object.keys(quiz.answers||{}).length-_quizVals.length,avg:Rules.mean(Rules.sum(_quizVals.map(a=>a.score)),_quizVals.length),top:_quizTop,groups:quizGroupStats({...ctxState(),quiz})}:null,
     homework:work,
-    activeCard:(cfg.activeCard||''),activeCardData:(function(){var c=(state.cards||[]).filter(function(x){return x.id===cfg.activeCard})[0];return c?{theme:c.theme,type:c.type,content:c.content,attrs:c.attrs}:null})()
+    activeCard:activeCard(ctxState())?.id||'',activeCardData:activeCard(ctxState())
   };
 }
 function sendFileStream(req,res,filePath,displayName,contentType,attachment){
@@ -1590,8 +1594,7 @@ async function serve(req,res){
   if(!authorize(req,res,u))return;
   if(roomQ && validRoom(roomQ)) res.setHeader('Set-Cookie','gtsc_room='+roomQ+'; Path=/; SameSite=Lax');
   if(p==='/embed.js'){
-    const js="(function(){var s=document.currentScript;var room=(s.getAttribute('data-room')||'').toUpperCase();var w=s.getAttribute('data-widget')||'poll';var h=Number(s.getAttribute('data-height')||360);var f=document.createElement('iframe');f.src='/embed?room='+room+'&widget='+w;f.style.cssText='width:100%;height:'+h+'px;border:0;border-radius:12px;background:#081813';s.parentNode.insertBefore(f,s.nextSibling);})();";
-    return send(res,200,js,'text/javascript; charset=utf-8');
+    return send(res,200,fs.readFileSync(path.join(__dirname,'embed.js')),'text/javascript; charset=utf-8');
   }
   if(p==='/embed') return send(res,200,fs.readFileSync(path.join(__dirname,'embed.html')),'text/html; charset=utf-8');
   if((p==='/rooms'||p==='/rooms.html') && req.method==='GET'){
@@ -2414,11 +2417,13 @@ async function serve(req,res){
         }
         if(p==='/api/admin/cards'){
           state.cards=state.cards||[];
-          if(b.action==='add'){ var c={id:'c-'+Date.now().toString(36),theme:String(b.theme||'').trim(),type:String(b.type||'行动卡'),content:String(b.content||'').trim(),attrs:String(b.attrs||'').trim()}; if(!c.theme) return send(res,400,{ok:false,error:'主题必填'}); state.cards.push(c); save(); return send(res,200,{ok:true,list:state.cards}); }
+          if(b.action==='add'){ var c={id:'c-'+crypto.randomUUID(),theme:String(b.theme||'').trim(),type:String(b.type||'行动卡'),content:String(b.content||'').trim(),attrs:String(b.attrs||'').trim()}; if(!c.theme) return send(res,400,{ok:false,error:'主题必填'}); state.cards.push(c); save(); return send(res,200,{ok:true,list:state.cards}); }
           if(b.action==='update'){ var cardU=state.cards.filter(function(x){return x.id===b.id})[0]; if(!cardU) return send(res,404,{ok:false,error:'卡片不存在'}); ['theme','type','content','attrs'].forEach(function(k){ if(b[k]!==undefined)cardU[k]=String(b[k]||'').trim(); }); save(); return send(res,200,{ok:true,list:state.cards}); }
-          if(b.action==='delete'){ state.cards=state.cards.filter(function(x){return x.id!==b.id}); if(state.config&&state.config.activeCard===b.id)state.config.activeCard=''; save(); return send(res,200,{ok:true,list:state.cards}); }
-          if(b.action==='push'){ var c2=state.cards.filter(function(x){return x.id===b.id})[0]; if(!c2) return send(res,404,{ok:false,error:'卡片不存在'}); state.config=state.config||{}; state.config.activeCard=b.id; state.config.workshopOpen=true; save(); return send(res,200,{ok:true,activeCard:b.id}); }
-          if(b.action==='withdraw'){ state.config=state.config||{}; state.config.activeCard=''; state.config.workshopOpen=false; save(); return send(res,200,{ok:true}); }
+          if(['delete','push','withdraw'].includes(b.action)){
+            const patch=changeCard(ctxState(),b.action,b.id);
+            applyPatch(patch);
+            return send(res,200,{ok:true,list:state.cards,activeCard:patch.config.activeCard,workshopOpen:patch.config.workshopOpen});
+          }
           return send(res,200,{ok:true,list:state.cards});
         }
         if(p==='/api/admin/material'){
@@ -2450,11 +2455,8 @@ async function serve(req,res){
           save();return send(res,200,{ok:true,slide:n,courseFile:cfg.courseFile||'',pages:cfg.coursePages||0,courseRevision:cfg.courseRevision});
         }
         if(p==='/api/admin/timer'){
-          state.timer=state.timer||{running:false,endAt:0,duration:0};
-          if(b.action==='start'){ const min=Math.max(1,Math.min(240,Number(b.minutes)||90)); state.timer={running:true,endAt:Date.now()+min*60000,duration:min*60000}; }
-          else if(b.action==='pause'){ state.timer.running=false; state.timer.endAt=0; }
-          else if(b.action==='reset'){ state.timer={running:false,endAt:0,duration:0}; }
-          save(); return send(res,200,{ok:true,timer:state.timer});
+          const timer=updateClock(b);
+          return send(res,200,{ok:true,timer});
         }
         if(p==='/api/admin/roll'){
           state.roll=state.roll||{active:false,key:'',name:'',round:0,at:0};
@@ -2468,7 +2470,11 @@ async function serve(req,res){
           return send(res,200,{ok:true,roll:state.roll});
         }
         if(p==='/api/admin/workshopcfg'){ state.config=state.config||{}; state.config.wsMinutes=Math.max(1,Math.min(240,Number(b.minutes)||90)); save(); return send(res,200,{ok:true,wsMinutes:state.config.wsMinutes}); }
-        if(p==='/api/admin/workshop'){ state.config=state.config||{}; state.config.workshopOpen=!!b.open; if(!b.open) state.config.activeCard=''; state.updatedAt=new Date().toISOString(); save(); return send(res,200,{ok:true,workshopOpen:state.config.workshopOpen}); }
+        if(p==='/api/admin/workshop'){
+          const patch=changeCard(ctxState(),b.open?'wait':'withdraw');
+          applyPatch(patch);
+          return send(res,200,{ok:true,workshopOpen:patch.config.workshopOpen});
+        }
         if(p==='/api/admin/quiz/insights'){
           const quiz=b.archive?getArchivedExam(b.archive):state.quiz;
           return send(res,200,{ok:true,...Assessment.quizInsights(quiz)});
