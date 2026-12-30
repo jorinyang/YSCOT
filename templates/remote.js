@@ -65,7 +65,7 @@
     }
     groups.forEach((g,i)=>{
       const row=box.children[i];
-      row.querySelector('small').textContent=g.count+' 人';
+      row.querySelector('small').textContent=g.count+' 人 · 积分 '+g.groupScore;
       YS.change(row.querySelector('.points'),Number(g.perf)||0);
     });
   }

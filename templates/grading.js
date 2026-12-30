@@ -10,7 +10,7 @@ window.YSGrading=(()=>{
       if(!sub.task||ids.has(sub.task))continue;
       ids.add(sub.task);
       const task=d.retiredTasks?.[sub.task]||R.defaults.find(t=>t.id===sub.task)||{id:sub.task,title:sub.task};
-      list.push({...task,historical:true,title:'历史作业 · '+task.title,rubric:R.criteria(task,d.rubrics)});
+      list.push({...task,historical:true,title:'往期 · '+task.title+' · 第 '+(task.versionNo||1)+' 版',rubric:task.rubric||R.criteria(task,d.rubrics)});
     }
     return list.map(t=>({...t,name:t.title,pts:R.sum(t.rubric.map(c=>c.pts)),crit:t.rubric.map(c=>[c.t,c.pts,c.desc])}));
   }

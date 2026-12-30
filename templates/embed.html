@@ -35,7 +35,7 @@ h1{margin:0;font-size:clamp(17px,4.8vw,23px);line-height:1.45}
   $('room').textContent=room;
   function render(d){
     const p=d.poll||{},b=d.buzz||{},z=d.quiz;
-    const item=widget==='poll'?p:widget==='buzz'?b:widget==='quiz'?[z?.answered,z?.count,z?.avg,d.students]:d.groups;
+    const item=widget==='poll'?p:widget==='buzz'?b:widget==='quiz'?[z?.answered,z?.count,z?.avg,z?.pending,z?.graded,d.students]:d.groups;
     const next=JSON.stringify(item);
     if(signature===next)return;
     signature=next;
@@ -60,11 +60,11 @@ h1{margin:0;font-size:clamp(17px,4.8vw,23px);line-height:1.45}
     if(widget==='buzz'){
       el.innerHTML='<div class="center"><div class="big">'+esc(b.winner||(b.running?'抢答中…':b.enabled?'等待开始':'未开启'))+'</div><div class="small">第 '+(b.round||0)+' 轮</div></div>';
     }else if(widget==='quiz'){
-      el.innerHTML=z?'<div class="center"><div class="big">'+z.answered+' / '+d.students+'</div><div class="small">'+z.count+' 题 · 均分 '+(z.avg||0)+'</div></div>':'尚未发布答题';
+      el.innerHTML=z?'<div class="center"><div class="big">'+z.answered+' / '+d.students+'</div><div class="small">'+z.count+' 题 · 已评均分 '+(z.avg??(z.pending?'待阅':'—'))+'</div></div>':'尚未发布答题';
     }else{
       el.className='rank';
-      el.innerHTML=(d.groups||[]).slice().sort((a,b)=>b.perf-a.perf).map(g=>
-        '<div class="row"><strong>'+esc(g.id)+'</strong><span>'+esc(g.name)+'</span><b>'+(Number(g.perf)||0)+'</b></div>').join('')||'暂无分组';
+      el.innerHTML=(d.groups||[]).slice().sort((a,b)=>b.groupScore-a.groupScore).map(g=>
+        '<div class="row"><strong>'+esc(g.id)+'</strong><span>'+esc(g.name)+'</span><b>'+(Number(g.groupScore)||0)+'</b></div>').join('')||'暂无分组';
     }
     YS.cascade(el.children);
   }

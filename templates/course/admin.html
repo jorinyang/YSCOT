@@ -114,8 +114,8 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
         <div class="rowflex" style="margin-bottom:8px;align-items:center;gap:8px"><button class="btn sm" id="groupToggleBtn">—</button><span class="muted small" id="groupModeHint"></span></div>
         <div id="groupStats"></div>
         <div class="rowflex" style="margin-top:10px;align-items:center;gap:8px;flex-wrap:wrap">
-          <span class="muted small">每组最多</span>
-          <select id="groupMax" aria-label="每组最多人数" style="width:64px;padding:3px 6px"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select>
+          <span class="muted small">抽签每组上限</span>
+          <select id="groupMax" aria-label="抽签每组上限人数" style="width:64px;padding:3px 6px"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select>
           <span class="muted small">人</span>
           <button class="btn sm ghost" id="addGroup">新增分组</button>
           <button class="btn ghost" id="resetGroups">清空分组（重抽）</button>
@@ -173,6 +173,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
           <h2>学员名单 <span id="matchCount" class="small" role="status"></span></h2>
           <label class="roster-filter"><i data-icon="search"></i><input id="rosterFilter" type="search" aria-label="搜索姓名、尾号或分组" placeholder="姓名、尾号或分组"></label>
         </div>
+        <div class="ys-score-note"><select aria-label="作业统计范围" class="ys-scope" data-work-scope><option value="current">当前任务</option><option value="all">全部轮次</option></select><span id="scoreFormula"></span><span class="small" id="overLimit" data-tone="warn"></span></div>
         <div id="studentsBox"></div>
         <p id="noMatches" class="ys-empty" hidden>没有匹配的学员</p>
         <div class="roster-clear"><button class="btn sm danger" id="clearStudents">清空全部学员</button></div>
@@ -299,21 +300,24 @@ function render(){
   /* 学员管理 */
   var gopts=function(cur){return [''].concat(gs.map(function(g){return g.id})).map(function(g){return '<option value="'+g+'" '+(cur===g?'selected':'')+'>'+(g||'未分')+'</option>'}).join('')};
   var sb='';
-  var oneGroup=(state.groupsEnabled===false)||(state.config&&state.config.groupMax===1);
-  var _scoreLabel=(state.groupsEnabled===false)?'个人积分':'积分';
+  var oneGroup=true;
+  document.getElementById('scoreFormula').textContent=state.groupsEnabled===false?'个人积分 = 已评作业 + 已评考试':'小组积分 = 表现分 + 全组已评作业。考试计入个人积分。';
+  document.getElementById('overLimit').textContent=state.groupsEnabled===false?'':state.groups.filter(g=>g.overLimit)
+    .map(g=>g.id+' 组已有 '+g.count+' 人，超过抽签上限 '+g.limit+' 人').join(' · ');
+  var _scoreLabel=(state.groupsEnabled===false)?'个人积分':'小组积分';
   sb+='<table><tr><th>姓名</th><th>尾号</th><th>分组</th><th class="num">'+_scoreLabel+'</th><th class="num">答题分</th>'+(oneGroup?'<th class="num">作业分</th>':'')+'<th class="num">投票</th><th class="num">抢答</th><th>操作</th></tr>';
   (state.students||[]).forEach(function(s){
     if(editingKey===s.key){
       sb+='<tr data-row="'+escHtml(s.key)+'"><td><input data-edit="name" value="'+escHtml(s.name)+'" aria-label="姓名" style="width:126px"></td>'
         +'<td><input data-edit="tail" aria-label="手机尾号" maxlength="4" inputmode="numeric" value="'+escHtml(s.tail)+'" style="width:64px;padding:3px 6px"></td>'
         +'<td><select data-edit="group" aria-label="分组" style="width:78px;padding:3px 6px">'+gopts(s.group)+'</select></td>'
-        +'<td class="num">'+((state.groupsEnabled===false)?(s.individualScore||0):(s.score||0))+'</td><td class="num">'+(s.quizPending?'待阅':s.quizAnswered?s.quizScore:'—')+'</td>'+(oneGroup?'<td class="num">'+(s.hwScore||0)+'</td>':'')
+        +'<td class="num">'+((state.groupsEnabled===false)?s.individualScore:(s.groupScore??'—'))+'</td><td class="num">'+(s.quizPending?'待阅':s.quizAnswered?s.quizScore:'—')+'</td>'+(oneGroup?'<td class="num">'+(s.hwGraded?s.hwScore:s.hwCount?'待评':'—')+'</td>':'')
         +'<td class="num">'+(s.votes||0)+'</td><td class="num">'+(s.buzzes||0)+'</td>'
         +'<td><button class="btn sm" data-save="'+escHtml(s.key)+'">保存</button> <button class="btn sm ghost" data-cancel="1">取消</button></td></tr>';
     }else{
       sb+='<tr data-student="'+escHtml(s.key+' '+(s.group||''))+'"><td>'+escHtml(s.name)+'</td><td class="muted">'+escHtml(s.tail)+'</td>'
         +'<td><select aria-label="'+escHtml(s.name)+' 的分组" data-group="'+escHtml(s.key)+'" style="width:80px;padding:3px 6px;font-size:12px">'+gopts(s.group)+'</select></td>'
-        +'<td class="num">'+((state.groupsEnabled===false)?(s.individualScore||0):(s.score||0))+'</td><td class="num">'+(s.quizPending?'待阅':s.quizAnswered?s.quizScore:'—')+'</td>'+(oneGroup?'<td class="num">'+(s.hwScore||0)+'</td>':'')
+        +'<td class="num">'+((state.groupsEnabled===false)?s.individualScore:(s.groupScore??'—'))+'</td><td class="num">'+(s.quizPending?'待阅':s.quizAnswered?s.quizScore:'—')+'</td>'+(oneGroup?'<td class="num">'+(s.hwGraded?s.hwScore:s.hwCount?'待评':'—')+'</td>':'')
         +'<td class="num">'+(s.votes||0)+'</td><td class="num">'+(s.buzzes||0)+'</td>'
         +'<td><button class="btn sm ghost" data-edit="'+escHtml(s.key)+'">编辑</button> <button class="btn sm danger" data-del="'+escHtml(s.key)+'">删除</button></td></tr>';
     }
@@ -399,9 +403,10 @@ function bind(){
   });
 })();
 var revision=0;
+YS.bindScope(refresh);
 async function refresh(){
   var id=++revision, data;
-  try{data=await api('/api/admin/state?view=ops',{cache:'no-store'})}
+  try{data=await api('/api/admin/state?view=ops&scope='+YS.scope(),{cache:'no-store'})}
   catch(e){
     if(id===revision){
       document.getElementById('svc').textContent='连接中断，正在重试';
@@ -437,7 +442,7 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
     tabs.forEach(function(b){b.classList.toggle('on',b.getAttribute('data-tab')===t)});
     if(t==='hw'){
       var f=document.getElementById('hwFrame');
-      if(!f.getAttribute('src'))f.src='/grader?embed=1&room='+encodeURIComponent(ROOM);
+      if(!f.getAttribute('src'))f.src='/grader?embed=1&room='+encodeURIComponent(ROOM)+'&scope='+YS.scope();
       else if(f.contentWindow&&f.contentWindow.refresh)f.contentWindow.refresh();
     }
     YSOps.present(t);

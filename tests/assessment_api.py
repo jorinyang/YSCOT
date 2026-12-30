@@ -27,7 +27,7 @@ def check(browser):
             return r.json()
 
         def grade_state():
-            return api.get('/api/admin/state?room=K7P2&view=grading').json()
+            return api.get('/api/admin/state?room=K7P2&view=grading&scope=all').json()
 
         def own():
             return api.get('/api/state?room=K7P2&'+parse.urlencode(me)).json()

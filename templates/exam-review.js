@@ -93,8 +93,8 @@ window.YSExamReview=(()=>{
   async function insights(archive,owner){
     const {items,missing}=await api('quiz/insights',{archive});
     if(owner&&!owner.open)return;
-    const dlg=dialog({title:'逐题分析',kicker:(archive?'历史试卷':'本次考试')+' / '+items.length+' 道已发试题',wide:true,
-      html:`<p class="st-hint">按各题已评分的得分率从低到高排列。随机卷只统计抽到这道题的答卷。空答记零分，待评项暂不计入。</p>
+    const dlg=dialog({title:'逐题分析',kicker:(archive?'历史试卷':'本次考试')+' / '+items.length+' 道试题',wide:true,
+      html:`<p class="st-hint">按各题已评分的得分率从低到高排列。分配按实际试卷统计，打开按学员设备显示试卷的回执统计。空答计零，未交和待评不计分。</p>
         ${missing?`<div class="st-feedback" data-tone="warn">${missing} 份答卷缺少原卷，保留成绩汇总。</div>`:''}
         <div class="st-button-row">${['',...R.types].map(t=>`<button data-insight="${t}" aria-pressed="${!t}">${R.names[t]||'全部'}</button>`).join('')}</div>
         <div class="st-stack" data-analysis></div>`,
@@ -105,7 +105,7 @@ window.YSExamReview=(()=>{
       dlg.q('[data-analysis]').innerHTML=group.map(x=>`<article class="exam-insight">
         <div class="st-row"><span class="st-tag">${e(R.names[x.type])}</span><strong>${x.rate==null?'未出分':x.rate+'%'}</strong></div>
         <b>${e(x.q)}</b><div class="exam-track"><i style="--pct:${Math.min(100,Math.max(0,x.rate||0))}%"></i></div>
-        <p class="st-hint">发出 ${x.shown}　空答 ${x.blank}　已评 ${x.graded}　待评 ${x.pending}</p>
+        <p class="st-hint">分配 ${x.assigned??'未记录'}　打开 ${x.opened??'未记录'}　交卷 ${x.submitted}　空答 ${x.blank}　已评 ${x.graded}　待评 ${x.pending}</p>
         ${x.explanation?`<p class="st-hint">讲解提示　${e(x.explanation)}</p>`:''}</article>`).join('')||'<div class="st-empty">还没有该题型的作答数据。</div>';
       YS.cascade(dlg.node.querySelectorAll('.exam-insight'));
     }
@@ -149,7 +149,7 @@ window.YSExamReview=(()=>{
       update(id('quizStudents'),list+(pages>1?`<div class="st-end exam-pages"><button class="btn sm" data-qpage="-1" ${page===1?'disabled':''}>上一页</button><span>${page} / ${pages}</span><button class="btn sm" data-qpage="1" ${page===pages?'disabled':''}>下一页</button></div>`:''));
       update(id('quizGroups'),q.groups.map(g=>`<div class="exam-person">
         <b>${e(g.name||g.id||'未分组')}</b><span class="st-hint">已交 ${g.answered} / ${g.members}</span>
-        <span class="st-hint">待阅 ${g.pending}</span><span>均分 ${g.avg??'—'}</span></div>`).join('')||'<p class="st-hint">还没有分组数据</p>');
+        <span class="st-hint">待阅 ${g.pending}</span><span>已评均分 ${g.avg??'—'}</span></div>`).join('')||'<p class="st-hint">还没有分组数据</p>');
     }
     id('quizSearch').oninput=ev=>{query=ev.target.value.trim().toLowerCase();page=1;sync();};
     root.onclick=ev=>{

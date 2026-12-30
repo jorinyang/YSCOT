@@ -25,8 +25,8 @@ class Room:
   return res.json()
  def csv(self,n='report'):return list(csv.reader(self.api.get(self.path(n+'.csv')).body().decode('utf-8-sig').splitlines()))
  def admin(self,act,body={},status=200):return self.post('admin/'+act,body,status)
- def state(self,view='ops'):return self.get('admin/state',view=view)
- def own(self,me=A):return self.get('state',**me)
+ def state(self,view='ops',**query):return self.get('admin/state',view=view,**query)
+ def own(self,me=A,**query):return self.get('state',**me,**query)
  def join(self,*who):
   for me in who:self.post('join',me)
  def tasks(self,tasks=None):
@@ -37,7 +37,7 @@ class Room:
   return self.post('homework',{**me,'task':id,'text':body,'revision':rev,'taskRevision':o['tasksVersion']})
  def grade(self,id,me=A,points=18):
   key=sk(me)+'||'+id
-  sub=next(x for x in self.state('grading')['submissions'] if x['key']==key)
+  sub=next(x for x in self.state('grading',scope='all')['submissions'] if x['key']==key)
   return self.admin('score',{'key':key,'revision':sub['revision'],'score':{'total':points,'feedback':'计算过程还可补充。'}})
  def bank(self,bank=None):
   return self.admin('quizbank',{'action':'append','bank':bank or read('bank'),'revision':self.get('admin/quizbank')['revision']})

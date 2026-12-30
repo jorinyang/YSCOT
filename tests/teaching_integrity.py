@@ -164,7 +164,7 @@ def versioning(browser, teacher, base):
         assert r.grade(first['id'],who,18)['score']['max']==20
     r.work(new['id'])
     assert r.grade(new['id'], A, 9)['score']['max']==10
-    assert sorted((s['total'],s['max']) for s in r.own()['submissions'])==[(9,10),(18,20)]
+    assert sorted((s['total'],s['max']) for s in r.own(scope='all')['submissions'])==[(9,10),(18,20)]
     legacy = Room(teacher, code='Q4T8')
     sub=next(x for x in legacy.state('grading')['submissions'] if not x.get('score'))
     assert sub['basis']['unverified']

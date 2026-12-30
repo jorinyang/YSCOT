@@ -92,6 +92,9 @@ def check_channels(browser):
         assert new in [x['code'] for x in call('room.list')]
         assert not call('homework.list',new)['tasks']
         call('remote.control',new,action='hw.open',fail=True)
+        clean=call('report.export',new)
+        assert clean['kind']=='summary' and clean['homework']['status']=='未布置'
+        assert clean['homework']['total'] is None and 'people' not in clean
         first=call('homework.add',new,title='唯一一项')
         assert first['count']==1 and not call('homework.list',new)['usingDefaults']
         assert call('screen.url',new)['url']=='/screen?room='+new
@@ -110,6 +113,18 @@ def check_channels(browser):
         upload=urlencode({**identity,'room':'K7P2','task':revised,'filename':'proof.txt','staged':1,'batch':'proof'})
         token=http.post('/api/upload?'+upload,data=b'original text').json()['token']
         assert http.post('/api/homework?room=K7P2',data={**identity,'tokens':[token],'task':revised,'batch':'proof'}).ok
+        summary=call('report.export')
+        assert summary['scope']=='current' and summary['generatedAt'] and 'people' not in summary
+        assert summary['homework']['submitted']==summary['homework']['pending']==1
+        assert summary['homework']['status']=='待评' and summary['homework']['total'] is None
+        post(c,'score',{'key':'Guide|8778||'+revised,'score':{'total':0}})
+        summary=call('report.export')
+        assert summary['homework']['total']==0 and summary['homework']['status']=='已评完'
+        full=call('report.export',scope='all',details=True)
+        web=http.get('/api/report?room=K7P2&scope=all').json()['homework']
+        assert full['scope']=='all' and full['kind']=='details' and len(full['people'])==full['students']
+        assert full['homework']['count']==web['count']==sum(p['hwCount'] for p in full['people'])
+        assert full['homework']['pending']==web['pending'] and full['homework']['graded']==web['scored']
         result=call('homework.download',student='Guide|8778')
         assert result['count']==1 and result['url'].startswith(url+'/')
         with ZipFile(BytesIO(http.get(result['url']).body())) as files:

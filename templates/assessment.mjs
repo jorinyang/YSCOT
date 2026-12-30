@@ -297,28 +297,33 @@ export async function assist(st,b,chat,limit=12000) {
 }
 
 export function quizInsights(quiz){
-  // Random exams are keyed by question ID, never by its position on a particular paper.
-  const index=new Map();
+  // Only an assignment record or an actual randomized paper proves allocation.
+  // A rendered paper is an independent event. Never count polling as opening.
+  const index=new Map(),assigned=quiz?.audience,answers=quiz?.answers||{};
+  const keys=new Set([...Object.keys(assigned||{}),...Object.keys(quiz?.papers||{}),...Object.keys(answers)]);
   let missing=0;
-  for(const [key,a] of Object.entries(quiz?.answers||{})){
-    const questions=paperItems(quiz,key);
-    if(!questions.length){missing++;continue;}
-    const detail=new Map((a.detail||[]).map(d=>[d.id,d]));
+  for(const key of keys){
+    const questions=paperItems(quiz,key),a=answers[key],seat=assigned?.[key];
+    if(!questions.length){if(a)missing++;continue;}
+    const detail=new Map((a?.detail||[]).map(d=>[d.id,d]));
     for(const q of questions){
-      if(!index.has(q.id))index.set(q.id,{id:q.id,type:q.type,q:q.q,explanation:q.explanation||'',shown:0,blank:0,graded:0,pending:0,total:0,max:0});
+      if(!index.has(q.id))index.set(q.id,{id:q.id,type:q.type,q:q.q,explanation:q.explanation||'',
+        assigned:assigned||quiz.paper?.mode==='random'?0:null,opened:assigned?0:null,submitted:0,blank:0,graded:0,pending:0,total:0,max:0});
       const x=index.get(q.id),d=detail.get(q.id);
-      x.shown++;
-      if(a.answers&&!text(a.answers[q.id]))x.blank++;
+      if(x.assigned!=null)x.assigned++;
+      if(seat?.openedAt)x.opened++;
+      if(!a)continue;
+      x.submitted++;
+      if(a.answers&&!Array.isArray(a.answers)&&!text(a.answers[q.id]))x.blank++;
       if(d?.via==='pending'){x.pending++;continue;}
-      const value=d?.score ?? (questions.length===1?a.score:null);
+      const value=d?.score??(questions.length===1&&!a.pending?a.score:null);
       if(value==null||!Number.isFinite(+value))continue;
       x.graded++;
-      x.total+=Number(value);
-      x.max+=Number(q.score)||0;
+      x.total=sum([x.total,value]);x.max=sum([x.max,q.score]);
     }
   }
-  return {missing,items:Array.from(index.values(),x=>({...x,total:sum([x.total]),rate:x.max?Math.round(100*x.total/x.max):null}))
-    .sort((a,b)=>(a.rate??101)-(b.rate??101)||b.shown-a.shown)};
+  return {missing,items:Array.from(index.values(),x=>({...x,shown:x.submitted,rate:Rules.percent(x.total,x.max)}))
+    .sort((a,b)=>(a.rate??101)-(b.rate??101)||b.submitted-a.submitted)};
 }
 
 // A course package is separate from any active class. Both use the same question rules.

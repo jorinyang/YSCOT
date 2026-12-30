@@ -129,12 +129,13 @@ function loseEnrollment(message){
   banner.scrollIntoView({block:'start'});
   btn.focus({preventScroll:true});
 }
+YS.bindScope(()=>refresh());
 async function refresh(background){
   if(!inClass||(background&&refreshing))return;
   refreshing=true;
   var id=++refreshId;
   try{
-    var data=await YS.json(API+'/api/state?name='+encodeURIComponent(me.name)+'&tail='+encodeURIComponent(me.tail));
+    var data=await YS.json(API+'/api/state?name='+encodeURIComponent(me.name)+'&tail='+encodeURIComponent(me.tail)+'&scope='+YS.scope());
     if(id!==refreshId)return;
     if(!data.me)throw Error('未找到课堂身份');
     stateData=data;
@@ -194,7 +195,7 @@ function describeWork(id,sub){
   const draft=hasDraft(id);
   if(draft)return '待提交 · '+[noteFor(id).trim()?'文字':'',...files.map(x=>x.file.name)].filter(Boolean).join('、');
   if(!sub)return '尚未提交';
-  return '已提交'+(sub.files?' · '+sub.files+' 个附件':' · 文字')+(sub.total==null?' · 待评':' · '+sub.total+(sub.max?' / '+sub.max:'')+' 分');
+  return '已提交'+(sub.files?' · '+sub.files+' 个附件':' · 文字')+(sub.total==null?' · 待评':' · '+sub.total+(sub.max?' / '+sub.max:'')+' 分'+(sub.rate!=null?' · '+sub.rate+'%':''));
 }
 function reviewReceipt(sub){
   if(!sub)return '';
@@ -207,10 +208,12 @@ function renderHw(){
   const tasks=activeWork(), group=stateData.me?.group;
   const past=stateData.pastTasks||[];
   const recover=[...tasks,...past].filter(t=>hasDraft(t.id));
-  const show=open||stateData.submissions?.length||recover.length;
+  const show=open||stateData.submissions?.length||recover.length||stateData.older;
+  $('workScope').hidden=!stateData.older&&stateData.scope!=='all';
+  $('pastSummary').textContent=stateData.scope==='all'?'同一版只统计最后一次提交':'往期还有 '+stateData.older+' 份作业记录';
   $('hwCard').style.display=show?'':'none';
   if(!show)return;
-  $('hwGroup').textContent=(group?group+' 组 · ':'')+tasks.filter(t=>submissions[t.id]).length+' / '+tasks.length+' 已交';
+  $('hwGroup').textContent=(group?group+' 组 · ':'')+tasks.filter(t=>submissions[t.id]).length+' / '+tasks.length+' 本轮已交';
   $('hwTitle').textContent=open?'提交作业':'作业记录';
   $('workHint').textContent=open?'可写文字或添加附件，每项最多 12 个，每个不超过 25 MB。重交会替换该项的整份内容。':'提交已关闭，仍可查看已交作业与讲师反馈。';
   renderWorkActions();
@@ -429,18 +432,18 @@ function render(){
   $('mName').textContent=m.name;$('mTail').textContent='尾号 '+m.tail;
   var groupsOn=stateData.groupsEnabled!==false;
   var _groupMax=Math.max(1,Math.min(10,Number(stateData&&stateData.groupMax)||3));
-  if($('groupRule'))$('groupRule').textContent=_groupMax+'人一组，抽到的字母就是你的组，全天不变。';
+  if($('groupRule'))$('groupRule').textContent='抽签每组最多 '+_groupMax+' 人，讲师可另行调整。';
   YS.change($('gScore'),Math.round(10*Number(groupsOn?(m.groupScore||m.score||0):(m.individualScore||0)))/10);
   if($('gScoreLabel'))$('gScoreLabel').textContent=groupsOn?'小组积分':'个人积分';
   var drawBtn=$('drawBtn'); if(drawBtn)drawBtn.style.display=groupsOn?'':'none';
   var gt=$('groupTitle'); if(gt)gt.textContent=groupsOn?'我的小组':'我的计分';
   if(!groupsOn){
     $('groupNone').classList.add('hidden');$('groupGot').classList.remove('hidden');
-    $('gLetter').textContent='个'; $('gText').innerHTML='<b>个人计分</b><br />答题 + 作业';
+    $('gLetter').textContent='个'; $('gText').innerHTML='<b>个人计分</b><br />已评作业 '+m.hwScore+' + 考试 '+(m.quizScore??'—')+(stateData.scope==='all'?' · 全部轮次':'');
   }else if(m.group){
     $('groupNone').classList.add('hidden');$('groupGot').classList.remove('hidden');
     YS.change($('gLetter'),m.group);
-    $('gText').innerHTML='你是 <b>'+escHtml(m.group)+' 组</b><br />'+_groupMax+'人一组，成果一起算分';
+    $('gText').innerHTML='你是 <b>'+escHtml(m.group)+' 组 · '+m.groupMembers+' 人</b>'+(m.overLimit?'（抽签上限 '+_groupMax+' 人）':'')+'<br />表现 '+m.groupPerf+' + 全组作业 '+m.groupHomework+(stateData.scope==='all'?' · 全部轮次':'')+'<br />个人 '+m.individualScore+' 分 · 作业 '+m.hwScore+'，考试 '+(m.quizPending?'待阅':m.quizScore??'—');
   }else{$('groupNone').classList.remove('hidden');$('groupGot').classList.add('hidden')}
   var rl=stateData.roll||{};
   var rcard=$('rollCard');
@@ -472,6 +475,7 @@ function render(){
   }else if(qz.active){
     $('quizMeta').textContent='共 '+qz.questions.length+' 题 · 满分 '+qz.total;
     loadDraft(qz);
+    if(qz.recordOpen)requestAnimationFrame(()=>trackVisibleExam(qz.id));
     if(updated($('quizList'),[qz.questions,qz.submitted,QUIZPICK_KEY])){
       var qh='';
       var escH=function(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')};
@@ -598,6 +602,18 @@ function rememberPick(e){
   var t=e.target;
   var id=t.name&&t.name.indexOf('r-')===0?t.name.slice(2):t.dataset.blank||t.dataset.short;
   if(id){quizPick[id]=t.value;saveQuizPick();updateProgress()}
+}
+let sendingOpen=false;
+function trackVisibleExam(id){
+  if(document.hidden||sendingOpen||stateData?.quiz?.id!==id||!stateData.quiz.recordOpen)return;
+  const q=$('quizList').querySelector('.q-item');
+  if(!q)return;
+  const r=$('quizList').getBoundingClientRect();
+  if(!r.height||r.top>=innerHeight||r.bottom<=0)return;
+  sendingOpen=true;
+  YS.json(API+'/api/quiz/open',{name:me.name,tail:me.tail,paperId:id}).then(()=>{
+    if(stateData?.quiz?.id===id)stateData.quiz.recordOpen=false;
+  }).catch(()=>{}).finally(()=>{sendingOpen=false;});
 }
 $('quizList').addEventListener('change',rememberPick);
 $('quizList').addEventListener('input',rememberPick);

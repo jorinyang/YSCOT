@@ -30,6 +30,7 @@
       <div><b id="proposedCount">—</b>建议待确认</div>
     </div>
     <div class="st-actions">
+      <select aria-label="作业统计范围" class="ys-scope" data-work-scope><option value="current">当前任务</option><option value="all">全部轮次</option></select>
       <a class="btn ghost" id="configureTasks" target="_top"><i data-icon="edit"></i>布置作业</a>
       <button id="withSuggestions" class="btn ghost" disabled>查看建议</button>
       <button id="aiRescore" class="btn st-glow" disabled><i data-icon="bolt"></i>批量助评</button>
@@ -47,7 +48,7 @@
     </div>
     <div id="critCard" hidden><div id="critBody"></div></div>
     <div class="grade-header filters">
-      <h2 id="matrixTitle">作业完成度</h2>
+      <h2 id="matrixTitle">作业完成度</h2><p id="gradeFootnote" class="st-hint"></p>
       <div class="rowflex">
         <input type="search" id="gradeQuery" aria-label="搜索学员姓名或尾号" placeholder="搜索姓名或尾号">
         <select id="gradeFilter" aria-label="按作业完成情况筛选"><option value="all">全部学员</option><option value="pending">有作业待评</option><option value="done">全部提交</option><option value="some">部分提交</option><option value="none">尚未提交</option></select>
@@ -108,7 +109,7 @@ $('downloadAll').onclick=function(){
     const task=sel.value;
     dlg.close();
     const a=document.createElement('a');
-    a.href=API+roomPath('/api/admin/homework/zip'+(task?'?task='+encodeURIComponent(task):''));
+    a.href=API+roomPath('/api/admin/homework/zip?scope='+YS.scope()+(task?'&task='+encodeURIComponent(task):''));
     a.download='';document.body.append(a);a.click();a.remove();
   };
 };
@@ -140,15 +141,19 @@ async function api(p,opt){
 }
 async function post(p,b){return YS.json(API+roomPath(p),b)}
 var lastBody='',version=0;
+YS.bindScope(refresh);
 async function refresh(){
   var id=++version, next;
-  try{next=await api('/api/admin/state?view=grading')}
+  try{next=await api('/api/admin/state?view=grading&scope='+YS.scope())}
   catch(e){if(id===version){$('svc').textContent='连接中断';$('svc').className='pill offline'}return}
   if(id!==version)return;
       st=next;
     ['exportBtn','downloadAll','room-reset'].forEach(id=>$(id).hidden=st.role==='assistant');
   $('svc').textContent='已连接';$('svc').className='pill on';
   TASKS=YSGrading.tasksFor(st);
+  const w=st.homework;
+  $('gradeFootnote').textContent=w.scope==='all'?'全部轮次按任务版本分列，重交只计最后一稿。得分率按原满分计算。':
+    w.older?'往期有 '+w.older+' 份提交，其中 '+w.pastPending+' 份待评。选择「全部轮次」继续处理。':'每项只计最后一稿，未评分不计入合计。';
   hwOpen=!!st.hwOpen;reviewOpen=st.reviewEnabled!==false;
   $('hwToggle').textContent=hwOpen?'提交已开启':'提交已关闭';
   $('reviewToggle').textContent=reviewOpen?'评审已开启':'评审已关闭';
@@ -175,10 +180,10 @@ function filterMatrix(){
 $('gradeQuery').oninput=filterMatrix;
 $('gradeFilter').onchange=filterMatrix;
 function renderMatrix(){
-  var current=TASKS.filter(t=>!t.historical);
+  var current=TASKS;
   var mt=document.getElementById('matrixTitle'); if(mt)mt.textContent='作业完成度 · '+current.length+' 项';
   var students=(st.students||[]).slice().sort(function(a,b){var ga=(a.group||'Z'),gb=(b.group||'Z');return ga===gb?(a.name>b.name?1:-1):(ga>gb?1:-1)});
-  var html='<thead><tr><th>姓名</th><th>组</th>'+TASKS.map(function(t){return '<th class="taskcol" title="'+escH(t.id+' '+t.name)+'">'+escH(t.id)+'<div class="taskname">'+escH(t.name)+'</div></th>'}).join('')+'<th>总分</th><th>操作</th></tr></thead><tbody>';
+  var html='<thead><tr><th>姓名</th><th>组</th>'+TASKS.map(function(t){return '<th class="taskcol" title="'+escH(t.id+' '+t.name)+'">'+escH(t.id)+'<div class="taskname">'+escH(t.name)+' · '+t.pts+' 分</div></th>'}).join('')+'<th>总分</th><th>操作</th></tr></thead><tbody>';
   students.forEach(function(sd){
     var key=sd.name+'|'+sd.tail; var tot=0,graded=0;
     var pending=subsOf(key).some(x=>savedScore(x)==null);
@@ -190,7 +195,7 @@ function renderMatrix(){
       var score=savedScore(s);
       if(score!=null){tot+=score;graded++}
       var cell=!s?'<span class="not-sent" aria-label="未交">—</span>':score==null?
-        '<span class="grade-pending">待评</span>':'<span class="dot '+(score>=(s.score?.max||t.pts)*0.6?'ok':'part')+'"></span> '+score;
+        '<span class="grade-pending">待评</span>':'<span class="dot '+(score>=(s.score?.max||t.pts)*0.6?'ok':'part')+'"></span> '+score+rateLabel(s);
       html+='<td>'+cell+'</td>';
     });
     html+='<td><b>'+(graded?fmt(tot):'—')+'</b></td><td><a href="#" data-open="'+escH(key)+'">详情</a></td></tr>';
@@ -200,6 +205,7 @@ function renderMatrix(){
   filterMatrix();
 }
 
+function rateLabel(s){const percent=YSAssessment.percent(savedScore(s),s.score?.max);return percent==null?'':' · '+percent+'%';}
 function renderSubs(){
   var rows=st.submissions||[];
   $('subCount').textContent=rows.length+' 份';
@@ -210,7 +216,7 @@ function renderSubs(){
   var html='<thead><tr><th>姓名</th><th>任务</th><th>文件</th><th>总分</th><th>操作</th></tr></thead><tbody>';
   rows.forEach(function(x){
     var t=taskOf(x.task)||{pts:20,name:x.task}; var score=savedScore(x);
-    html+='<tr><td>'+escH(x.name)+'</td><td>'+escH(x.task)+' '+escH(t.name)+'</td><td>'+((x.files||[]).length)+' 个</td><td>'+(score==null?'<span class="grade-pending">待评</span>':score+' / '+(x.score?.max||t.pts))+'</td>'+
+    html+='<tr><td>'+escH(x.name)+'</td><td>'+escH(x.task)+' '+escH(t.name)+'</td><td>'+((x.files||[]).length)+' 个</td><td>'+(score==null?'<span class="grade-pending">待评</span>':score+' / '+(x.score?.max||t.pts)+rateLabel(x))+'</td>'+
       '<td class="rowflex"><a href="#" data-open="'+escH(x.studentKey||x.key.split('||')[0])+'" data-prefer="'+escH(x.key)+'">查看/评分</a> <button class="btn sm danger" data-del="'+escH(x.key)+'">移入历史</button></td></tr>';
   });
   $('subs').innerHTML=html+'</tbody>';
@@ -257,7 +263,7 @@ $('resetAll').onclick=async function(){
   }});
 };
 $('exportBtn').addEventListener('click',function(){
-  var rows=[['姓名','尾号','小组'].concat(TASKS.map(function(t){return t.id+'_'+t.name})).concat(['总分'])];
+  var rows=[['姓名','尾号','小组'].concat(TASKS.map(function(t){return t.id+'_'+t.name+'（'+t.pts+' 分）'})).concat(TASKS.map(t=>t.id+' 得分率'),['统计范围','总分'])];
   (st.students||[]).forEach(function(sd){
     var key=sd.name+'|'+sd.tail,tot=0,graded=0;
     var line=[sd.name,sd.tail,sd.group||''];
@@ -266,7 +272,8 @@ $('exportBtn').addEventListener('click',function(){
       if(v!=null){tot+=v;graded++}
       line.push(v==null?(s?'待评':''):v);
     });
-    line.push(graded?fmt(tot):''); rows.push(line);
+    TASKS.forEach(t=>{var s=subOf(key,t.id);line.push(s?rateLabel(s).replace(' · ',''):'');});
+    line.push(YS.scope()==='all'?'全部轮次':'当前任务',graded?fmt(tot):'');rows.push(line);
   });
   var csv=rows.map(function(r){return r.map(function(x){return '"'+String(x).replace(/"/g,'""')+'"'}).join(',')}).join('\n');
   var a=document.createElement('a');a.href='data:text/csv;charset=utf-8,'+encodeURIComponent('\ufeff'+csv);a.download='YSCOT-'+ROOM+'-scores.csv';a.click();

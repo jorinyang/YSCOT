@@ -81,9 +81,10 @@ def check_integrity(browser):
         with zipfile.ZipFile(io.BytesIO(zipped.body())) as z:
             assert any(z.read(n) == b'first document' for n in z.namelist())
         roster = csv.reader(io.StringIO(api.get('/api/report.csv?room=K7P2').body().decode('utf-8-sig')))
-        assert next(roster)[:6]==['姓名','尾号','小组','投票','抢答','作业数']
+        head=next(roster)
+        assert head[:6]==['姓名','尾号','小组','投票','抢答','作业数']
         records={row[0]:row for row in roster}
-        assert len(records['示例,更名'])==12 and records['示例,更名'][10]=='100'
+        assert len(records['示例,更名'])==len(head) and records['示例,更名'][12]=='当前任务' and records['示例,更名'][10]=='100'
         assert records['学员 02'][8]=='0' and records['学员 28'][8]==''
         p.reload()
         expect(p.locator('#svc')).to_have_text('已连接')

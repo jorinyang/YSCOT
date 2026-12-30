@@ -1,4 +1,10 @@
 /* Shared primitives for YSCOT's multi-page UI. */
+select.ys-scope{width:auto;min-width:7em;min-height:40px;padding:7px 10px;border-radius:12px;color:var(--ink);font-size:14px;
+  font-weight:600;background:var(--card2);border:1px solid var(--border-strong);cursor:pointer}
+.ys-score-note{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap;color:var(--muted);font-size:13px;line-height:1.6;margin-block:12px}
+.ys-score-note strong{color:var(--lime)}
+.ys-score-note [data-tone=warn]{color:var(--orange)}
+@media (pointer:coarse){select.ys-scope{min-height:44px;font-size:16px}}
 :root{
   color-scheme:dark;
   --bg:#0a0d12; --bg2:#0f141c; --card:#141922; --card2:#1c2330;

@@ -11,6 +11,8 @@
   const counts = bank => byType(t => bank?.[t]?.length || 0);
   const empty = () => byType(() => []);
   const sum = values => Math.round(values.reduce((v,n) => v + Number(n || 0),0)*10)/10;
+  const mean = (total,count) => count?Math.round(10*sum([total])/count)/10:null;
+  const percent = (value,max) => max>0&&value!=null?Math.round(1000*value/max)/10:null;
   const text = s => ['string','number'].includes(typeof s) ? String(s).trim() : '';
   const norm = s => text(s).normalize('NFKC').toLowerCase().replace(/[\s.。?？!！]+/g,'');
   const points = (v,max,zero=false) => text(v) !== '' && Number.isFinite(+v) && v <= max && (zero?v>=0:v>0) && Math.abs(v*10-Math.round(v*10)) < 1e-8;
@@ -138,5 +140,5 @@
     if(count>200)errors.push('每卷最多 200 道题');
     return {errors,count,points:sum(parts),config:{mode:config.mode==='seq'?'seq':'random',counts,scores}};
   }
-  return {names,types,byType,counts,empty,sum,text,points,rows,templates,examPresets,reviewStyles,styleNames,defaults,criteria,taskList,taskIssue,question,questionIssue,inspect,paperPlan};
+  return {names,types,byType,counts,empty,sum,mean,percent,text,points,rows,templates,examPresets,reviewStyles,styleNames,defaults,criteria,taskList,taskIssue,question,questionIssue,inspect,paperPlan};
 });

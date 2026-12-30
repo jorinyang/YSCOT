@@ -7,13 +7,13 @@
   const tabs=Array.from(document.querySelectorAll('[data-report]'));
   const names=tabs.map(b=>b.dataset.report);
   const headers={
-    stu:['学员姓名','尾号','小组','投票次数','抢答次数','已交作业','作业累计分','在线答题'],
-    grp:['小组','组名','人数','表现分','答题人数','已评均分','组内均分'],
+    stu:['学员姓名','尾号','小组','投票次数','抢答次数','已交作业','作业累计分','在线答题','个人积分','小组积分'],
+    grp:['小组','组名','人数','表现分','作业分','小组积分','交卷人数','已评均分','缺交计零均分'],
     quiz:['学员姓名','尾号','小组','得分','满分','得分率']
   };
   const notes={
-    stu:'作业累计分只统计已有评分的作业，未出分显示为 —。',
-    grp:'已评均分按已评分人数计算。全组试卷批完后，组内均分按全组人数计算。',
+    stu:'个人积分 = 已评作业 + 已评考试。小组积分 = 表现分 + 组员已评作业。未出分显示为 —。',
+    grp:'已评均分只计已评答卷。收卷且全部交卷者已评后，另列缺交计零的全组均分。',
     quiz:'成绩按已评分的分数排列。待阅卷单独标注，暂不计入均分。'
   };
   const round=n=>Math.round(n*10)/10;
@@ -76,7 +76,7 @@
     const rows=people.map(s=>{
       const key=s.key||s.name+'|'+s.tail,w=work.get(key);
       const grade=w?.grades.length?'（'+w.grades.join('、')+'）':'';
-      return [s.name,s.tail,s.group||'—',s.votes||0,s.buzzes||0,w?.count||0,w?.scored?round(w.total)+grade+(w.count>w.scored?' · '+(w.count-w.scored)+' 份待评':''):w?'待评':'—',scores.get(key)??'—'];
+      return [s.name,s.tail,s.group||'—',s.votes||0,s.buzzes||0,w?.count||0,w?.scored?round(w.total)+grade+(w.count>w.scored?' · '+(w.count-w.scored)+' 份待评':''):w?'待评':'—',scores.get(key)??'—',s.individualScore,d.groupsEnabled===false?'—':s.groupScore??'—'];
     });
     const participation=[
       ['本轮投票',Number(d.poll?.count)||0],['提交作业',rows.filter(row=>row[5]>0).length],['在线答题',answers.length]
@@ -92,10 +92,10 @@
     const byGroup=new Map((quiz.paper?.groups||[]).map(g=>[g.id,g]));
     const groups=(d.groups||[]).filter(g=>g.count>0).map(g=>{
       const m=byGroup.get(g.id);
-      return [g.id,g.name,g.count,g.perf||0,m?.answered??'—',m?.avg??'—',m?.avgAll??'—'];
+      return [g.id,g.name,g.count+(g.overLimit?' · 超抽签上限':''),g.perf||0,g.hwScore,g.groupScore,m?.answered??'—',m?.avg??'—',m?.avgAll??'—'];
     });
     const free=byGroup.get('');
-    if(free)groups.push(['—','未分组',free.members,'—',free.answered,free.avg??'—',free.avgAll??'—']);
+    if(free)groups.push(['—','未分组',free.members,'—','—','—',free.answered,free.avg??'—',free.avgAll??'—']);
     table('grp',groups);
     table('quiz',answers.slice().sort((a,b)=>(b.score??-1)-(a.score??-1)).map(a=>{
       const s=users.get(a.key)||{};
@@ -106,7 +106,7 @@
     show(active);
   }
   function links(room){
-    const key=encodeURIComponent(room),suffix='?room='+key;
+    const key=encodeURIComponent(room),suffix='?room='+key+(YS.scope()==='all'?'&scope=all':'');
     $('roomLink').href='/room?code='+key;
     $('opsLink').href='/ops'+suffix;
     $('screenLink').href='/screen'+suffix;
@@ -114,12 +114,16 @@
     $('quizcsv').href='/api/quiz-export.csv'+suffix;
     $('csv').hidden=$('quizcsv').hidden=false;
   }
+  let request=0;
+  YS.bindScope(load);
   async function load(){
+    const id=++request;
     $('reload').disabled=true;$('error').hidden=true;
     try{
-      const data=await YS.json('/api/report'+(requested?'?room='+encodeURIComponent(requested):''));
+      const data=await YS.json('/api/report?scope='+YS.scope()+(requested?'&room='+encodeURIComponent(requested):''));
+      if(id!==request)return;
       document.title=$('title').textContent='课堂报告 · '+data.room;
-      $('stamp').textContent='统计截至 '+new Date(data.generatedAt).toLocaleString('zh-CN',{hour12:false});
+      $('stamp').textContent=(data.homework.scope==='all'?'全部轮次':'当前任务')+' · 已评 '+data.homework.scored+' 份 · 待评 '+data.homework.pending+' 份 · 统计截至 '+new Date(data.generatedAt).toLocaleString('zh-CN',{hour12:false});
       links(data.room);
       $('csv').hidden=$('quizcsv').hidden=data.role!=='manager';
       $('opsLink').hidden=data.role==='viewer';
