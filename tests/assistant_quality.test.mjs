@@ -300,6 +300,26 @@ test('ask for point-level review when free-form rubric sections collapse into su
   for(const suffix of ['须在3分钟内完成并给出3分钟的依据。','两项同时满足给6分。','准确3分或基本符合3分，最多按一个档次计分。','核对时间09:03分，手续完整3分。']){
     assert.equal((await grade('缺口识别(6分)'+suffix+' 后续处理(4分)按顺序交接。')).needsReview,false,suffix);
   }
+  for(const sep of ['；',';','\n','\r\n','。']){
+    const next=sep+'后续处理（4分）说明补交与验收的先后顺序。';
+    const nested='缺口识别（6分）指出缺少源文件3分，指出未确认3分'+next;
+    assert.match((await grade(nested)).uncertainty,/缺口识别.*小计/);
+    const split='缺口识别（6.0分）指出缺少源文件（3分）'+sep+'指出未确认（3分）'+next;
+    assert.match((await grade(split,[...parts].reverse())).uncertainty,/缺口识别.*小计/);
+    const partial='缺口识别（6分）只写明一条标准2分'+next;
+    assert.equal((await grade(partial)).needsReview,false,partial);
+    const renamed=[parts[0],{...parts[1],name:'后续步骤'}];
+    assert.match((await grade(nested,renamed)).uncertainty,/缺口识别.*小计/);
+    assert.equal((await grade(partial,renamed)).needsReview,false,partial);
+    const colon='缺口识别（6分）缺少源文件：3分'+sep+'未确认:3分'+next;
+    assert.match((await grade(colon,renamed)).uncertainty,/缺口识别.*小计/);
+    assert.match((await grade(split,renamed)).uncertainty,/缺口识别.*小计/);
+    const paragraph=next.replace('说明','\n说明');
+    assert.match((await grade(nested.replace(next,paragraph),renamed)).uncertainty,/缺口识别.*小计/);
+    assert.equal((await grade(partial.replace(next,paragraph),renamed)).needsReview,false);
+    const equal='缺口识别（6分）指出缺少源文件（2分）'+sep+'指出未确认（4分）'+paragraph;
+    assert.match((await grade(equal,renamed)).uncertainty,/缺口识别.*小计/);
+  }
   const decimals=await grade('后续处理（4分）联合判断。缺口识别 ( 6分 ) 检查0.5分；核对文件5.5分。');
   assert.match(decimals.uncertainty,/缺口识别.*小计/);
 });
