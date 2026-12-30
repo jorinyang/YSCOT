@@ -31,11 +31,11 @@ YSCOT 是一个面向企业 AI 培训现场的 **课堂运营系统**。它不�
 
 ## 先看一堂课如何运转
 
-[协作流程图](https://yscot.clawshell.online/flow)提供 9 条路径、54 个步骤。选择一个节点可查看负责人、输入、产出、注意事项和操作入口。直接打开[作业](https://yscot.clawshell.online/flow#homework/1)、[考试](https://yscot.clawshell.online/flow#exam/1)或[模型协作](https://yscot.clawshell.online/flow#model/1)也可以。从场次页进入会带上本场次码，复制步骤链接时会移除场次码。
+[协作流程图](https://yscot.clawshell.online/flow)提供 9 条路径、54 个步骤。每个节点列出负责人、输入、产出和注意事项。可直接查看[作业](https://yscot.clawshell.online/flow#homework/1)、[考试](https://yscot.clawshell.online/flow#exam/1)与[模型协作](https://yscot.clawshell.online/flow#model/1)。从场次页进入「本场协作」可查签到差异、缺交和待阅名单，分配步骤并记录交接，再由负责人确认结束。对外分享使用公开流程图，分享链接不携带场次码。
 
 [![讲师逐题分析与学员端成绩实录](docs/images/assessment-results.jpg)](https://yscot.clawshell.online/demo)
 
-[观看 76 秒操作演示](https://yscot.clawshell.online/demo) · [下载 Excel 题库模板](templates/assets/yscot-quiz.xlsx) · [作业和考试操作手册](docs/12-作业考试与模型协作.md) · [功能核对与边界](docs/13-全功能复核.md)
+[观看 76 秒操作演示](https://yscot.clawshell.online/demo) · [下载 Excel 题库模板](templates/assets/yscot-quiz.xlsx) · [作业和考试操作手册](docs/12-作业考试与模型协作.md) · [功能核对与边界](docs/13-全功能复核.md) · [26 项整改与复验](docs/14-全功能整改与验收.md)
 
 演示使用隔离课堂和示例模型响应。[旧版 93 秒录像](docs/images/demo-90.mp4)保留作历史参考。下方早期界面截图用于说明场景，当前步骤以协作流程图为准。
 
@@ -103,7 +103,7 @@ YSCOT 的判断是：**一堂课应该有一个统一的“房间”对象。** 
 
 ### 3. 导入题库、素材、卡片和评分标准
 
-课堂后台的「课堂管理」可以手动添加投票题库、分组、行动卡 / 场景卡和作业配置。批量内容建议走 **MCP**，按 `room` 写入同一个场次：
+在课堂后台的「课堂管理」准备投票、分组和卡片，到「作业工作台」布置作业。也可以通过 MCP 按 `room` 写入同一场次。
 
 | MCP 工具 | 导入什么 | 典型用途 |
 | --- | --- | --- |
@@ -150,7 +150,7 @@ curl -s https://yscot.clawshell.online/mcp \
 >
 > 令牌按讲师生成，只对本人场次生效；在个人页「重置」后旧 token 立即失效。
 >
-> **投票题和在线答题题库是两套数据。** `votebank.put` 只影响遥控器投票；在线答题要先在后台「在线答题」导入题库，或用 MCP 写入答题题库后再 `quiz.publish`。
+> **投票题和考试题分开管理。** `votebank.put` 只影响遥控器投票。在「考试与阅卷」导入试题或通过后台接口写入题库，使用 `quiz.plan` 保存并核对本场待发卷，再用 `quiz.publish` 发卷。
 
 完整客户端配置、`initialize` / `tools/call` 请求体、四类内容示例和排错表见 [MCP 接入与排错](docs/10-MCP接入与排错.md)；字段级标准见 [MCP 内容导入标准](docs/09-MCP内容导入标准.md)。
 
@@ -164,8 +164,8 @@ curl -s https://yscot.clawshell.online/mcp \
 
 | 工作区 | 定位 | 常用操作 |
 | --- | --- | --- |
-| 课堂管理 | `#interact`、`#groups`、`#students`、`#workshop`、`#tasks` | 投票、抽签与分组、点名、素材、卡片、布置作业 |
-| 作业评分 | `#hw` | 筛出待评、核对原件与摘录、按项评分、确认评语 |
+| 课堂管理 | `#interact`、`#groups`、`#students`、`#workshop` | 投票、抽签与分组、点名、素材、卡片、计时 |
+| 作业工作台 | `#tasks`、`#hw/intake`、`#hw`、`#hw/feedback` | 布置、收件分派、补交、评审与反馈 |
 | 考试与阅卷 | `#quiz/bank`、`#quiz/plan`、`#quiz/review` | 导入与校题、样卷、发卷与收卷、复核、逐题分析 |
 | 历史记录 | `#history` | 复查投票、原卷、已替换或移除的作业 |
 | 课堂模型 | `#model` | 核对当前场次，单独测试、保存设置 |
@@ -411,7 +411,8 @@ YSCOT/
 ## 文档
 
 - [作业、考试与模型协作](docs/12-作业考试与模型协作.md)
-- [全功能复核和接口清单](docs/13-全功能复核.md)
+- [26 项整改与验收手册](docs/14-全功能整改与验收.md)
+- [上一版全功能复核和接口清单](docs/13-全功能复核.md)
 
 - [操作界面与本地预览](docs/11-操作界面与本地预览.md)
 - [系统说明](docs/03-系统说明.md)
@@ -448,6 +449,7 @@ YSCOT/
 
 | 时间 | 内容 |
 | --- | --- |
+| **2026-12** | 作业版本与收件分派、命题模板与待发卷、跨轮反馈、场内协作和交接、统一统计与可逆结课 |
 | **2026-10** | 课堂大屏课件 / 报告 / 工作坊；后台收敛为三个 Tab；课程内容统一到场次页；MCP 四类内容导入；默认房间权限与清空逻辑；PPTX / HTML 共存 |
 | **v0.4** | 参考 wb 风格全站改版、分屏登录、工作台四标签、房间归属、四端联动 |
 | **v0.3** | 房间模型、大屏 / 遥控器、讲师登录、课程包、嵌入与 MCP |

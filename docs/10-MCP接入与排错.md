@@ -76,7 +76,7 @@ curl -s "https://yscot.clawshell.online/api/admin/quizbank?room=YQ2X" \
     "action": "replace",
     "bank": {
       "choice": [
-        {"q": "AI 是什么？", "options": ["工具", "方法", "以上都是"], "answer": "C"}
+        {"q": "已报名 40 人，实到 30 人，到场率为多少？", "options": ["25%", "50%", "75%", "90%"], "answer": "C"}
       ],
       "judge": [
         {"q": "AI 可以直接替代公司对外承诺。", "answer": "错"}
@@ -254,7 +254,7 @@ base64 文件（≤ 10MB）：
 }
 ~~~
 
-`task` 用 `T1`–`T6`；同一关卡重复导入会覆盖旧标准。
+`task` 使用 `homework.list` 返回的编号。发放后修改标准可能产生新编号，按 `rubric.put` 返回的 `task` 继续操作。
 
 ### 5. 实际作业题目与评价维度
 
@@ -308,7 +308,7 @@ base64 文件（≤ 10MB）：
 2. `room.list` 找到场次码；
 3. 按需依次 `votebank.put` → `material.put` → `card.put` → `rubric.put`；
 4. 用 `room.state` 或后台页面核对内容；
-5. 课堂开始前再用 `quiz.publish` 发布答题（题库要先有题）。
+5. 先导入考试题库，按[命题与组卷说明](09-MCP内容导入标准.md)使用 `quiz.plan` 保存本场待发卷，核对版本后用 `quiz.publish` 发卷。
 
 > 投票题和答题题库是两套数据。投票题只在遥控器里出现；在线答题要先在后台「在线答题」导入题库，或用 MCP 导入答题题库后发布。
 
@@ -352,7 +352,7 @@ MCP 除了导入内容，也能执行遥控器上的现场动作。语音 Agent 
 | 抽一位 / 停止抽取 | `roll.start` / `roll.stop` | — |
 | 开抢答 / 开始抢答 | `buzz.enable` / `buzz.start` | — |
 | 关抢答 | `buzz.disable` | — |
-| 开始答题 / 结束答题 | `quiz.start` / `quiz.close` | `mode`、`counts`、`scores` 可省略，默认沿用答题配置 |
+| 开始答题 / 结束答题 | `quiz.start` / `quiz.close` | 先用 `quiz.plan` 核对已保存的本场试卷，题库更改须重新确认 |
 | 开始计时 / 暂停 / 重置 | `timer.start` / `timer.pause` / `timer.reset` | `minutes` 默认 90 |
 | 打开/关闭工作坊 | `workshop.open` / `workshop.close` | — |
 | 推一张卡片 | `card.push` | 先 `remote.state` 取 `cards`，传 `cardId` |

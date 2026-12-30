@@ -135,39 +135,33 @@ curl -s https://yscot.clawshell.online/mcp \
 }
 ```
 
-标准：
+新场默认 0 项作业。先通过 `homework.list` 读取本场任务，必要时 `homework.add`。示例中的 `T1` 要替换成真实编号。`items[].t` 是评分项，`pts` 是分值，`desc` 是评分说明。改动已开放或已收件任务会创建新版本。使用应答中的 `task`，留存旧版评分依据。
 
-- `task` 对应作业关卡，常用 `T1`–`T6`；
-- `items[].t` 为评分项，`pts` 为分值（数字），`desc` 为评分说明；
-- 导入会覆盖该 `task` 的旧标准；未导入的关卡继续使用系统内置标准；
-- 作业评分页会优先读取 MCP 导入的标准，再回落到内置标准。
+## 三、保存待发卷与公布成绩
 
-## 三、在线答题的出题方式
-
-`quiz.publish` 支持两种模式：
-
-| mode | 行为 |
-| --- | --- |
-| `random` | **每个学员独立随机抽题**：同一场答题，不同学员的题目顺序与题目组合可以不同；新加入的学员进入页面时也会生成自己的随机卷 |
-| `seq` | 所有学员使用同一套顺序卷 |
+先在课堂后台导入考试题库。`votebank.put` 仅准备投票。调用 `quiz.plan` 读取本场库存、题库版本 `revision` 和待发卷版本 `planRevision`。初次没有待发卷时后者为空串。
 
 ```json
 {
-  "name": "quiz.publish",
+  "name": "quiz.plan",
   "arguments": {
     "room": "6YCJ",
-    "mode": "random",
-    "counts": {"choice": 5, "judge": 3, "blank": 2, "short": 1},
-    "scores": {"choice": 2, "judge": 2, "blank": 3, "short": 10}
+    "action": "save",
+    "revision": "替换为当前题库版本",
+    "planRevision": "",
+    "mode": "seq",
+    "counts": {"choice": 3, "judge": 2, "blank": 2, "short": 1},
+    "scores": {"choice": 4, "judge": 3, "blank": 5, "short": 12},
+    "results": "manual"
   }
 }
 ```
 
-说明：
+以上为 8 题 40 分。`seq` 使用统一顺序，`random` 按学员各自抽题，题目可能重合。可选 `pool` 指定本场题号列表。题量不足时应先减少数量或补题，再核对总分。`manual` 在收卷、复核后由教师另行公布，`auto` 使用自动公布方式。
 
-- `counts` 是每种题型的抽题数，题库不足时按实际数量出题；
-- 每名学员的试卷独立生成并保存在房间状态中，提交时按本人试卷评分；
-- 课堂后台的「随机（每人不同）」等同于这里的 `random`。
+1. 核对 `plan.count`、`plan.points`、`plan.mode` 和 `plan.stale`。保存方案不会发卷。
+2. 只在授课人确认开考时调用 `quiz.publish`，传 `room` 和刚核对的 `planRevision`。遥控器也使用这份本场方案。题库变化后须重新核题。
+3. 用 `remote.control` 的 `quiz.close` 收卷，回到后台整理待阅与公布事项。`report.export` 默认当前任务摘要，`scope=all` 包含往期。需要逐人明细时由有导出权限者指定 `details=true`。
 
 ## 四、错误与校验
 
@@ -188,4 +182,4 @@ curl -s https://yscot.clawshell.online/mcp \
 4. `rubric.put` 导入作业评分标准；
 5. 课堂开始前用 `room.state` 或后台页面核对内容是否齐全。
 
-所有写入都会更新房间的 `updatedAt`，学员端下一轮轮询即可看到。
+素材上传、指定发放和开放领取相互独立。先核对发放清单，再向学员开放。作业、考试、反馈均按对应的开放或公布条件显示。
