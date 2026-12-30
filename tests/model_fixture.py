@@ -47,6 +47,12 @@ def model_fixture():
                 elif kind == 'questions':
                     answer = {t: [dict(x, q=x['q']+' '+str(i+1)) for i in range(request['counts'][t])]
                               for t,x in QUESTIONS.items()}
+                    if request.get('targets'):
+                        topics = [t['label'] for t in request['targets'] for _ in range(t['count'])]
+                        for i, row in enumerate(x for batch in answer.values() for x in batch):
+                            row.update(topic=topics[i],quote=request['source'][:7],citation='模型杜撰出处')
+                            if i==0 and self.server.mode=='misquote':
+                                row.update(topic='范围外',quote='原文中不存在的句子')
                 else:
                     answer = {'items': [{'no': r['no'],'score':round(r['max']*0.5,1),'reason':'证据清楚，补充结果'}
                                         for r in request['criteria']], 'feedback':'请补充复现记录。'}

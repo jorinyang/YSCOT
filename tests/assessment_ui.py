@@ -367,6 +367,7 @@ def examination(browser):
         expect(p.locator('#savedBankTitle')).to_contain_text('4 道')
         p.click('#quizCommit')
         expect(p.locator('#savedBankTitle')).to_contain_text('9 道')
+        p.click('[data-proceed]')
         p.click('#quizManual')
         p.click('dialog[open] [data-type=short]')
         p.fill('[data-question]','请写出自己的复盘方法')

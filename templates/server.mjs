@@ -2244,6 +2244,7 @@ async function serve(req,res){
         }
         if(p==='/api/admin/workbench' && req.method==='GET')return send(res,200,{ok:true,...workDesk(getTeacher(req))});
         if(p==='/api/admin/tasks' && req.method==='GET') return send(res,200,{ok:true,tasks:state.tasks||[],revision:Assessment.taskVersion(ctxState())});
+        if(p==='/api/admin/quizbrief'&&req.method==='GET')return send(res,200,{ok:true,...Assessment.briefLibrary(ctxState())});
         if(p==='/api/admin/quizbank' && req.method==='GET') return send(res,200,{ok:true,bank:state.quiz?.bank||Rules.empty(),revision:Assessment.bankVersion(ctxState())});
         if(p==='/api/admin/history' && req.method==='GET'){ const h=historyView(u.searchParams.get('view')==='index'); return send(res,200,Object.assign({ok:true,role:access(getTeacher(req),ctxRoom()),toReview:(state.corrections||[]).filter(c=>!c.answeredAt).length},h)); }
         if(p==='/api/report.csv'){
@@ -2349,6 +2350,13 @@ async function serve(req,res){
           if(!sub||!sub.files||!sub.files[idx])return send(res,404,'not found','text/plain');
           const fp=path.join(submissionDir(sub,k),sub.files[idx].path);
           return fs.readFile(fp,(e,b)=>e?send(res,404,'not found','text/plain'):send(res,200,b,'application/octet-stream'));
+        }
+        if(p==='/api/admin/quizbrief'){
+          const change=Assessment.changeBrief(ctxState(),b,operator(getTeacher(req)),Roles.allows(access(getTeacher(req),ctxRoom()),'manage'));
+          const next={...ctxState(),questionBriefs:change.items,updatedAt:new Date().toISOString()};
+          saveRoom(ctxRoom(),next);
+          Object.assign(ctxState(),next);
+          return send(res,200,{ok:true,...Assessment.briefLibrary(next),id:change.id});
         }
         if(p==='/api/admin/quizbank'){
           const bank=Assessment.prepareBank(ctxState(),b);

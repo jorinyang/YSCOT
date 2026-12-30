@@ -116,7 +116,7 @@ window.YSExam=(()=>{
   }
   function remember(){dirty=true;storage(storageKey,{...plan,planBasis});}
   function setPlan(i){
-    const p=R.examPresets[i];
+    const p=typeof i==='number'?R.examPresets[i]:i;
     plan={mode:plan?.mode||'random',results:plan?.results,counts:clone(p.counts),scores:clone(p.scores)};
     remember();fill();
   }

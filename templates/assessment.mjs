@@ -93,6 +93,31 @@ export function basis(st,sub,id) {
   return {...task,unverified:true,rubric:old?.max>0?[{t:'原成绩满分',pts:old.max,desc:''}]:task.rubric};
 }
 
+export function briefLibrary(st){
+  const items=st.questionBriefs||[];
+  return {items,revision:version(items)};
+}
+export function changeBrief(st,b,person,manager){
+  const {items,revision}=briefLibrary(st);
+  checkVersion(b.revision,revision,true);
+  requireValid(['save','remove'].includes(b.action),'请选择保存或移除模板');
+  const old=items.find(item=>item.id===b.id);
+  requireValid(!b.id||old,'模板已改动，请重新打开',409);
+  if(old)requireValid(manager||old.owner.id===person.id,'可另存一份，原模板请由创建人或负责人修改',403);
+  if(b.action==='remove'){
+    requireValid(old,'请选择一个本场模板');
+    return {items:items.filter(x=>x!==old)};
+  }
+  requireValid(old||items.length<30,'本场命题模板已达 30 份，请导出并整理后再保存');
+  const blueprint=Rules.blueprint(b.brief||{});
+  requireValid(!blueprint.errors.length,blueprint.errors[0]);
+  const {config}=blueprint;
+  requireValid(!items.some(x=>x!==old&&x.name===config.name),'本场已有同名模板，请更名或选择原模板更新',409);
+  // Keep only normalized instructions. No class material, answer or model settings.
+  const saved={...config,id:old?.id||randomUUID(),versionNo:(old?.versionNo||0)+1,
+    owner:old?.owner||person,editor:person,updatedAt:stamp()};
+  return {items:[saved,...items.filter(x=>x!==old)],id:saved.id};
+}
 export function prepareBank(st,{bank,action,revision}) {
   checkVersion(revision,bankVersion(st));
   requireValid(!st.quiz?.paper?.active,'请先收卷，避免后进入的学员抽到不同题库',409);
@@ -248,12 +273,16 @@ export async function assist(st,b,chat,limit=12000) {
     return {draft,model,ms};
   }
   if(kind==='questions'){
-    const source=sourceData(b,limit);
-    const plan=Rules.paperPlan({counts:b.counts,scores:Rules.byType(()=>1)});
+    const bp=b.brief?Rules.blueprint(b.brief):null;
+    if(bp)requireValid(!bp.errors.length,bp.errors[0]);
+    const source=sourceData(bp?{...bp.config,source:b.source}:b,limit);
+    const plan=Rules.paperPlan(bp?.config||{counts:b.counts,scores:Rules.byType(()=>1)});
     requireValid(!plan.errors.length && plan.count<=20,'单次生成 1 至 20 道题，每种题型数量应为非负整数');
     const {parsed,model,ms}=await ask(chat,kind,
-      '按 counts 精确生成各题型的中文题目。每题包含解析或评分要点。choice 为四选一，答案填 A 到 D。judge 答案为对或错。blank 仅有一个标准答案。short 给出参考答案和分点评分要点。题干独立清晰，不得重复。',
-      {...source,counts:plan.config.counts},
+      '按 counts 精确生成各题型的中文题目。每题包含解析或评分要点。choice 为四选一，答案填 A 到 D。judge 答案为对或错。blank 仅有一个标准答案。short 给出参考答案和分点评分要点。题干独立清晰，不得重复。'+
+      (bp?'根据 scores 设置单题要点分值。每题额外返回 quote 字段，摘自素材原文，限 180 字，缺少依据时留空。':'')+
+      (bp?.targets.length?'按 targets 中每个 label 的 count 分配知识点，每题在 topic 中原样填写一个 label。':''),
+      {...source,counts:plan.config.counts,...(bp?{scores:bp.config.scores,targets:bp.targets}:{})},
       {choice:[{q:'题干',options:['甲','乙','丙','丁'],answer:'A',explanation:'解析'}],judge:[{q:'题干',answer:'对',explanation:'解析'}],
         blank:[{q:'题干',answer:'正确答案',explanation:'解析'}],short:[{q:'题干',ref:'参考答案',explanation:'评分要点'}]},Math.min(8200,1500+plan.count*355));
     requireValid(types.every(t=>Array.isArray(parsed[t]??[]) && (parsed[t]?.length||0)===plan.config.counts[t]),
@@ -262,6 +291,11 @@ export async function assist(st,b,chat,limit=12000) {
       requireValid((!error||duplicate||variant) && q.explanation && (q.type!=='choice'||q.options.length===4),
         '模型第 '+(i+1)+' 题不完整。'+(error||'缺少选项、解析或评分要点'),502);
       delete q.keepVariant;
+      delete q.sourceId;
+      if(bp?.config.citation)q.citation=bp.config.citation;
+      else delete q.citation;
+      if(!bp?.targets.length)delete q.topic;
+      if(!bp||!q.quote||!source.source.includes(q.quote))delete q.quote;
       return {...q,source:'模型草稿 · 第 '+(i+1)+' 题'};
     });
     return {draft,model,ms};

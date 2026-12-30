@@ -12,7 +12,7 @@ SHEET = r"""async()=>{
     ['15 小时等于多少分钟？','900','换算','数字','分钟','0.1']
   ],{origin:'A2'});
   XLSX.utils.sheet_add_aoa(wb.Sheets['选择题'],[
-    ['哪个更大？','12','14','','','B'],
+    ['哪个更大？','12','14','','','B','比较大小','0006','数值比较','讲义第 2 页','12 小于 14'],
     ['哪个更大？','13','11','','','A']
   ],{origin:'A2'});
   const legacy=XLSX.utils.book_new();
@@ -50,6 +50,10 @@ def import_rules(browser,teacher,base):
         p.click('#exportBank')
     path=dl.value.path()
     data=json.loads(path.read_text('utf-8-sig'))
+    assert data['choice'][0]['sourceId']=='0006'
+    assert data['choice'][0]['topic']=='数值比较'
+    assert data['choice'][0]['citation']=='讲义第 2 页'
+    assert data['choice'][0]['quote']=='12 小于 14'
     assert data['blank'][0]['source'].endswith('第 2 行')
     assert data['blank'][2]['rule']['accepted']==['主责人','执行人']
     assert data['blank'][1]['q'].startswith('15 ')
@@ -66,6 +70,21 @@ def import_rules(browser,teacher,base):
     for x,y in zip(data['blank'],saved['blank']):
         for k in ('q','rule','answer','source','sourceId'):
             assert x[k]==y[k]
+    with p.expect_download() as excel:
+        p.click('#excelBank')
+    r3=Room(teacher)
+    p.goto('/ops?room='+r3.code+'#quiz/bank')
+    p.wait_for_selector('#quizManual')
+    p.set_input_files('#quizFile',dict(name='复用题库.xlsx',mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer=excel.value.path().read_bytes()))
+    expect(p.locator('#examPreviewTitle')).to_contain_text('1 道需处理')
+    p.click('[data-variant]')
+    p.click('#quizCommit')
+    expect(p.locator('#savedBankTitle')).to_contain_text('5 道')
+    saved_excel=r3.get('admin/quizbank')['bank']
+    for t in ('blank','choice'):
+        for x,y in zip(data[t],saved_excel[t]):
+            for k in ('q','rule','answer','source','sourceId','citation','quote','topic','options','explanation'):
+                assert x.get(k)==y.get(k),(k,x.get(k),y.get(k))
     r.join(A,B)
     r.publish({'mode':'seq','counts':{'blank':3},'scores':{'blank':5}})
     q=r.own()['quiz']
