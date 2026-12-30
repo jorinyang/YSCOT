@@ -1,5 +1,6 @@
 (()=>{
   'use strict';
+  const R=YSAssessment,e=YS.escape;
   const $=id=>document.getElementById(id), params=new URLSearchParams(location.search);
   const pkg=params.get('pkg')||'', tabs=Array.from(document.querySelectorAll('[data-type]'));
   const pages={course:'课程内容',promo:'宣传文案',quiz:'课堂题库',materials:'素材清单',homework:'作业要求'};
@@ -18,14 +19,14 @@
       ['short','简答题',[['q','题目','paragraph'],['ref','参考答案','paragraph'],['explanation','评分要点','paragraph']]]
     ],
     materials:[['','素材',[['title','素材名'],['content','正文','paragraph']]]],
-    homework:[['','作业',[['title','作业名'],['scenario','场景','paragraph'],['requirements','具体要求','list'],['deliverable','交付物'],['acceptance','验收标准']]]]
+    homework:[['','作业',[['title','作业名'],['goal','学习目标'],['reference','内部参考，仅讲师可见','paragraph'],['scenario','场景','paragraph'],['requirements','具体要求','list'],['deliverable','交付物'],['acceptance','验收标准']]]]
   };
   const examples={
     course:{title:'课程名',subtitle:'',sections:[{type:'cover',title:'开场',text:'导语'},{type:'bullets',title:'要点',items:['第一点']}]},
     promo:{headline:'主标题',subline:'副标题',intro:'简介',modules:[{title:'模块',points:['要点']}],outcomes:['学习收获'],schedule:[{time:'09:00',text:'开场'}],cta:'报名'},
     quiz:{choice:[{q:'题目',options:['选项一','选项二'],answer:'A'}],judge:[{q:'题目',answer:'对'}],blank:[{q:'题目',answer:'答案'}],short:[{q:'题目',ref:'参考答案'}]},
     materials:[{title:'素材名',content:'正文'}],
-    homework:[{title:'作业名',scenario:'场景',requirements:['要求'],deliverable:'交付物',acceptance:'验收标准'}]
+    homework:[{title:'作业名',scenario:'场景',requirements:['要求'],deliverable:'交付物',acceptance:'验收标准',goal:'目标',reference:'内部参考',rubric:[{t:'复现',pts:20,desc:'按步骤复测'}]}]
   };
   const saved={},draft={},raw={},revisions={},format=d=>JSON.stringify(d,null,2);
   const queryType=params.get('type');
@@ -40,7 +41,7 @@
     tabs.forEach(b=>b.classList.toggle('dirty',dirty(b.dataset.type)));
     $('changed').textContent=dirty(type)?'未保存':'';
     $('save').disabled=working||!dirty(type);
-    $('applyQuiz').disabled=$('applyHw').disabled=working||!$('room').value||dirty(type);
+    $('applyMaterials').disabled=$('applyCourse').disabled=$('applyQuiz').disabled=$('applyHw').disabled=working||!$('room').value||dirty(type);
     $('ops').href='/ops'+($('room').value?'?room='+encodeURIComponent($('room').value):'');
   }
   function update(){
@@ -61,7 +62,13 @@
         for(const k of ['items','points','options','requirements']){
           if(item[k]!=null&&!Array.isArray(item[k]))fail(k+' 需要使用数组');
         }
+        if(type==='homework'&&(!Array.isArray(item.rubric)||!item.rubric.length)){
+          item.rubric=R.criteria(item);item.needsConfirmation=true;
+        }
         if(!forSave)return;
+        if(type==='homework'){
+          const issue=R.taskIssue(R.templateTask(item));if(issue)fail(issue);
+        }
         if(type==='quiz'&&!String(item.q||'').trim())fail('请填写题目');
         if(type==='homework'||type==='materials'){if(!String(item.title||'').trim())fail('请填写名称')}
         if(key==='choice'){
@@ -135,6 +142,75 @@
     }
     return wrap;
   }
+  function rubricEditor(item){
+    const area=element('section','package-rubric');
+    const entries=element('div'),status=element('strong'),progress=element('div');
+    const buttons=element('div','row');
+    const recalc=()=>{
+      item.pts=R.sum(item.rubric.map(x=>x.pts));
+      status.textContent='公开评分维度 · '+(Number.isFinite(item.pts)?item.pts:'—')+' 分';
+      progress.innerHTML=YSStudio.segments(item.rubric.map(x=>x.pts),item.pts);
+    };
+    if(item.needsConfirmation){
+      const approve=element('label','pkg-approval');
+      approve.innerHTML='<input type="checkbox" data-confirm-task> 待确认的建议分配 · 我已核对分项与总分';
+      approve.firstElementChild.onchange=ev=>{item.needsConfirmation=!ev.target.checked;update();};
+      area.append(approve);
+    }
+    const draw=()=>{
+      entries.replaceChildren();
+      for(const [i,c] of item.rubric.entries()){
+        const row=element('div','pkg-criterion');
+        for(const [key,name] of [['t','评分维度'],['pts','分值'],['desc','内部给分依据']]){
+          const label=element('label','',name);
+          const field=element(key==='desc'?'textarea':'input');
+          field.setAttribute('aria-label','第 '+(i+1)+' 项'+name);field.dataset.criterion=key;field.value=c[key]??'';
+          if(key==='pts'){field.type='number';field.min='.1';field.step='.1';field.max='1000';}
+          if(key==='desc')field.rows=1;
+          field.oninput=()=>{c[key]=key==='pts'?Number(field.value):field.value;recalc();update();};
+          label.append(field);row.append(label);
+        }
+        const remove=action('移除',()=>{item.rubric.splice(i,1);draw();update();});
+        remove.disabled=item.rubric.length===1;remove.setAttribute('aria-label','移除评分项 '+(i+1));
+        row.append(remove);entries.append(row);
+      }
+      recalc();
+    };
+    const add=action('＋ 评分项',()=>{
+      if(item.rubric.length>=20){message('每份作业最多 20 个评分项',true);return;}
+      item.rubric.push({t:'',pts:1,desc:''});draw();update();
+      entries.lastElementChild.querySelector('input').focus();
+    });
+    const exportTask=action('导出作业模板',()=>{
+      const task=R.templateTask(item),issue=R.taskIssue(task);
+      if(issue){message(issue,true);return;}
+      if(item.needsConfirmation)task.needsConfirmation=true;
+      YSStudio.exportJson('弈策-作业-'+task.title,{format:'yscot-assignment-v1',task});
+    });
+    exportTask.dataset.exportTemplate='';
+    buttons.append(add,exportTask);area.append(status,progress,entries,buttons);
+    draw();return area;
+  }
+  function templatePicker(values,draw){
+    const input=element('input');
+    input.type='file';input.hidden=true;input.accept='.json';input.dataset.importTemplate='';
+    input.onchange=async()=>{
+      const file=input.files[0];input.value='';
+      if(!file)return;
+      try{
+        if(values.length>=6)throw Error('课程包已满，最多 6 份作业');
+        if(file.size>300000)throw Error('模板过大');
+        const data=JSON.parse(await file.text());
+        if(data.format!=='yscot-assignment-v1'||!data.task)throw Error('请选择弈策作业模板');
+        const t=R.templateTask(data.task),issue=R.taskIssue(t);
+        if(issue)throw Error(issue);
+        t.needsConfirmation=!!data.task.needsConfirmation||!data.task.rubric?.length;
+        values.push(t);draw(values.length-1);update();message('已载入模板，保存后才会更新课程包');
+      }catch(err){message(err instanceof SyntaxError?'模板不是有效 JSON':err.message,true);}
+    };
+    const group=element('div','row');group.append(action('导入作业模板',()=>input.click()),input);
+    return group;
+  }
   function list([key,label,spec]){
     const parent=element('section'),heading=element('div','pkg-title'),rows=element('div');
     const values=key?(model[key]??=[]):model;
@@ -160,7 +236,9 @@
           bar.append(up,down,action('移除',()=>GTSC.confirm({title:'移除'+label,message:'从草稿中移除“'+name.textContent+'”？保存后才会生效。',submitText:'移除',danger:true,
             onConfirm:()=>{values.splice(i,1);update();draw()}
           }),'btn sm danger'));
-          box.append(controls(item,spec,rename),bar);
+          box.append(controls(item,spec,rename));
+          if(type==='homework')box.append(rubricEditor(item));
+          box.append(bar);
         };
         box.ontoggle=()=>{if(box.open)fill()};
         rows.append(box);
@@ -174,11 +252,13 @@
       });
     }
     const add=action('＋ 添加'+label,()=>{
-      const value=key==='sections'?{type:values.length?'bullets':'cover'}:key==='judge'?{answer:'对'}:{};
+      if(type==='homework'&&values.length>=6){message('每包最多 6 份作业',true);return;}
+      const value=type==='homework'?{needsConfirmation:true,requirements:[],rubric:[{t:'完成交付要求',pts:20,desc:''}]}:key==='sections'?{type:values.length?'bullets':'cover'}:key==='judge'?{answer:'对'}:{};
       values.push(value);update();draw(values.length-1);
     },'btn sm');
     add.dataset.add=key||type;
-    heading.append(title,add);parent.append(heading,rows);draw();
+    heading.append(title,add);if(type==='homework')heading.append(templatePicker(values,draw));
+    parent.append(heading,rows);draw();
     return parent;
   }
   function show(t){
@@ -192,7 +272,9 @@
     $('hint').textContent=pages[type];
     $('rawNotice').hidden=type!=='course'||!htmlOnly;
     $('schema').textContent=format(examples[type]);
-    $('target').hidden=type!=='quiz'&&type!=='homework';
+    $('target').hidden=type==='promo';
+    $('applyCourse').hidden=type!=='course';
+    $('applyMaterials').hidden=type!=='materials';
     $('applyQuiz').hidden=type!=='quiz';
     $('applyHw').hidden=type!=='homework';
     $('applyMsg').textContent='';
@@ -278,37 +360,91 @@
     }else commit(data).catch(()=>{});
   };
   async function apply(){
-    if(!['quiz','homework'].includes(type)||dirty(type)||!$('room').value)return;
-    const quiz=type==='quiz',label=quiz?'题库':'作业';
+    if(!['quiz','homework','materials','course'].includes(type)||dirty(type)||!$('room').value)return;
+    const section=type,quiz=type==='quiz',work=type==='homework',asset=!quiz&&!work;
     const room=$('room').value,destination=$('room').selectedOptions[0].text;
-    const data=JSON.parse(saved[type]);
-    const count=quiz?lists.quiz.reduce((n,[key])=>n+(data[key]?.length||0),0):data.length;
-    if(!count){$('applyMsg').textContent='请先添加并保存'+label;return}
+    const label=pages[type],revision=revisions[type];
     let before;
     lock(true);
     try{
-      before=await YS.json('/api/admin/package-impact?room='+encodeURIComponent(room)+'&type='+type);
-      if(before.room!==room)throw Error('场次已变化，请重新选择');
-      if(before.active)throw Error('考试进行中，请先在目标场次收卷');
-      if(before.pending)throw Error('有 '+before.pending+' 份待阅卷，请先在目标场次复核');
-    }catch(e){$('applyMsg').textContent=e.message;return}
-    finally{lock(false)}
-    const detail=quiz?'将覆盖 '+before.count+' 道题，按新题库调整抽题数并恢复预设分值，不会发卷。':
-      '将替换 '+before.count+' 份作业。'+(before.submitted?'已有 '+before.submitted+' 份提交保留在历史作业中。':'')+
-      (before.open?'当前提交已开放，更新后学员会立即看到新要求。':'提交仍然关闭。');
-    GTSC.confirm({title:'应用'+label+'到课堂',message:'将 '+count+(quiz?' 道试题':' 份作业')+'应用到「'+destination+'」。'+detail,submitText:'确认应用',
-      onConfirm:async()=>{
-        const result=await YS.json('/api/generate/apply-'+type+'?room='+encodeURIComponent(room),{pkg,revision:before.revision,sourceRevision:revisions[type]});
-        const n=quiz?Object.values(result.counts).reduce((a,b)=>a+b,0):result.count;
-        $('applyMsg').textContent=room+' · 已应用 '+n+' 道'+(quiz?'试题':'作业题');
-        YS.notice($('applyMsg').textContent);
-      }
+      before=await YS.json('/api/admin/package-impact?room='+encodeURIComponent(room)+'&type='+type+'&pkg='+encodeURIComponent(pkg));
+      if(before.room!==room||before.sourceRevision!==revision)throw Error('来源或场次有变化，请重新加载后比较');
+    }catch(err){$('applyMsg').textContent=err.message;return;}
+    finally{lock(false);}
+    const {changes,removed}=before,rows={add:'新增',update:work?'新要求':'更新',same:'无变化',conflict:'核对差异'};
+    const whole=work?'将替换本场当前作业，已有提交与原量表按版本保留。':quiz?'将覆盖本场题库，不改变已交答卷。':
+      '只替换本包同一栏目的课堂引用，移出的副本保留在历史。';
+    const dialog=YSStudio.dialog({title:'应用'+label+'到课堂',kicker:destination,wide:true,
+      html:`<div class="st-button-row" data-compare-mode>
+          <button type="button" aria-pressed="true" data-plan="merge">比较并更新</button>
+          <button type="button" aria-pressed="false" data-plan="replace">整套替换</button></div>
+        <div class="st-hint">比较更新仅更改已选条目。整套替换${whole}
+          ${asset?'新增和更新的副本仅讲师可见，须另行发放或投影。':quiz?'应用不会自动发卷，题库有变化时须重新核卷。':'变更已使用的作业会另存新版，不会开放收件。'}</div>
+        <div class="st-row"><b data-change-count></b><button type="button" class="btn ghost sm" data-select-all>全部选中</button></div>
+        <div class="pkg-comparison">${changes.map((row,i)=>`<div class="pkg-change" data-diff="${row.status}">
+          <label><input type="checkbox" data-source="${i}" ${row.status==='conflict'?'':'checked'}>
+          <strong>${e(row.label)}</strong><span>${rows[row.status]}</span></label>
+          ${row.affected?`<b>${row.affected} 人已交 · 原提交按原标准保留</b>`:''}
+          ${row.public?'<b>更新后会停止原引用的发放与投影</b>':''}
+          ${row.needsConfirmation?'<b>建议分配 · 待确认</b>':''}
+          ${row.status!=='same'?`<p class="st-hint">${e(row.detail)}</p>`:''}
+          ${row.prev&&row.status!=='same'?`<details><summary>查看原内容和差异</summary><p class="st-hint">原内容　${e(row.prev)}</p><p>${e(row.fields||'内容已变动')}</p></details>`:''}
+        </div>`).join('')}</div>
+        <div class="pkg-comparison" data-removed hidden>${removed.length?`<b>整套替换将移出 ${removed.length} 项</b>`:''}
+          ${removed.map(x=>`<p class="st-hint">${e(x.label)}${x.affected?' · '+x.affected+' 人已交':''}${x.public?' · 停止展示或领取':''}</p>`).join('')}</div>
+        <label class="pkg-approval" hidden><input data-overwrite type="checkbox"> 确认覆盖所选条目在本场的修改</label>
+        <label class="pkg-approval" hidden><input data-approve type="checkbox"> 已核对并采用以上作业建议分配</label>
+        <p class="st-hint" data-pkg-block></p>`,
+      foot:'<button class="btn ghost" data-dismiss data-cancel>取消</button><button type="button" class="btn primary" data-ok>确认应用</button>'});
+    const q=dialog.q,ok=q('[data-ok]'),picks=[...dialog.node.querySelectorAll('[data-source]')];
+    const approve=q('[data-approve]'),overwrite=q('[data-overwrite]'),all=q('[data-select-all]');
+    let mode='merge';
+    const selected=()=>changes.filter((x,i)=>mode==='replace'||picks[i].checked);
+    function draw(reset=false){
+      const replace=mode==='replace';
+      dialog.node.querySelectorAll('[data-plan]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.plan===mode)));
+      for(const p of picks)p.disabled=replace;
+      all.hidden=replace;all.textContent=picks.every(p=>p.checked)?'取消全选':'全部选中';
+      q('[data-removed]').hidden=!replace||!removed.length;
+      const entries=selected(),edited=entries.filter(x=>x.status!=='same');
+      const n=edited.filter(x=>x.status==='add').length;
+      const conflicting=edited.some(x=>x.status==='conflict'),suggested=edited.some(x=>x.needsConfirmation);
+      approve.parentElement.hidden=!suggested;overwrite.parentElement.hidden=!conflicting;
+      if(reset){approve.checked=false;overwrite.checked=false;}
+      const total=edited.length+(replace?removed.length:0);
+      const block=!entries.length?'请选择条目':!total?'无变化，已有内容与记录保持原样。':
+        before.open?'目标场次正在接收作业，请先关闭提交再更新。':
+        before.active||before.pending?'目标场次正在考试或有待评答卷，请先收卷并完成复核。':
+        work&&!replace&&before.count+n>6?'合并后超过 6 份作业。请减少勾选，或核对整套替换的影响。':'';
+      q('[data-change-count]').textContent='已选 '+entries.length+' 项 · 新增 '+n+' · 更新 '+(edited.length-n)+' · 跳过 '+(entries.length-edited.length);
+      q('[data-pkg-block]').textContent=block;
+      ok.disabled=!!block||suggested&&!approve.checked||conflicting&&!overwrite.checked;
+      ok.textContent=replace?'确认整套替换':'确认应用';
+    }
+    dialog.node.querySelectorAll('[data-plan]').forEach(button=>button.onclick=()=>{
+      mode=button.dataset.plan;
+      if(mode==='replace')picks.forEach(x=>x.checked=true);
+      draw(true);
+    });
+    all.onclick=()=>{const value=!picks.every(p=>p.checked);picks.forEach(p=>p.checked=value);draw(true);};
+    dialog.node.onchange=ev=>draw(ev.target.hasAttribute('data-source'));
+    draw();
+    ok.onclick=()=>dialog.act(ok,async()=>{
+      const body={pkg,mode,revision:before.revision,sourceRevision:revision,selected:selected().map(x=>x.key),
+        confirmConflicts:overwrite.checked,confirmRubrics:approve.checked};
+      dialog.body.inert=true;
+      try{
+        const result=await YS.json('/api/generate/apply-'+section+'?room='+encodeURIComponent(room),body);
+        const name=quiz?' 道试题':work?' 道作业题':section==='course'?' 份课件':' 份素材';
+        const text=room+' · '+(result.writes?'已应用 '+result.count+name+'，变更 '+result.writes+' 项':'无变化')+(asset?' · 仅讲师可见':'');
+        dialog.close();$('applyMsg').textContent=text;YS.notice(text);
+      }finally{dialog.body.inert=false;}
     });
   }
-  $('applyQuiz').onclick=$('applyHw').onclick=apply;
+  $('applyMaterials').onclick=$('applyCourse').onclick=$('applyQuiz').onclick=$('applyHw').onclick=apply;
   $('room').onchange=()=>{$('applyMsg').textContent='';status()};
   YS.json('/api/rooms').then(data=>{
-    data.rooms.filter(r=>r.code==='ROOM0'||r.hasMetadata!==false).forEach(r=>$('room').add(new Option(r.code+' · '+r.title,r.code)));
+    data.rooms.filter(r=>r.role==='manager'&&(r.code==='ROOM0'||r.hasMetadata!==false)).forEach(r=>$('room').add(new Option(r.code+' · '+r.title,r.code)));
     const room=params.get('room');
     if(room&&data.rooms.some(r=>r.code===room))$('room').value=room;
     status();

@@ -60,6 +60,16 @@ def check_excerpts(browser):
         assert sub['score'] is None and not sub['text']
         assert http.get('/api/file?'+urlencode({'key':key.split('||')[0],'task':task,'i':0,'room':'K7P2'})).body()==archive.getvalue()
         assert http.post('/api/admin/homework/excerpt?room=K7P2',data={'key':key,'revision':'other','index':0}).status==409
+        # The default view is intentionally limited to current tasks. Populate
+        # new, verifiable text submissions rather than relying on retired work.
+        from scenario import Room, sample
+        r=Room(teacher,code='K7P2')
+        for i in range(8):
+            extra=sample('核对样本'+str(i),str(5100+i))
+            r.join(extra)
+            r.work(task,extra,'新的正文'+str(i))
+        p.reload()
+        expect(p.locator('#pendingCount')).to_have_text('9')
         p.click('#aiRescore')
         p.locator('dialog[open] [data-snippet]').first.evaluate("n=>n.parentElement.open=true")
         p.locator('dialog[open] [data-snippet]').first.fill('仅发送本摘录')

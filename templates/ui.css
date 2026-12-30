@@ -1,4 +1,10 @@
 /* Shared primitives for YSCOT's multi-page UI. */
+select.ys-scope{width:auto;min-width:7em;min-height:40px;padding:7px 10px;border-radius:12px;color:var(--ink);font-size:14px;
+  font-weight:600;background:var(--card2);border:1px solid var(--border-strong);cursor:pointer}
+.ys-score-note{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap;color:var(--muted);font-size:13px;line-height:1.6;margin-block:12px}
+.ys-score-note strong{color:var(--lime)}
+.ys-score-note [data-tone=warn]{color:var(--orange)}
+@media (pointer:coarse){select.ys-scope{min-height:44px;font-size:16px}}
 :root{
   color-scheme:dark;
   --bg:#0a0d12; --bg2:#0f141c; --card:#141922; --card2:#1c2330;
@@ -147,3 +153,24 @@ table{border-collapse:collapse;width:100%}table th{color:var(--ink2)!important}t
   ::view-transition-old(root),::view-transition-new(root){animation:none!important}
 }
 @media print{html,body{background:#fff!important;color:#101318!important}.btn,.ys-head,.top,#ysNotice{display:none!important}}
+
+.ys-model{display:grid;gap:14px;min-width:0;max-width:900px}
+.ys-model p{margin:0;line-height:1.7;overflow-wrap:anywhere}
+.ys-model-title,.ys-model-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.ys-model-title{justify-content:space-between}
+.ys-model-title h2{margin:0}
+.ys-model label{display:grid;gap:7px;min-width:0;font-size:14px}
+.ys-model select,.ys-model input{width:100%;min-width:0;max-width:100%;min-height:46px}
+.ys-model-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.ys-model-fields label:first-child{grid-column:1/-1}
+.ys-model-fixed{color:var(--ink2);padding:10px 14px;border-left:3px solid var(--lime);background:var(--bg2)}
+.ys-model-fixed b{color:var(--lime);font-family:var(--mono)}
+.ys-model .ys-model-message{overflow-wrap:anywhere;line-height:1.65;color:var(--ink)}
+.ys-model-message[data-kind=warn],.ys-model-message[data-kind=dirty]{color:#ffc77c}
+.ys-model-message[data-kind=good]{color:#afe4a3}
+@media(max-width:620px){.ys-model-fields{grid-template-columns:minmax(0,1fr)}.ys-model-title h2{font-size:18px}.ys-model label{font-size:15px}}
+
+fieldset.room-controls{min-inline-size:0;max-width:100%;padding:0;border:none;margin:0}
+fieldset.room-controls:disabled :is(input,select,textarea,button):disabled{cursor:not-allowed;opacity:.54}
+#closedSession,#gradingEnded,#remoteEnded{padding:12px 15px;margin:8px 0 18px;border:1px solid var(--border-strong);border-radius:12px;background:var(--card);font-size:14px;color:var(--ink2);line-height:1.7}
+:is(#closedSession,#gradingEnded,#remoteEnded) .ys-link{color:var(--lime);padding:0 5px}

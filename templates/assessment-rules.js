@@ -11,8 +11,12 @@
   const counts = bank => byType(t => bank?.[t]?.length || 0);
   const empty = () => byType(() => []);
   const sum = values => Math.round(values.reduce((v,n) => v + Number(n || 0),0)*10)/10;
+  const mean = (total,count) => count?Math.round(10*sum([total])/count)/10:null;
+  const percent = (value,max) => max>0&&value!=null?Math.round(1000*value/max)/10:null;
   const text = s => ['string','number'].includes(typeof s) ? String(s).trim() : '';
-  const norm = s => text(s).normalize('NFKC').toLowerCase().replace(/[\s.。?？!！]+/g,'');
+  // Decimal points, unit symbols, signs, identifiers and internal punctuation
+  // carry meaning. Only fold whitespace and sentence-ending punctuation.
+  const norm = s => text(s).replace(/\s+/g,' ').replace(/[。?？!！]+$/u,'').replace(/(?<!\d)\.$/u,'').trim();
   const points = (v,max,zero=false) => text(v) !== '' && Number.isFinite(+v) && v <= max && (zero?v>=0:v>0) && Math.abs(v*10-Math.round(v*10)) < 1e-8;
   const rows = bank => types.flatMap(t => (bank?.[t] || []).map(q => ({...q,type:t})));
   const rubric = list => list.map(([t,pts,desc]) => ({t,pts,desc:desc||''}));
@@ -65,14 +69,24 @@
     return req.map((t,i)=>({t,pts:(Math.floor(max/req.length)+(i<max%req.length?1:0))/10,desc:''}));
   }
   function taskList(d) {
-    const tasks = d.tasks?.length ? d.tasks : defaults.slice(0,Math.max(1,Math.min(6,Number(d.hwCount ?? d.config?.hwCount)||6)));
+    const count=d.hwCount ?? d.config?.hwCount;
+    const tasks=d.tasks?.length ? d.tasks : count===0 ? [] : defaults.slice(0,Math.max(1,Math.min(6,Number(count)||6)));
     return tasks.map(t=>{
       const rubric = criteria(t,d.rubrics);
       return {...t,rubric,pts:sum(rubric.map(c=>c.pts))};
     });
   }
+  // Portable shape. No room identifiers, submissions or staff assignments.
+  function templateTask(raw={}){
+    const t=Object.fromEntries(['title','goal','scenario','deliverable','acceptance','reference'].map(k=>[k,text(raw[k])]));
+    t.requirements=Array.isArray(raw.requirements)?raw.requirements.map(text).filter(Boolean):[];
+    t.rubric=criteria({...t,rubric:raw.rubric,pts:raw.pts});
+    t.pts=sum(t.rubric.map(c=>c.pts));
+    return t;
+  }
   function taskIssue(task) {
     if(!text(task?.title) || text(task.title).length>80) return '请填写 1 至 80 字的作业标题';
+    if(text(task.goal).length>500||text(task.reference).length>4000)return '学习目标限 500 字，内部参考限 4000 字';
     if(['scenario','deliverable','acceptance'].some(k=>text(task[k]).length>1000))return '背景、交付物和验收说明各限 1000 字';
     if(!Array.isArray(task.requirements) || task.requirements.length>20 || task.requirements.some(x=>!text(x)||text(x).length>300)) return '任务要求限 20 条，每条 1 至 300 字';
     const r=task.rubric;
@@ -82,9 +96,38 @@
     if(sum(r.map(c=>c.pts))>1000)return '总分不能超过 1000 分';
     return '';
   }
+  // Compare bounded decimal strings as integers at the same scale. A numeric
+  // policy is always explicit. Strict text never folds case or leading zeros.
+  function fixedDecimal(value,unit=''){
+    let v=text(value).normalize('NFKC').replace(/^−/,'-');
+    const suffix=text(unit).normalize('NFKC');
+    if(suffix&&v.endsWith(suffix))v=v.slice(0,-suffix.length).trim();
+    if(!/^[+-]?(?:\d{1,24}(?:\.\d{1,12})?|\.\d{1,12})$/.test(v))return null;
+    const [whole,fraction='']=v.replace(/^[+-]/,'').split('.');
+    return BigInt((whole||'0')+fraction.padEnd(12,'0'))*(v.startsWith('-')?-1n:1n);
+  }
+  function acceptsBlank(q,value){
+    const raw=text(value);
+    if(!raw)return false;
+    const rule=q.rule||{},answers=[q.answer,...(rule.accepted||[])];
+    if(rule.mode!=='number')return answers.some(a=>text(a)===raw);
+    const v=fixedDecimal(raw,rule.unit),delta=fixedDecimal(rule.tolerance||'0');
+    if(v==null||delta==null||delta<0n)return false;
+    return answers.some(a=>{
+      const target=fixedDecimal(a,rule.unit);
+      return target!=null&&v>=target-delta&&v<=target+delta;
+    });
+  }
   function question(input={}) {
     const type=input.type;
     const q={type,q:text(input.q),explanation:text(input.explanation)};
+    const source=text(input.source),sourceId=text(input.sourceId||input.id);
+    if(source)q.source=source.slice(0,220);
+    if(sourceId)q.sourceId=sourceId.slice(0,120);
+    if(input.keepVariant===true)q.keepVariant=true;
+    for(const key of ['topic','citation','quote']){
+      if(text(input[key]))q[key]=text(input[key]);
+    }
     if(type==='choice') {
       q.options=Array.isArray(input.options)?input.options.map(text):[];
       while(q.options.length && !q.options.at(-1))q.options.pop();
@@ -93,12 +136,20 @@
     else if(type==='judge'){
       const a=text(input.answer);
       q.answer=/^(true|正确|对|是|√|✓)$/i.test(a)?'对':/^(false|错误|错|否|×|✗)$/i.test(a)?'错':a;
-    }else q.answer=text(input.answer);
+    }else{
+      q.answer=text(input.answer);
+      if(type==='blank'&&input.rule!=null){
+        const rule=input.rule;
+        q.rule={mode:text(rule.mode)||'strict',unit:text(rule.unit),tolerance:text(rule.tolerance)||'0',
+          accepted:Array.isArray(rule.accepted)?rule.accepted.map(text):rule.accepted==null?[]:null};
+      }
+    }
     return q;
   }
   function questionIssue(q) {
     if(!types.includes(q.type)) return '题型无法识别';
     if(!norm(q.q) || q.q.length>1500)return '题干应为 1 至 1500 字';
+    if(q.topic?.length>48||q.citation?.length>160||q.quote?.length>180)return '知识点限 48 字，出处限 160 字，材料摘录限 180 字';
     if(q.explanation.length>1600)return '解析或评分要点限 1600 字';
     if(q.type==='choice'){
       if(q.options.length<2 || q.options.length>4 || q.options.some(o=>!o || o.length>500))return '请从 A 开始连续填写 2 至 4 项，每项限 500 字';
@@ -106,26 +157,67 @@
       if(!/^[A-D]$/.test(q.answer) || !q.options[q.answer.charCodeAt(0)-65])return '正确答案必须对应已填写的选项';
     }else if(q.type==='judge'&&!['对','错'].includes(q.answer))return '判断题答案请填对或错';
     else if(q.type==='short'&&(!q.ref||q.ref.length>3000))return '参考答案应为 1 至 3000 字';
-    else if(q.type==='blank'&&(!q.answer||q.answer.length>500))return '请填写唯一标准答案，限 500 字';
+    else if(q.type==='blank'){
+      if(!q.answer||q.answer.length>500)return '请填写标准答案，限 500 字';
+      if(q.rule){
+        const {mode,unit,tolerance,accepted}=q.rule;
+        if(!['strict','number'].includes(mode))return '匹配方式请选择严格或数字';
+        if(!Array.isArray(accepted)||accepted.length>20||accepted.some(x=>!x||x.length>500))return '其他可接受答案最多 20 个，每个限 500 字';
+        if(new Set([q.answer,...accepted]).size!==1+accepted.length)return '备选答案与标准答案或其他备选项重复';
+        if(mode==='strict'&&(unit||tolerance!=='0'))return '仅数字模式可指定单位和容差';
+        if(mode==='number'){
+          if(unit.length>24||/^[0-9.,+\-\s]/.test(unit.normalize('NFKC')))return '请填写合法单位，如 分钟 或 %';
+          const delta=fixedDecimal(tolerance);
+          if(delta==null||delta<0n)return '绝对容差应为非负数字，最多 12 位小数';
+          if([q.answer,...accepted].some(a=>fixedDecimal(a,unit)==null))return '请核对数字答案与单位，整数最多 24 位，小数最多 12 位';
+        }
+      }
+    }
     return '';
   }
+  function questionKey(item){
+    const q=question(item),r=q.rule;
+    return JSON.stringify([norm(q.q),q.type,q.options||[],q.answer||q.ref,q.explanation,q.topic,q.citation,q.quote,
+      r?.mode||'strict',r?.unit||'',r?.tolerance||'0',[...(r?.accepted||[])].sort()]);
+  }
   function inspect(list,existing=[]) {
-    const seen=new Set(existing.map(q=>norm(q.q)));
-    return list.map(x=>{
-      const q=question(x||{});
-      const duplicate=seen.has(norm(q.q));
-      const error=questionIssue(q)||(duplicate?'与已有题目重复':'');
-      if(!error)seen.add(norm(q.q));
-      return {q,error,duplicate};
+    const exact=new Map(),similar=new Map();
+    function register(q,i,inBank){
+      const link={q,i,inBank};
+      exact.set(questionKey(q),link);
+      if(!similar.has(norm(q.q)))similar.set(norm(q.q),link);
+    }
+    existing.forEach((x,i)=>register(question(x),i,true));
+    return list.map((x,i)=>{
+      const q=question(x||{}),invalid=questionIssue(q);
+      const match=exact.get(questionKey(q)),peer=match||similar.get(norm(q.q));
+      const duplicate=!invalid&&!!match,variant=!invalid&&!match&&!!peer;
+      const error=invalid||(duplicate?'完全重复，请核对来源':variant&&!q.keepVariant?'同题干，内容不同，请比较后决定':'');
+      if(!invalid&&!duplicate)register(q,i,false);
+      return {q,error,duplicate,variant,peer:invalid?null:peer};
     });
   }
-  function paperPlan(config={},available) {
+  // Selection belongs to one room bank. A missing ID must never widen the draw.
+  function selectedBank(bank,pool){
+    if(pool==null)return bank||empty();
+    const chosen=new Set(Array.isArray(pool)?pool:[]);
+    return byType(t=>(bank?.[t]||[]).filter(q=>chosen.has(q.id)));
+  }
+  function paperPlan(config={},available,bank) {
     let count=0;
-    const errors=[], parts=[];
-    const counts=byType(t=>Number(config.counts?.[t]??0));
+    const errors=[], parts=[],pool=config.pool;
+    if(pool!=null){
+      if(!Array.isArray(pool)||!pool.length||pool.length>200||pool.some(id=>typeof id!=='string'||!id.trim()||id.length>160)||new Set(pool).size!==pool.length){
+        errors.push('请限定 1 至 200 道不同的题目');
+      }else if(bank){
+        available=counts(selectedBank(bank,pool));
+        if(sum(Object.values(available))!==pool.length)errors.push('已选题目有变化，请重新选题');
+      }
+    }
+    const requested=byType(t=>Number(config.counts?.[t]??0));
     const scores=byType(t=>Number(config.scores?.[t]??0));
     for(const t of types) {
-      const n=counts[t], p=scores[t];
+      const n=requested[t], p=scores[t];
       if(!Number.isInteger(n)||n<0||n>200)errors.push(names[t]+'数量需为 0 至 200 的整数');
       else if(available && n>available[t])errors.push(names[t]+'还缺 '+(n-available[t])+' 道');
       if(n && !points(p,1000))errors.push(names[t]+'单题分值需大于 0，最多一位小数');
@@ -135,7 +227,50 @@
     }
     if(!count)errors.push('请至少选择一道题');
     if(count>200)errors.push('每卷最多 200 道题');
-    return {errors,count,points:sum(parts),config:{mode:config.mode==='seq'?'seq':'random',counts,scores}};
+    return {errors,count,points:sum(parts),config:{mode:config.mode==='seq'?'seq':'random',counts:requested,scores,...(config.results==='manual'?{results:'manual'}:{}),...(pool!=null?{pool}:{})}};
   }
-  return {names,types,byType,counts,empty,sum,text,points,rows,templates,examPresets,reviewStyles,styleNames,defaults,criteria,taskList,taskIssue,question,questionIssue,inspect,paperPlan};
+  // Allocate whole questions by largest remainder, with a stable order for ties.
+  // The author can inspect and change the allocation before any model call.
+  function blueprint(raw={}){
+    const plan=paperPlan(raw),errors=[...plan.errors];
+    const name=text(raw.name),focus=text(raw.focus),level=text(raw.level),audience=text(raw.audience),citation=text(raw.citation);
+    if(!name||name.length>64)errors.push('模板名称为 1 至 64 字');
+    if(!focus||focus.length>500)errors.push('请用 1 至 500 字说明教学目标');
+    if(audience.length>150||citation.length>160)errors.push('授课对象限 150 字，出处限 160 字');
+    if(!['基础','应用','综合'].includes(level))errors.push('请设置难度');
+    if(plan.count>20)errors.push('单次命题最多 20 道，请拆分为多个模板');
+    const items=raw.topics??[], valid=Array.isArray(items)&&items.length<=10;
+    if(!valid)errors.push('最多设置 10 个知识点');
+    const topics=valid?items.map(x=>({label:text(x?.label),weight:Number(text(x?.weight))})):[];
+    if(topics.some(x=>!x.label||x.label.length>48))errors.push('知识点名称为 1 至 48 字');
+    if(new Set(topics.map(x=>x.label)).size!==topics.length)errors.push('知识点名称不能重复');
+    const weight=topics.reduce((n,v)=>n+v.weight,0);
+    if(topics.length&&(topics.some(x=>!Number.isInteger(x.weight)||x.weight<=0)||weight!==100))
+      errors.push('占比请填正整数，合计应为 100%');
+    const targets=[];
+    if(!errors.length&&topics.length){
+      const sorted=topics.map(({label,weight},i)=>{
+        const product=plan.count*weight;
+        targets.push({label,count:Math.floor(product/100)});
+        return {i,remainder:product%100};
+      }).sort((a,b)=>b.remainder-a.remainder);
+      const left=plan.count-sum(targets.map(x=>x.count));
+      for(const {i} of sorted.slice(0,left))targets[i].count++;
+      if(targets.some(x=>!x.count))errors.push('有知识点分不到题，请调高其占比或增加题量');
+    }
+    const {counts,scores}=plan.config;
+    return {errors,config:{name,level,focus,audience,citation,topics,counts,scores},count:plan.count,points:plan.points,targets};
+  }
+  function coverage(brief,list){
+    const {config,targets,errors}=blueprint(brief);
+    if(errors.length)return {errors,matches:[],points:0};
+    const actual=types.map(t=>({label:names[t],target:config.counts[t],count:list.filter(q=>q.type===t).length}));
+    const topics=targets.map(t=>({label:t.label,target:t.count,count:list.filter(q=>q.topic===t.label).length}));
+    if(topics.length){
+      const unknown=list.length-sum(topics.map(t=>t.count));
+      if(unknown)topics.push({label:'未归入知识点',target:0,count:unknown});
+    }
+    return {errors,matches:[...actual.filter(x=>x.count||x.target),...topics],points:sum(types.map((t,i)=>actual[i].count*config.scores[t]))};
+  }
+  return {blueprint,coverage,selectedBank,names,types,byType,counts,empty,sum,mean,percent,text,points,rows,templates,examPresets,reviewStyles,styleNames,defaults,criteria,taskList,templateTask,taskIssue,question,questionKey,questionIssue,inspect,acceptsBlank,paperPlan};
 });

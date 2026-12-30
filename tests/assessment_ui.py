@@ -92,6 +92,10 @@ def assignment(browser):
         s.click('#hwConfirm')
         s.click('[data-ok]')
         expect(s.locator('.stat.ok')).to_contain_text('2 个附件')
+        expect(s.locator('.work-receipt')).to_contain_text('证据.md')
+        expect(s.locator('.work-receipt')).to_contain_text('任务记录.md')
+        expect(s.locator('.work-receipt')).to_contain_text('首次提交')
+        expect(s.locator('.work-receipt')).to_contain_text('正文摘录')
         assert len(hits)==3
         fits(s)
         print('PASS  Text outline and two attachments. Failed second upload left the first token available for retry')
@@ -108,14 +112,18 @@ def assignment(browser):
         p.click('[data-ovr]')
         expect(p.locator('[data-grade-msg]')).to_contain_text('已保存')
         p.click('#closeDetail')
-        p.click('#hwToggle')
-        expect(p.locator('#hwToggle')).to_contain_text('关闭')
+        p.click('#homeworkSettings')
+        expect(p.locator('[data-hw-step=intake]')).to_have_attribute('aria-pressed','true')
+        p.click('#hwOpenBtn')
+        p.click('dialog [data-proceed]')
+        expect(p.locator('#hwLabel')).to_contain_text('未开放')
         s.evaluate('refresh()')
         expect(s.locator('#hwTitle')).to_have_text('作业记录')
         expect(s.locator('.work-receipt')).to_contain_text('复现记录')
         expect(s.locator('.stat.ok')).to_contain_text('13 / 22')
         expect(s.locator('#hwConfirm')).to_be_hidden()
         p.set_viewport_size(DESKTOP)
+        p.goto('/grader?room=K7P2')
         p.click('#aiRescore')
         p.click('dialog[open] [data-assist]')
         p.wait_for_selector('[data-check]')
@@ -149,7 +157,7 @@ WORKBOOK = r"""async () => {
   const list=wb.SheetNames;
   const data={
     '选择题':[['何时核对交付物？','提交前','离场后','一周后','不需要','A','提交前检查']],
-    '判断题':[['提交前应该检查结果','也许','请核对结果'],['提交前应该检查结果','对','这行重复']],
+    '判断题':[['提交前应该检查结果','也许','请核对结果'],['提交前应该检查结果','对','请核对结果']],
     '填空题':[['应当先确定____','目标','从目标开始']],
     '简答题':[['如何验证演练任务？','同伴复现','过程和证据各占一半']]
   };
@@ -286,6 +294,9 @@ def examination(browser):
         expect(p.locator('#planPoints')).to_have_text('20')
         p.set_input_files('#paperTpl',tpl)
         expect(p.locator('#planPoints')).to_have_text('19')
+        expect(p.locator('#quizPublish')).to_be_disabled()
+        p.click('#saveRoomPlan')
+        expect(p.locator('#quizPublish')).to_be_enabled()
         p.click('#quizPublish')
         p.click('[data-proceed]')
         expect(p.locator('#examTitle')).to_have_text('考试进行中')
@@ -356,6 +367,7 @@ def examination(browser):
         expect(p.locator('#savedBankTitle')).to_contain_text('4 道')
         p.click('#quizCommit')
         expect(p.locator('#savedBankTitle')).to_contain_text('9 道')
+        p.click('[data-proceed]')
         p.click('#quizManual')
         p.click('dialog[open] [data-type=short]')
         p.fill('[data-question]','请写出自己的复盘方法')
@@ -383,12 +395,15 @@ def trial_materials(browser):
         for val,ok in [('82.5','false'),('75','false'),('81','true')]:
             demo.click('[data-rate="'+val+'"]')
             expect(demo.locator('#result')).to_have_attribute('data-ok',ok)
-        demo.click('#trialReview summary')
+        toggle=demo.locator('#trialReview summary')
+        toggle.scroll_into_view_if_needed()
+        toggle.click()
+        expect(demo.locator('#trialReview')).to_have_js_property('open',True)
         demo.evaluate('window.YS.copy=async v=>{ window.copied=v;return true; }')
         for item in ('partial','strong','reviewFocus'):
             demo.click('[data-copy='+item+']')
             assert demo.evaluate('window.copied')==demo.locator('#'+item).text_content()
-        for key in ('assignment','bank','paper'):
+        for key in ('assignment','bank','paper','brief'):
             with demo.expect_download() as dl:
                 demo.click('a[href="/assets/trial-'+key+'.json"]')
             target=Path(tmp)/(key+'.json')
@@ -432,6 +447,9 @@ def trial_materials(browser):
         expect(p.locator('#quizMode')).to_have_value('seq')
         expect(p.locator('#planCount')).to_have_text('8')
         expect(p.locator('#planPoints')).to_have_text('40')
+        expect(p.locator('#quizPublish')).to_be_disabled()
+        p.click('#saveRoomPlan')
+        expect(p.locator('#quizPublish')).to_be_enabled()
         p.click('#quizPublish')
         p.click('[data-proceed]')
         expect(p.locator('#examTitle')).to_have_text('考试进行中')

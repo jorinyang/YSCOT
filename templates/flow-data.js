@@ -1,5 +1,5 @@
 // Public, read-only guide. Do not read classroom state, credentials or personal data here.
-window.YSGuide=(()=>{
+(function(root){
   const roles={
     lead:['讲师','user','lime'],student:['学员','users','cyan'],service:['课堂系统','grid','violet'],
     screen:['授课大屏','screen','orange'],model:['模型','bolt','orange'],admin:['管理员','sliders','orange']
@@ -90,5 +90,7 @@ window.YSGuide=(()=>{
       step('admin','留存记录','download','report','在需要清理之前留存报告、题库、作业附件和必要的服务端备份，核对可恢复性，再决定是否执行。','确认过的范围和备份','可核对的留存清单','CSV 和作业 ZIP 无法代替完整场次备份。界面不提供整场一键恢复。')
     ]}
   ];
-  return {roles,links,stories};
-})();
+  const guide={roles,links,stories};
+  if(typeof module==='object'&&module.exports)module.exports=guide;
+  else root.YSGuide=guide;
+})(globalThis);

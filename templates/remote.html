@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>讲师遥控器 · 弈策课堂</title>
 <link rel="stylesheet" href="/ui.css"><link rel="stylesheet" href="/dialog.css"><link rel="stylesheet" href="/remote.css">
-<script src="/ui.js"></script></head>
+<script src="/ui.js"></script><script src="/lesson-clock.js"></script></head>
 <body data-page="remote">
 <header class="ys-head">
   <a class="ys-brand" id="roomLink" href="/home"><span class="ys-logo">弈</span>遥控器<span id="room">—</span></a>
@@ -13,12 +13,14 @@
 <main>
   <div class="remote-heading"><h1 id="remoteTitle">投屏控制</h1><span class="ys-badge" id="connect" role="status">连接中</span></div>
   <div class="remote-alert" id="offline" role="alert" hidden>状态更新失败，请检查网络。<button id="retry" class="btn">重试</button></div>
+  <p id="remoteEnded" class="ys-score-note" role="status" hidden>本场已结束，遥控器仅供查看。<a class="ys-link" id="remoteHandoff">本场协作</a></p>
   <nav id="padNav" aria-label="遥控功能">
     <button data-pad="display" aria-pressed="true"><i data-icon="screen"></i>投屏</button>
     <button data-pad="action"><i data-icon="bolt"></i>互动</button>
     <button data-pad="score"><i data-icon="award"></i>计分</button>
     <button data-pad="work"><i data-icon="timer"></i>工作坊</button>
   </nav>
+  <fieldset class="room-controls" id="remoteControls" disabled aria-label="本场遥控操作">
   <div id="display" class="pad">
     <section class="monitor">
       <div class="monitor-meta"><span>当前投屏</span><span id="present"></span></div>
@@ -67,7 +69,7 @@
       <div class="pair"><button class="btn" id="buzzToggle">开启抢答</button><button class="btn" id="buzzStart">开始抢答</button></div>
     </section>
     <section><div class="section-cap"><h2>在线答题</h2><span class="state" id="quizStat"></span></div>
-      <div class="pair"><button class="btn" id="quizStart" disabled>按题库发卷</button><button class="btn" id="quizClose" disabled>确认收卷</button></div>
+      <p class="hint" id="planStamp" hidden></p><div class="pair"><button class="btn" id="quizStart" disabled>确认发卷</button><button class="btn" id="quizClose" disabled>确认收卷</button></div>
       <a class="ys-link" id="quizManage" href="#">查看组卷与答卷<i data-icon="upRight"></i></a>
     </section>
   </div>
@@ -77,15 +79,16 @@
   </div>
   <div id="work" class="pad" hidden>
     <section><div class="section-cap"><h2>倒计时</h2><button class="btn ghost" data-view="workshop">投到大屏<i data-icon="upRight"></i></button></div>
-      <div class="digits" id="clock">--:--</div>
+      <div class="digits" id="clock">--:--</div><p id="clockLabel" class="hint">未开始</p>
       <label for="wsMin">设置时长（分钟）</label>
       <input id="wsMin" type="number" min="1" max="240" value="90" inputmode="numeric" required>
-      <div class="pair"><button class="btn primary" id="wsStart">开始计时</button><button class="btn" id="wsReset">重置计时</button></div>
+      <div class="three"><button class="btn primary" id="wsStart">开始计时</button><button class="btn" id="wsPause" disabled>暂停</button><button class="btn" id="wsReset">重置</button></div>
     </section>
     <section><div class="section-cap"><h2>行动卡与场景卡</h2><span id="wsStat" class="state"></span></div>
       <select id="cardSel" aria-label="选择卡片"></select><p id="cardBody" class="hint"></p>
       <div class="pair"><button class="btn" id="cardPush">推送卡片</button><button class="btn" id="cardWithdraw">撤回卡片</button></div>
     </section>
   </div>
-</main><script src="/dialog.js"></script><script src="/remote.js"></script>
+  </fieldset>
+</main><script src="/dialog.js"></script><script src="/lifecycle.js"></script><script src="/remote.js"></script>
 </body></html>

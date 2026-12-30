@@ -5,7 +5,7 @@
 <title>工作台 · 弈策课程运营系统</title>
 <link rel="stylesheet" href="/ui.css"><link rel="stylesheet" href="/dialog.css">
 <link rel="stylesheet" href="/workspace.css">
-<script src="/ui.js"></script>
+<script src="/ui.js"></script><script src="/capabilities.js"></script>
 </head><body data-page="home">
 <header class="ys-head">
   <a class="ys-brand" href="/home"><span class="ys-logo">弈</span>弈策课程运营系统</a>
@@ -57,14 +57,7 @@
   </div>
   <div id="pane-model" class="hidden">
     <section class="card">
-      <h2><i data-icon="sliders"></i>模型服务</h2>
-      <p class="small">按场次配置，供课程生成、作业设计、出题与助评使用。<a style="text-decoration:underline;text-underline-offset:3px" id="modelFlow" href="/flow#model/1" target="_blank" rel="noopener">查看协作流程</a></p>
-      <div class="row"><label for="mRoom">应用场次</label><select id="mRoom" disabled></select></div>
-      <div class="row"><label for="mBase">服务地址</label><input id="mBase" type="url" inputmode="url" spellcheck="false" autocomplete="off"></div>
-      <div class="row"><label for="mModel">模型名称</label><input id="mModel" spellcheck="false" autocomplete="off"></div>
-      <div class="row"><label for="mKey">API Key</label><input id="mKey" type="password" autocomplete="new-password" placeholder="留空保留现有配置"></div>
-      <div class="row"><button class="btn" id="mTest">测试连通性</button><button class="btn primary" id="mSave">保存设置</button><button class="btn" id="mRetry" hidden>重新读取</button></div>
-      <div class="small" role="status" id="mMsg"></div>
+      <div id="modelEditor"></div>
     </section>
     <section class="card">
       <h2><i data-icon="bolt"></i>MCP 接入</h2>
@@ -83,9 +76,9 @@
   <div id="pane-teachers" class="hidden"></div>
 </main>
 <script src="/wave.js"></script>
-<script src="/dialog.js"></script>
+<script src="/dialog.js"></script><script src="/lifecycle.js"></script>
 <script src="/teachers.js"></script>
-<script src="/model-room.js"></script>
+<script src="/model-room.js"></script><script src="/model-editor.js"></script>
 <script>
 var ME=null, ROOMS=[];
 var $=id=>document.getElementById(id), esc=YS.escape;
@@ -145,24 +138,7 @@ function loadMe(){
     if(ME.role==='admin')$('tabTeachers').classList.remove('hidden');
   });
 }
-function modelBusy(busy){
-  for(const id of ['mTest','mSave','mBase','mModel','mKey'])$(id).disabled=busy;
-}
-let modelChanged=false;
-const modelRoom=YSModelRoom({select:$('mRoom'),status:$('mMsg'),retry:$('mRetry'),dirty:()=>modelChanged,
-  clear(){
-    modelChanged=false;modelBusy(true);
-    for(const id of ['mBase','mModel','mKey'])$(id).value='';
-    $('modelFlow').href='/flow#model/1';
-  },
-  ready(m,code){
-    $('mBase').value=m.baseUrl||'';$('mModel').value=m.model||'';
-    $('modelFlow').href='/flow?room='+encodeURIComponent(code)+'#model/1';
-    modelBusy(false);
-  }});
-for(const id of ['mBase','mModel','mKey'])$(id).oninput=()=>{
-  modelChanged=true;$('mMsg').textContent=modelRoom.current()+' · 修改尚未保存';
-};
+const modelRoom=YSModelEditor({mount:$('modelEditor')});
 var CITY_DATA=[];
 let cityPending=null;
 function loadCityData(){ if(cityPending)return cityPending;return cityPending=fetch('/assets/china-cities.json',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){ CITY_DATA=d||[]; }).catch(function(){ CITY_DATA=[]; }).finally(()=>{cityPending=null}); }
@@ -189,11 +165,20 @@ function filteredRooms(){
     return !kw||[x.code,x.title,x.project,x.city,x.province].join(' ').toLowerCase().includes(kw);
   });
 }
+function activityText(x){
+  return [(x.live||[]).length?'互动 · '+x.live.join('、'):'',x.clock==='paused'?'计时暂停':'',
+    x.collecting?'仍在收件':'',x.grading?'作业待评 '+x.grading:'',x.reviewing?'答卷待阅 '+x.reviewing:'',
+    x.corrections?'更正申请 '+x.corrections:''].filter(Boolean).join('　');
+}
 function when(x){
   if(x.readError)return ['记录待核',''];
+  if(x.closed)return ['已结束',''];
   if(x.hasMetadata===false&&x.code!=='ROOM0')return ['信息待核',''];
   if(x.active&&x.date===todayISO()) return ['互动中','live'];
   if(x.active&&x.date&&x.date<todayISO())return ['往期 · 未关闭',''];
+  if(x.active)return ['互动中','live'];
+  if(x.collecting)return ['收件中','live'];
+  if(x.pending)return ['待复核','today'];
   if(!x.date) return [x.code==='ROOM0'?'默认场次':'未排期',''];
   if(x.date===todayISO())return ['今天','today'];
   return x.date>todayISO()?['即将开始','future']:['往期',''];
@@ -201,7 +186,7 @@ function when(x){
 function locationText(x){return [...new Set([x.province,x.city].filter(Boolean))].join(' ')||'待定'}
 function roomTitle(x){return x.title||x.project||'未命名场次'}
 function renderFocus(){
-  const x=ROOMS.find(r=>r.date>=todayISO()&&r.hasMetadata!==false&&!r.readError);
+  const x=ROOMS.find(r=>!r.closed&&r.date>=todayISO()&&r.hasMetadata!==false&&!r.readError);
   const panel=$('featured');
   panel.hidden=!x;
   if(!x){panel.replaceChildren();return}
@@ -210,7 +195,7 @@ function renderFocus(){
   panel.innerHTML=`<div class="spot-body"><div class="spot-meta"><span class="ys-badge">${label}</span><b>${esc(x.code)}</b></div>
     <h2>${esc(roomTitle(x))}</h2>
     <div class="spot-facts"><span>${YS.icon('calendar')}${esc(x.date||'日期待定')}</span><span>${YS.icon('map')}${esc(locationText(x))}</span><span>${YS.icon('users')}${Number(x.students||0)} 名学员</span></div>
-    <div class="spot-actions"><a class="btn primary" href="/room?code=${code}">进入场次 ${YS.icon('arrow')}</a><a class="ys-link" href="/${x.role==='viewer'?'report':'ops'}?room=${code}">${x.role==='viewer'?'课堂报告':'课堂后台'} ${YS.icon('upRight')}</a>
+    <div class="spot-actions"><a class="btn primary" href="${YSAccess.landing(x.role,x.code)}">${YSAccess.can(x.role,'operate')?'进入场次':'查看报告'} ${YS.icon('arrow')}</a>${YSAccess.can(x.role,'operate')?`<a class="ys-link" href="/ops?room=${code}">课堂后台 ${YS.icon('upRight')}</a>`:''}
     <a class="ys-link" href="/screen?room=${code}" target="_blank" rel="noopener">授课大屏 ${YS.icon('upRight')}</a></div></div>`;
   const art=document.createElement('canvas'); art.setAttribute('aria-hidden','true');panel.appendChild(art);
   YSWave(art,x.active&&x.date===todayISO());
@@ -222,23 +207,24 @@ function renderRooms(){
   $('fCount').textContent=roomFailed?'读取失败':'显示 '+list.length+' / '+ROOMS.length+' 个场次';
   if(roomFailed){el.innerHTML='<div class="ys-empty"><b>没有连上课堂服务</b><button class="btn" id="retryRooms">重新读取</button></div>';$('retryRooms').onclick=loadRooms;return}
   if(!list.length){
-    el.innerHTML=ROOMS.length?'<div class="ys-empty"><b>没有匹配的场次</b><button class="btn ghost" id="clearFilters">清除筛选</button></div>':'<div class="ys-empty"><b>还没有场次</b>点击“新建场次”安排第一堂课。</div>';
+    el.innerHTML=ROOMS.length?'<div class="ys-empty"><b>没有匹配的场次</b><button class="btn ghost" id="clearFilters">清除筛选</button></div>' :canManage()?'<div class="ys-empty"><b>还没有场次</b>点击“新建场次”安排第一堂课。</div>':'<div class="ys-empty"><b>尚未加入场次</b>被邀请后，场次会出现在这里。</div>';
     if($('clearFilters'))$('clearFilters').onclick=resetFilters;
     return;
   }
   el.innerHTML='<div class="room-line room-heading" aria-hidden="true"><span>课程名称</span><span>日期</span><span>地点</span><span>学员</span><span>状态</span><span>操作</span></div>'+list.map(x=>{
     const code=esc(x.code), url=encodeURIComponent(x.code),desc=esc(roomTitle(x));
-    const [label,kind]=when(x);
+    const [label,kind]=when(x),enter=YSAccess.landing(x.role,x.code);
+    const operate=YSAccess.can(x.role,'operate'),manage=YSAccess.can(x.role,'manage');
     return `<article class="room-line">
-      <div class="room-name"><a href="/room?code=${url}">${desc}</a><code>${code}</code></div>
+      <div class="room-name"><a href="${enter}">${desc}</a><code>${code}</code>${activityText(x)?`<small class="room-activity">${esc(activityText(x))}</small>`:''}</div>
       <time>${esc(x.date||'待定')}</time><span class="place">${esc(locationText(x))}</span>
       <span class="students">${Number(x.students||0)} 人</span><span class="phase ${kind}">${label}</span>
-      <div class="row-actions"><a href="/room?code=${url}">进入</a>${x.role==='manager'?`<a href="/room-setup?code=${url}">课程内容</a>`:`<a href="/screen?room=${url}">授课大屏</a>`}
-      <details><summary aria-label="${code} 更多操作">${YS.icon('more')}</summary>
-        <div class="action-menu">${x.role==='manager'&&code!=='ROOM0'&&x.hasMetadata!==false&&!x.readError?`<button data-edit="${code}">${YS.icon('edit')}编辑场次</button>`:''}
+      <div class="row-actions"><a href="${enter}">${operate?'进入':'查看报告'}</a>${manage?`<a href="/room-setup?code=${url}">课程内容</a>`:`<a href="/screen?room=${url}">授课大屏</a>`}
+      ${operate?`<details><summary aria-label="${code} 更多操作">${YS.icon('more')}</summary>
+        <div class="action-menu">${manage&&code!=='ROOM0'&&x.hasMetadata!==false&&!x.readError?`<button data-edit="${code}">${YS.icon('edit')}编辑场次</button>`:''}
         <a href="/report?room=${url}" target="_blank" rel="noopener">${YS.icon('chart')}课堂报告</a>
-        ${code==='ROOM0'?`<a href="/grader?room=ROOM0#room-reset">${YS.icon('refresh')}重置设置</a>`:x.role!=='manager'||x.hasMetadata===false||x.readError?'':`<button class="remove" data-del="${code}">${YS.icon('trash')}删除场次</button>`}</div>
-      </details></div></article>`;
+        ${code==='ROOM0'?`<a href="/grader?room=ROOM0#room-reset">${YS.icon('refresh')}重置设置</a>`:!manage||x.hasMetadata===false||x.readError?'':`<button class="remove" data-del="${code}">${YS.icon('trash')}移出场次</button>`}</div>
+      </details>`:''}</div></article>`;
   }).join('');
 }
 function closeMenus(except){
@@ -308,12 +294,13 @@ function openCreateRoom(){
       {name:'project',label:'客户或项目名称',required:true,full:true,placeholder:'例如：三花集团 AI 培训'},
       {name:'date',label:'日期',type:'date',value:todayISO()},
       {name:'province',label:'省份',type:'select',options:provinceOptions(),value:'浙江省'},
-      {name:'city',label:'城市',type:'select',options:cityOptions('浙江省'),value:'杭州市'}
+      {name:'city',label:'城市',type:'select',options:cityOptions('浙江省'),value:'杭州市'},
+      {name:'start',type:'select',full:true,label:'作业起点',value:'blank',options:[{value:'blank',label:'空白课 · 手动布置或应用课程包'},{value:'example',label:'示例课 · 载入六份示例作业'}]}
     ],
     submitText:'创建场次',
     onReady:bindCitySelect,
     onSubmit:function(v,close){
-      return YS.json('/api/rooms/create',{project:v.project,date:v.date,province:v.province,city:v.city}).then(d=>{location.href='/room?code='+encodeURIComponent(d.code)});
+      return YS.json('/api/rooms/create',{sample:v.start==='example',project:v.project,date:v.date,province:v.province,city:v.city}).then(d=>{location.href='/room?code='+encodeURIComponent(d.code)});
     }
   });
 }
@@ -337,32 +324,8 @@ function editRoom(code){
     }
   });
 }
-function delRoom(code){
-  GTSC.confirm({title:'删除场次',message:'删除场次 '+code+'？该场次的学员、投票、作业、报告都会一并删除，不可恢复。',submitText:'删除',danger:true,onConfirm:function(){
-    return YS.json('/api/rooms/delete',{code}).then(()=>loadRooms());
-  }});
-}
+function delRoom(code){return YSLifecycle.retire(code,loadRooms);}
 const loadTeachers=teacherDirectory($('pane-teachers'));
-async function modelAction(action){
-  if(!$('mBase').reportValidity())return;
-  const test=action==='test';
-  const b=$(test?'mTest':'mSave');
-  if(b.disabled)return;
-  b.setAttribute('aria-busy','true');modelBusy(true);$('mRoom').disabled=true;
-  $('mMsg').textContent=test?'正在连接…':'正在保存…';
-  try{
-    const d=await YS.json(modelRoom.route('/api/admin/model'),{action,revision:modelRoom.revision(),baseUrl:$('mBase').value.trim(),model:$('mModel').value.trim(),apiKey:$('mKey').value});
-    if(!test){
-      $('mKey').value='';modelChanged=false;
-      $('mBase').value=d.model.baseUrl;$('mModel').value=d.model.model;
-      modelRoom.setRevision(d.model.revision);
-    }
-    $('mMsg').textContent=modelRoom.current()+' · '+(test?'连接正常 · '+d.model+' · '+d.ms+' 毫秒'+(modelChanged?' · 尚未保存':''):'已保存模型设置');
-  }catch(error){$('mMsg').textContent=error.message;if(error.status===409)$('mRetry').hidden=false}
-  finally{b.removeAttribute('aria-busy');modelBusy(false);$('mRoom').disabled=false}
-}
-$('mTest').onclick=()=>modelAction('test');
-$('mSave').onclick=()=>modelAction('save');
 $('mcpCopy').onclick=async function(){
   this.disabled=true;
   try{

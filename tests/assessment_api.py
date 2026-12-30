@@ -27,7 +27,7 @@ def check(browser):
             return r.json()
 
         def grade_state():
-            return api.get('/api/admin/state?room=K7P2&view=grading').json()
+            return api.get('/api/admin/state?room=K7P2&view=grading&scope=all').json()
 
         def own():
             return api.get('/api/state?room=K7P2&'+parse.urlencode(me)).json()
@@ -115,7 +115,7 @@ def check(browser):
             suggestion(prompt,502)
             assert sub()['score'] is None
         model.mode='good'
-        call('admin/score',{'key':workkey,'score':{'total':21}},400)
+        call('admin/score',{'key':workkey,'revision':prompt['revision'],'score':{'total':21}},400)
         score={**draft,'assisted':True}
         post(teacher,'score',{'revision':prompt['revision'],'key':workkey,'score':score})
         assert sub()['score']['total']==10 and own()['submissions'][0]['feedback']==score['feedback']
@@ -135,7 +135,7 @@ def check(browser):
         with ThreadPoolExecutor(1) as pool:
             delayed=pool.submit(assist_slowly)
             assert model.waiting.wait(timeout=5)
-            post(teacher,'score',{'revision':prompt['revision'],'key':workkey,'score':{'total':0}})
+            post(teacher,'score',{'revision':prompt['revision'],'key':workkey,'reason':'复核授分依据','score':{'total':0}})
             model.resume.set()
             assert delayed.result()==409
         model.mode='good'
@@ -187,7 +187,8 @@ def check(browser):
         detail=post(teacher,'quiz/student',{'key':key})
         assert detail['items'][-1]['score'] is None
         assert sum(q['score'] for q in detail['items'][:-1])==8
-        suggest=suggestion({'kind':'quiz-grade','key':key,'revision':detail['revision']})['draft']['items'][0]
+        suggest=suggestion({'kind':'quiz-grade','key':key,'revision':detail['revision'],
+            'excerpts':[dict(no=q['no'],question=q['question'],reference=q['reference'],criteria=q['explanation'],answer=q['userAnswer']) for q in detail['items'] if q['type']=='short']})['draft']['items'][0]
         assert suggest['score']==6 and suggest['no']==4
         assert len(model.seen[-1]['criteria'])==1 and get('admin/state')['quiz']['pending']==1
         items=[{'id':x['id'],'score':x['score']} for x in detail['items']]

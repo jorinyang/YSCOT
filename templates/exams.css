@@ -1,4 +1,11 @@
 /* Assessment workspace */
+.question-contrast{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));gap:12px;min-width:0}
+.question-contrast section{min-width:0;padding:14px;background:var(--bg2);border:1px solid var(--line);border-radius:var(--r-in);overflow-wrap:anywhere}
+.question-contrast section>b{display:block;color:var(--blue);font-size:13px;margin-bottom:10px}
+.question-contrast section+section>b{color:var(--lime)}
+.exam-saved{gap:8px;padding:14px 0;border-block:var(--st-border)}
+.exam-saved [role=status]{white-space:pre-line;overflow-wrap:anywhere}
+.exam-saved [data-tone=good]{color:var(--lime)}
 #examStudio{gap:20px}
 .exam-head{position:relative;isolation:isolate;display:flex;align-items:center;justify-content:space-between;gap:20px 42px;flex-wrap:wrap;overflow:hidden;padding:clamp(20px,2.5vw,36px);border:1px solid #374653;border-radius:21px;background:radial-gradient(ellipse 58% 245% at 28% 110%,#133541,transparent 77%),linear-gradient(122deg,#18263a,#141822 80%)}
 .exam-head::before{content:"";position:absolute;inset:0;z-index:-1;opacity:.46;background-image:linear-gradient(90deg,#89daf21a 1px,transparent 1px),linear-gradient(#89daf21a 1px,transparent 1px);background-size:30px 30px;mask-image:linear-gradient(90deg,transparent 4%,black 34%,transparent 70%);transform:skewX(-24deg)}
@@ -156,3 +163,54 @@
  .hist-entry>button{grid-row:1/3;grid-column:2;padding-inline:9px}
  #historyBox input[type=search]{max-width:none}
 }
+
+/* One-off source text stays below the two reusable parts of the brief. */
+dialog.st-dialog.brief-dialog{width:min(980px,95vw)}
+.brief-library,.brief-cols,.brief-units>div,.brief-topic,.brief-report{display:grid;gap:12px;min-width:0}
+.brief-library{grid-template-columns:minmax(160px,1fr) auto;padding:12px 14px;background:var(--bg2);border-radius:14px;align-items:end;border:1px solid var(--line)}
+.brief-library select{max-width:100%;text-overflow:ellipsis}
+.brief-cols{grid-template-columns:repeat(2,minmax(0,1fr));gap:26px}
+.brief-cols section{min-width:0;gap:12px}
+.brief-cols h3{font-size:15px}
+.brief-dialog .brief-cols .st-pair{grid-template-columns:1.4fr 1fr}
+.brief-dialog input,.brief-dialog select{min-width:0;width:100%}
+.brief-dialog .st-stack>p{margin:0}
+.brief-units>div{grid-template-columns:1fr 1fr 1.12fr .8fr;align-items:center;font-size:13px;color:var(--ink2);gap:7px}
+.brief-units>div+div{padding-top:7px}
+.brief-units input,.brief-topic input[type=number]{padding:7px 5px;text-align:center}
+.brief-units b{font-variant-numeric:tabular-nums;color:var(--ink);justify-self:end}
+.brief-units span:not(:first-child){justify-self:center}
+.brief-topic{grid-template-columns:minmax(0,1fr) 64px auto auto;align-items:center;gap:7px}
+.brief-topic+.brief-topic{margin-top:7px}
+.brief-dialog [data-topics]:empty{display:none}
+.brief-track{display:flex;gap:3px;height:8px;border-radius:6px;overflow:hidden;margin-bottom:7px}
+.brief-track span{background:var(--lime);transition:flex-grow .3s var(--ease-out)}
+.brief-track span:nth-child(3n+2){background:var(--cyan)}
+.brief-track span:nth-child(3n+3){background:#bc9cff}
+.brief-report{gap:9px;padding:15px;border-radius:13px;background:linear-gradient(112deg,#172626,#142234);border:1px solid #35514e;font-size:14px;overflow-wrap:anywhere}
+.brief-report p{margin:0;line-height:1.7}
+.brief-tags{display:flex;gap:7px;flex-wrap:wrap}
+.brief-tags span{font-size:13px;background:var(--bg2);border-radius:7px;padding:6px 8px;font-variant-numeric:tabular-nums}
+.brief-tags b,.brief-reference b{color:var(--lime)}
+.brief-reference,.brief-quote{font-size:13px;color:var(--ink2);margin:6px 0;overflow-wrap:anywhere}
+.brief-quote{padding:3px 10px;border-left:3px solid #699da4;white-space:pre-wrap}
+.brief-tags [data-diff=true] b,.brief-caution{color:#ffd195}
+@media(max-width:800px){
+ .brief-cols,.brief-library{grid-template-columns:minmax(0,1fr)}
+ .brief-cols{gap:18px}
+ .brief-library .st-actions{gap:5px}
+ .brief-library .btn{flex:1 0 auto;padding:7px 9px}
+ .brief-dialog .st-dialog-foot{gap:7px}
+ .brief-dialog .st-dialog-foot .btn{padding:7px;font-size:13px;flex:auto}
+ .brief-dialog .st-dialog-head,.brief-dialog .st-dialog-foot{padding-block:11px}
+ .brief-dialog .brief-units label{font-size:13px}
+}
+@media(prefers-reduced-motion:reduce){.brief-track span{transition:none}}
+
+.exam-pool{padding:8px 12px;border-radius:12px;background:var(--bg2);border:1px solid var(--line)}
+.studio label.pool-row,.studio label.pool-check{display:flex;gap:12px;align-items:center;cursor:pointer;min-height:44px}
+.studio label.pool-row{padding:12px 10px;border-bottom:1px solid var(--line)}
+.studio label.pool-row:has(:checked){background:var(--active-bg)}
+.studio label.pool-row>span{display:grid;gap:4px;color:var(--ink);font-size:15px;white-space:pre-line;overflow-wrap:anywhere}
+.studio :is(.pool-row,.pool-check) input[type=checkbox]{accent-color:var(--lime);flex:0 0 20px;min-width:20px;min-height:20px;width:20px;height:20px;margin:0}
+.hide-key .brief-reference,.hide-key .brief-quote{display:none}

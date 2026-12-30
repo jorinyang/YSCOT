@@ -6,22 +6,17 @@ window.YSAssignments=(()=>{
   const current=()=>tasks[index];
   const max=t=>R.sum(t.rubric.map(x=>x.pts));
   const linked=t=>t.id?state.submissions.filter(s=>s.task===t.id).length:0;
-  const empty=()=>({title:'',scenario:'',requirements:[],deliverable:'',acceptance:'',rubric:[{t:'完成任务要求',pts:20,desc:''}]});
+  const empty=()=>({title:'',goal:'',reference:'',scenario:'',requirements:[],deliverable:'',acceptance:'',rubric:[{t:'完成任务要求',pts:20,desc:''}]});
   function clean(raw){
     if(!raw||typeof raw!=='object')throw Error('请选择一份作业模板');
-    const t={...empty(),...Object.fromEntries(['title','scenario','deliverable','acceptance'].map(k=>[k,R.text(raw[k])]))};
-    t.requirements=Array.isArray(raw.requirements)?raw.requirements.map(R.text).filter(Boolean):[];
-    t.rubric=R.criteria({...t,rubric:raw.rubric,pts:raw.pts});
+    const t=R.templateTask(raw);
+    if(!Array.isArray(raw.rubric)||!raw.rubric.length||raw.needsConfirmation)t.needsConfirmation=true;
     const issue=R.taskIssue(t);
     if(issue)throw Error(issue);
     return t;
   }
   function shell(){
-    root.innerHTML=`<div class="st-dock hw-header">
-      <div><div class="st-tag">作业 · ${e(YSStudio.room())}</div><h2>布置作业</h2></div>
-      <div class="st-actions"><span class="st-chip" id="hwLabel"></span><button class="btn sm" id="hwOpenBtn"></button>
-      <button class="btn sm ghost" id="reviewBtn"></button><button class="btn sm" data-do="review">去评分 ${icon('arrow')}</button></div></div>
-      <div class="hw-grid">
+    root.innerHTML=`<div class="hw-grid">
         <aside class="st-block hw-rail">
           <div class="st-row"><h3>作业清单</h3><span class="st-hint" id="hwCountHint"></span></div>
           <div class="hw-new"><button class="btn" id="hwTaskAdd" data-do="add">${icon('plus')} 新建作业</button>
@@ -48,10 +43,10 @@ window.YSAssignments=(()=>{
     window.addEventListener('resize',()=>{if(tasks.length)rail();});
   }
   async function toggle(btn,endpoint,open){
-    if(endpoint==='hw'&&open&&dirty){msg($('hwMessage'),'有未保存的更改，请先保存或放弃草稿，再开放提交。','warn');$('hwDock').scrollIntoView({block:'nearest'});return;}
+    if(endpoint==='hw'&&open&&dirty){window.YSCOT_showTab('tasks');msg($('hwMessage'),'有未保存的更改，请先保存或放弃草稿，再开放提交。','warn');$('hwDock').scrollIntoView({block:'nearest'});return;}
     const label=endpoint==='hw'?'作业提交':'作业评审';
-    if(!open && !(await confirm('关闭'+label+'？',endpoint==='hw'?'学员将不能再交作业，已经提交的内容保留。':'关闭后，讲师无法保存新成绩，已确认的评分仍保留。','确认关闭')))return;
-    await run(btn,async()=>{await api(endpoint,{open});YS.notice(label+(open?'已开放':'已关闭'));},$('hwMessage'));
+    if(!open && !(await confirm('关闭'+label+'？',endpoint==='hw'?'已交原稿、成绩和草稿保留。全班将停止提交，有效的指定补交仍可使用。':'关闭后，讲师无法保存新成绩，已确认的评分仍保留。','确认关闭')))return;
+    await run(btn,async()=>{await api(endpoint,{open,revision:state.taskRevision});YS.notice(label+(open?'已开放':'已关闭'));});
     await window.refresh();
   }
   function sync(d){
@@ -66,15 +61,22 @@ window.YSAssignments=(()=>{
       draw();
     }else if(!dirty&&!editing&&revision!==d.taskRevision){reset();draw();}
     const label=$('hwLabel');
-    label.textContent=(d.hwOpen?'提交中':'未开放提交')+' · '+(d.reviewEnabled===false?'评审关闭':'可评分');
+    label.textContent=d.closed?'本场已结束 · 仅查看':(d.hwOpen?'提交中':'未开放提交')+' · '+(d.reviewEnabled===false?'评审关闭':'可评分');
     label.dataset.live=String(d.hwOpen);
-    if(!$('hwOpenBtn').disabled)$('hwOpenBtn').textContent=d.hwOpen?'关闭作业提交':'开启作业提交';
-    if(!$('reviewBtn').disabled)$('reviewBtn').textContent=d.reviewEnabled===false?'开启作业评审':'关闭作业评审';
+    const toggle=$('hwOpenBtn'),blank=!d.hwOpen&&!R.taskList(d).length;
+    toggle.textContent=d.hwOpen?'关闭提交':blank?'先保存作业':'开启提交';
+    toggle.disabled=blank||!!d.closed;toggle.title=blank?'需要先保存一份作业才能开启提交':d.hwOpen?'关闭全班作业提交，指定补交仍然有效':'允许全班提交本轮作业';
+    if(!$('reviewBtn').hasAttribute('aria-busy')){
+      $('reviewBtn').disabled=!!d.closed;
+      $('reviewBtn').textContent=d.reviewEnabled===false?'开启评审':'暂停评审';
+      $('reviewBtn').title=d.reviewEnabled===false?'允许评审当前及往期作业':'暂停保存当前及往期作业评分';
+    }
+    for(const btn of root.querySelectorAll('[data-do=generate]'))btn.disabled=!!d.closed;
     rail();status();
   }
   function reset(){
     tasks=clone(R.taskList(state));revision=state.taskRevision;
-    index=Math.min(index,tasks.length-1);dirty=false;restored=false;
+    index=Math.max(0,Math.min(index,tasks.length-1));dirty=false;restored=false;
     storage(storageKey,null);
   }
   function rail(){
@@ -95,7 +97,8 @@ window.YSAssignments=(()=>{
     $('hwDraftHint').dataset.tone=conflict?'error':dirty?'warn':'good';
     $('hwDraftHint').textContent=conflict?'课堂设置已变化，请导出草稿后重新载入':dirty?(restored?'已恢复本标签页草稿 · 尚未保存':'本次更改尚未保存'):'与课堂设置一致';
     $('hwDock').querySelector('[data-do=restore]').hidden=!dirty&&!conflict;
-    $('hwTaskSave').disabled=!dirty||conflict||editing;
+    $('hwTaskSave').disabled=!!state.closed||!dirty||conflict||editing||!tasks.length;
+    $('hwDock').hidden=!tasks.length;
   }
   function change(){
     dirty=true;restored=false;
@@ -119,18 +122,28 @@ window.YSAssignments=(()=>{
     $('hwAddCriterion').disabled=t.rubric.length>=20;
   }
   function draw(direction=0){
+    if(!current()){
+      $('hwEditor').innerHTML=`<div class="st-stack"><div class="st-tag">准备第一份作业</div><h3>本场还没有作业</h3>
+        <p class="st-hint">可以从模板起步、手动新建，或从课程包选取作业。保存后再开启提交，学员就能看到任务与评分标准。</p>
+        <div class="st-actions"><button class="btn primary" data-do="template">选择模板 ${icon('arrow')}</button>
+        <a class="btn ghost" target="_top" href="${YSStudio.route('/packages')}">查看课程包</a></div></div>`;
+      return;
+    }
     const t=current(),cnt=linked(t);
     const name=`作业 ${String(index+1).padStart(2,'0')}`;
-    $('hwEditor').innerHTML=`<div class="st-row"><span class="st-tag">${e(name)} ${t.id?' / '+e(t.id):' / 草稿'}</span>
+    $('hwEditor').innerHTML=`<div class="st-row"><span class="st-tag">${e(name)} ${t.id?' / '+e(t.id)+' · 第 '+(t.versionNo||1)+' 版':' / 草稿'}</span>
       <div class="st-actions"><button class="btn sm ghost" data-do="download">${icon('download')} 存为模板</button>
         <button class="btn sm ghost" data-do="copy" ${tasks.length>=6?'disabled':''}>${icon('copy')} 复制</button>
         <button class="btn sm ghost st-icon st-danger" data-do="remove" aria-label="移除作业" ${tasks.length<=1?'disabled':''}>${icon('trash')}</button></div></div>
       <label>作业标题<input data-field="title" data-hw-title value="${e(t.title)}" maxlength="80" placeholder="学员要解决什么问题"></label>
-      ${cnt?`<p class="st-hint" data-tone="warn">已有 ${cnt} 份提交。修改标准会影响后续评分，原分数保留。布置另一项任务请点「新建作业」。</p>`:''}
+      ${cnt?`<p class="st-hint" data-tone="warn">已有 ${cnt} 份提交。修改要求或评分标准会建立新版。旧版按提交时的量表评分，原分数保留。布置另一项任务请点「新建作业」。</p>`:''}
+      <label>学习目标<input data-field="goal" maxlength="500" placeholder="完成后，学员应能独立做什么？" value="${e(t.goal)}"></label>
       <div class="st-pair"><label>任务背景<textarea data-field="scenario" rows="3" maxlength="1000" placeholder="角色、目标和约束">${e(t.scenario)}</textarea></label>
       <label>任务要求 · 每行一条<textarea data-field="requirements" rows="3" placeholder="写出具体步骤">${e((t.requirements||[]).join('\n'))}</textarea></label></div>
       <div class="st-pair"><label>交付物<textarea rows="2" data-field="deliverable" maxlength="1000" placeholder="文件格式、篇幅或文字说明">${e(t.deliverable)}</textarea></label>
       <label>验收说明<textarea rows="2" data-field="acceptance" maxlength="1000" placeholder="如何判断作业合格">${e(t.acceptance)}</textarea></label></div>
+      <label>讲师内部参考<textarea data-field="reference" maxlength="4000" rows="3" placeholder="参考解法、示例成果或常见误区，不向学员显示">${e(t.reference)}</textarea></label>
+      ${t.needsConfirmation?'<label class="st-feedback" data-tone="warn"><span>待确认的建议分配，请核对下方评分标准。</span><span><input type="checkbox" data-approve-rubric> 我已确认分项与总分</span></label>':''}
       <div class="st-row st-split"><h3>评分标准</h3><b class="hw-points" id="hwPoints"></b></div>
       <div id="hwWeights"></div><div id="hwCrit">${t.rubric.map(row).join('')}</div>
       <div class="st-row"><button class="btn ghost sm" data-do="criterion" id="hwAddCriterion">${icon('plus')} 评分项</button><span class="st-hint">满分按分项相加，学员可见名称与分值。</span></div>`;
@@ -138,6 +151,9 @@ window.YSAssignments=(()=>{
     if(direction)YS.animate($('hwEditor'),[{opacity:0,transform:'translateX('+(direction*12)+'px)'},{opacity:1,transform:'none'}],285);
   }
   function input(ev){
+    if(ev.target.hasAttribute('data-approve-rubric')){
+      current().needsConfirmation=!ev.target.checked;change();return;
+    }
     const el=ev.target,t=current();
     if(el.dataset.field){
       const field=el.dataset.field;
@@ -151,6 +167,7 @@ window.YSAssignments=(()=>{
     return `<div class="st-preview"><div class="st-row"><h3>${e(t.title||'未命名作业')}</h3><strong class="hw-points">${max(t)} 分</strong></div>
       ${t.scenario?`<p>${e(t.scenario)}</p>`:''}
       ${t.requirements?.length?`<ol>${t.requirements.map(x=>`<li>${e(x)}</li>`).join('')}</ol>`:''}
+      ${t.goal?`<p><b>学习目标　</b>${e(t.goal)}</p>`:''}
       <p><b>交付物　</b>${e(t.deliverable||'文字或附件')}</p>
       ${t.acceptance?`<p><b>验收说明　</b>${e(t.acceptance)}</p>`:''}
       ${segments(t.rubric.map(x=>x.pts),max(t),'enter')}
@@ -163,7 +180,7 @@ window.YSAssignments=(()=>{
   }
   function useTemplate(t,replace){
     const value=clean(t);
-    if(replace){tasks[index]=value;draw(1);change();}
+    if(replace){tasks[index]={...value,id:tasks[index].id};draw(1);change();}
     else add(value);
   }
   function choose(ai=false){
@@ -183,7 +200,8 @@ window.YSAssignments=(()=>{
     const show=t=>{
       option=t;
       dlg.q('[data-add]').disabled=!option||full;
-      dlg.q('[data-replace]').disabled=!option;
+      dlg.q('[data-replace]').disabled=!option||!current();
+      dlg.q('[data-replace]').hidden=!current();
       const panel=dlg.q('[data-preview]');
       panel.hidden=!t;
       panel.innerHTML=t?preview(t):'';
@@ -246,17 +264,17 @@ window.YSAssignments=(()=>{
   }
   async function save(){
     for(const [i,t] of tasks.entries()){
-      const issue=R.taskIssue(t);
+      const issue=t.needsConfirmation?'请先核准评分标准的建议分配':R.taskIssue(t);
       if(issue){index=i;draw();msg($('hwMessage'),'第 '+(i+1)+' 份 · '+issue,'error');return;}
     }
     const previous=R.taskList(state);
     const retired=previous.filter(x=>linked(x)&&!tasks.some(t=>t.id===x.id));
-    const changed=previous.filter(x=>linked(x)&&tasks.some(t=>t.id===x.id&&JSON.stringify(t)!==JSON.stringify(x)));
+    const changed=previous.filter(x=>(linked(x)||state.config?.openedTasks?.includes(x.id)||state.hwOpen)&&tasks.some(t=>t.id===x.id&&JSON.stringify(t)!==JSON.stringify(x)));
     if(retired.length||changed.length||state.hwOpen){
       const lines=[];
       if(state.hwOpen)lines.push('当前允许提交，学员会看到已保存的新要求。');
       if(retired.length)lines.push(retired.length+' 份作业将停止接收提交，已有记录保留在评分页。');
-      if(changed.length)lines.push(changed.length+' 份已有提交的作业将更新要求，原评分保留。');
+      if(changed.length)lines.push(changed.length+' 份作业将另存为新版，旧版保留原要求和评分，学员可找回旧稿。');
       if(!(await confirm('确认更新本课堂作业？',lines.join('\n'),'保存并同步')))return;
     }
     editing=true;root.inert=true;
@@ -296,7 +314,6 @@ window.YSAssignments=(()=>{
         tasks.splice(index,1);index=Math.min(index,tasks.length-1);draw(-1);change();break;
       case 'copy':{const copy=clone(t);delete copy.id;copy.title=t.title.slice(0,75)+'（副本）';add(copy);break;}
       case 'preview':dialog({title:'学员预览',html:preview(t),foot:'<button class="btn primary" data-dismiss>返回编辑</button>'});break;
-      case 'review':window.YSCOT_showTab('hw');break;
       case 'template':choose(false);break;
       case 'generate':choose(true);break;
       case 'restore':

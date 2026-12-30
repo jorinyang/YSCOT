@@ -17,7 +17,7 @@
 <main class="ys-wrap">
   <div class="report-head" data-reveal>
     <div><h1 id="title">课堂报告</h1><p class="small" id="stamp" role="status">正在汇总…</p></div>
-    <div class="tools">
+    <div class="tools"><select aria-label="作业统计范围" class="ys-scope" data-work-scope><option value="current">当前任务</option><option value="all">全部轮次</option></select>
       <button id="reload" class="btn ghost" aria-label="刷新报告" title="刷新报告"><i data-icon="refresh"></i></button>
       <a id="quizcsv" class="btn" hidden><i data-icon="download"></i>答题成绩 CSV</a>
       <a id="csv" class="btn primary" hidden><i data-icon="download"></i>参与记录 CSV</a>
@@ -50,7 +50,7 @@
     <footer><span id="rowCount" role="status"></span><span id="legend"></span></footer>
   </section>
 </main>
-<script src="/ui.js"></script>
+<script src="/ui.js"></script><script src="/capabilities.js"></script>
 <script src="/wave.js"></script>
 <script src="/report.js"></script>
 </body></html>

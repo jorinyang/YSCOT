@@ -141,5 +141,20 @@
   document.addEventListener('DOMContentLoaded',()=>{
     icons(); cascade(document.querySelectorAll('[data-reveal]'));
   });
-  window.YS={icon,icons,escape,animate,reveal,cascade,pop,change,slideMark,notice,roomQR,copy,json,reduce};
+  function scope(){return new URL(location.href).searchParams.get('scope')==='all'?'all':'current';}
+  function bindScope(load){
+    const fields=()=>document.querySelectorAll('[data-work-scope]');
+    const sync=()=>fields().forEach(el=>{el.value=scope();});
+    sync();
+    document.addEventListener('change',event=>{
+      const el=event.target.closest('[data-work-scope]');
+      if(!el)return;
+      const url=new URL(location.href);
+      if(el.value==='all')url.searchParams.set('scope','all');
+      else url.searchParams.delete('scope');
+      history.replaceState(history.state,'',url);
+      sync();load();
+    });
+  }
+  window.YS={scope,bindScope,icon,icons,escape,animate,reveal,cascade,pop,change,slideMark,notice,roomQR,copy,json,reduce};
 })();

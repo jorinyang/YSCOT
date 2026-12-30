@@ -17,7 +17,16 @@ def check_integrity(browser):
         def admin(room='K7P2'):
             return api.get('/api/admin/state?room=' + room).json()
 
+        def current_work():
+            return api.get('/api/admin/state?room=K7P2&view=grading').json()['submissions']
+
+        def rev(key):
+            return next(s['revision'] for s in current_work() if s['key']==key)
+
         def enrolled(key, action, **fields):
+            if action in ('delete','clear'):
+                params=dict(view='cleanup', scope='student' if key else 'roster', key=key)
+                fields['impactRevision']=api.get('/api/admin/state?room=K7P2',params=params).json()['revision']
             return api.post('/api/admin/student?room=K7P2', data=dict(action=action, key=key, **fields))
 
         def upload(key, batch, body):
@@ -31,8 +40,10 @@ def check_integrity(browser):
         old, new = '学员 01|1000', '示例,更名|6012'
         upload(old, 'original', b'first document')
         assert file(old).body() == b'first document'
-        post(ctx, 'score', {'key': old + '||T2', 'score': {'auto': 11, 'total': 11}})
-        post(ctx, 'score', {'key': '学员 02|1001||T1', 'score': {'total': 0}})
+        post(ctx, 'score', {'key':old+'||T2', 'revision':rev(old+'||T2'), 'score': {'auto': 11, 'total': 11}})
+        current=api.get('/api/admin/state?room=K7P2&view=grading').json()['submissions']
+        previous=next(s for s in current if s['key']=='学员 02|1001||T1')
+        post(ctx, 'score', {'key':previous['key'],'revision':previous['revision'],'reason':'重新核对','score': {'total': 0}})
         p = new_page(ctx)
         p.goto('/grader?room=K7P2')
         expect(p.locator('#svc')).to_have_text('已连接')
@@ -81,9 +92,10 @@ def check_integrity(browser):
         with zipfile.ZipFile(io.BytesIO(zipped.body())) as z:
             assert any(z.read(n) == b'first document' for n in z.namelist())
         roster = csv.reader(io.StringIO(api.get('/api/report.csv?room=K7P2').body().decode('utf-8-sig')))
-        assert next(roster)[:6]==['姓名','尾号','小组','投票','抢答','作业数']
+        head=next(roster)
+        assert head[:6]==['姓名','尾号','小组','投票','抢答','作业数']
         records={row[0]:row for row in roster}
-        assert len(records['示例,更名'])==12 and records['示例,更名'][10]=='100'
+        assert len(records['示例,更名'])==len(head) and records['示例,更名'][12]=='当前任务' and records['示例,更名'][10]=='100'
         assert records['学员 02'][8]=='0' and records['学员 28'][8]==''
         p.reload()
         expect(p.locator('#svc')).to_have_text('已连接')
@@ -104,8 +116,13 @@ def check_integrity(browser):
         prior = next(s for s in history if s['key'] == new + '||T2')
         assert api.get('/api/file?room=K7P2&i=0&record=' + prior['id']).body() == b'first document'
         original = admin('Q4T8')['students']
+        assert enrolled(new, 'delete').status==409
+        post(ctx, 'score', {'key':new+'||T2','revision':rev(new+'||T2'),'score':{'total':16}})
         assert enrolled(new, 'delete').ok
         assert all(a['key'] != new for a in api.get('/api/report?room=K7P2').json()['quiz']['answers'])
+        assert enrolled('', 'clear').status==409
+        for sub in current_work():
+            if not sub.get('score'):post(ctx,'score',{'key':sub['key'],'revision':sub['revision'],'score':{'total':0}})
         assert enrolled('', 'clear').ok
         stale='/api/state?room=K7P2&'+urlencode({'name':'学员 02','tail':'1001'})
         assert api.get(stale).status==409

@@ -5,6 +5,7 @@
 <title>课程包 · 弈策</title>
 <link rel="stylesheet" href="/ui.css">
 <link rel="stylesheet" href="/dialog.css">
+<link rel="stylesheet" href="/studio.css">
 <link rel="stylesheet" href="/packages.css">
 </head><body data-page="packages">
 <header class="ys-head">
@@ -45,7 +46,7 @@
     </form>
     <form id="singleForm" hidden>
       <label>课程素材<textarea id="content" rows="6" maxlength="6000" placeholder="填写主题、要点、时间安排与案例，最多 6000 字" required></textarea></label>
-      <div class="row"><button class="btn primary" id="ai">生成课程页</button><span class="small" id="aimsg" role="status"></span></div>
+      <div class="row"><button class="btn primary" id="ai">生成并预览课程页</button><span class="small" id="aimsg" role="status"></span></div>
     </form>
     <form id="seriesForm" hidden>
       <p class="small">生成宣传页、课程页、题库、素材和作业。大纲和课件各限 8000 字，生成整套课程最多请求模型 4 次。</p>
@@ -58,7 +59,7 @@
         <label>课程大纲<textarea id="genOutline" rows="6" placeholder="模块、时间、目标与案例"></textarea></label>
         <label>课件内容<textarea id="genCourseware" rows="6" placeholder="粘贴内容，或从文件提取"></textarea></label>
       </div>
-      <div class="row"><button class="btn primary" id="genBtn">生成整套课程</button><span class="small" id="genMsg" role="status"></span></div>
+      <div class="row"><button class="btn primary" id="genBtn">生成并预览整套课程</button><span class="small" id="genMsg" role="status"></span></div>
       <div id="genResult" class="small"></div>
     </form>
   </section>
@@ -70,6 +71,8 @@
 </main>
 <script src="/ui.js"></script>
 <script src="/dialog.js"></script>
+<script src="/assessment-rules.js"></script>
+<script src="/studio.js"></script>
 <script src="/model-room.js"></script>
 <script src="/packages.js"></script>
 </body></html>

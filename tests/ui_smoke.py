@@ -118,7 +118,9 @@ def check_student(browser, base, teacher):
     print('PASS  Partial upload failure, retry only failed files, accurate submission state')
 
     post(teacher, 'workshop', {'open': True})
-    post(teacher, 'quiz', {'action': 'startPreset'})
+    status=teacher.request.get('/api/admin/state?room=K7P2').json()['quiz']
+    plan=post(teacher, 'quiz', {'action':'savePlan','revision':status['revision'],**status['config']})['plan']
+    post(teacher, 'quiz', {'action': 'startPreset','revision':plan['revision']})
     page.evaluate('refresh()')
     expect(page.locator('.q-item')).to_have_count(1)
     for link in page.locator('.ws-files a').all():
@@ -162,12 +164,14 @@ def check_ops(teacher):
     expect(field).to_be_focused()
     expect(field).to_have_value('未保存的草稿')
     page.click('#studentsBox [data-cancel]')
-    page.click('[data-zone="tasks"]')
+    page.click('[data-tab="hw"]')
+    page.click('[data-hw-step="design"]')
     task = page.locator('[data-hw-title]').first
     task.fill('作业草稿')
     page.evaluate('refresh()')
     expect(task).to_be_focused()
     expect(task).to_have_value('作业草稿')
+    page.click('[data-tab="class"]')
     page.click('[data-zone="groups"]')
     for _ in range(3):
         page.evaluate('refresh()')
@@ -211,16 +215,20 @@ def check_ops(teacher):
             page.click(f'[data-tab="{tab}"]')
             expect(page.locator('#pane-' + tab)).to_be_visible()
             fits(page)
-        for zone in ['interact', 'groups', 'students', 'tasks', 'workshop']:
+        for zone in ['interact', 'groups', 'students', 'workshop']:
             page.click(f'[data-zone="{zone}"]')
             expect(page.locator(f'[data-panel="{zone}"]')).to_be_visible()
             fits(page)
     page.set_viewport_size(DESKTOP)
     page.click('[data-tab="hw"]')
+    for phase in ['design', 'intake', 'feedback', 'review']:
+        page.click(f'[data-hw-step="{phase}"]')
+        expect(page.locator(f'[data-hw-step="{phase}"]')).to_have_attribute('aria-pressed','true')
+        fits(page)
     frame = page.frame_locator('#hwFrame')
     expect(frame.locator('#gradeRoom')).to_have_text('K7P2')
     expect(frame.locator('#svc')).to_have_text('已连接')
-    print('PASS  Four main tabs, five sections, narrow layouts and embedded classroom ID')
+    print('PASS  Five main tabs, four classroom zones and four assignment steps, narrow layouts and embedded classroom ID')
     page.close()
 
 
@@ -277,6 +285,8 @@ def check_content(teacher):
     expect(page.locator('#rpj')).to_be_enabled()
     expect(page.locator('#rpj')).to_have_value('AI 办公实战课')
     page.fill('#rpj', '课件联调')
+    expect(page.locator('#toScreen')).not_to_be_checked()
+    page.check('#toScreen')
     page.set_input_files('#pptxFile', {
         'name': '三页演示.pptx', 'mimeType': 'application/octet-stream', 'buffer': slide_sample()
     })
@@ -421,6 +431,8 @@ def check_packages(teacher):
             assert page.locator('#preview').get_attribute('href').endswith('/promo.html')
         fits(page)
     page.click('#applyHw')
+    expect(page.locator('[data-ok]')).to_be_disabled()
+    page.check('[data-approve]')
     page.click('[data-ok]')
     expect(page.locator('#applyMsg')).to_contain_text('已应用 1 道作业题')
     record = teacher.request.get('/api/package?pkg=' + pkg).json()
@@ -690,6 +702,15 @@ def check_showcase(browser):
         assert before['students'] == 32
         page.goto('/grader?room=Q4T8')
         page.click('.danger-zone summary')
+        page.click('#resetAll')
+        page.fill('[data-name="room"]', 'Q4T8')
+        page.click('dialog [data-ok]')
+        expect(page.locator('.gtsc-msg')).to_contain_text('作业待评')
+        page.keyboard.press('Escape')
+        work = ctx.request.get('/api/admin/state?room=Q4T8&view=grading').json()['submissions']
+        for sub in work:
+            if not sub.get('score'):
+                post(ctx, 'score', {'key':sub['key'], 'revision':sub['revision'], 'score':{'total':0}, 'confirmBasis':True}, 'Q4T8')
         page.click('#resetAll')
         page.fill('[data-name="room"]', 'Q4T8')
         with page.expect_response('**/api/admin/reset?room=Q4T8') as reset:

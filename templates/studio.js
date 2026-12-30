@@ -112,24 +112,8 @@ window.YSStudio=(()=>{
   function reviewParams(el){
     return {modelRevision:el.querySelector('.st-model')?.dataset.revision||undefined,style:el.querySelector('[data-style]').value,focus:el.querySelector('[data-focus]').value.trim()};
   }
-  function recommend(el,result,apply){
-    const area=el.querySelector('.st-recommend');
-    const {draft,model}=result;
-    area.innerHTML=`<div class="st-row"><strong>建议 ${e(draft.total)} 分</strong><span class="st-hint">${e(model)} · 待复核</span></div>
-      ${draft.items.map(x=>`<p><b>${e(result.labels?.[x.no-1]||('第 '+x.no+' 题'))} · ${e(x.score)} 分</b> ${e(x.reason)}</p>`).join('')}
-      <p>${e(draft.feedback)}</p><div class="st-actions"><button class="btn sm primary" data-adopt>填入评分表</button><button class="btn sm ghost" data-ignore>忽略建议</button></div>`;
-    area.querySelector('[data-adopt]').onclick=()=>{
-      apply(draft);
-      area.innerHTML='<p>已填入，可继续调整。确认保存后才会更新成绩。</p>';
-      YS.pop(area);
-    };
-    area.querySelector('[data-ignore]').onclick=()=>{area.hidden=true;};
-    area.hidden=false;
-    YS.reveal(area);
-    if(area.closest('dialog[open]'))area.scrollIntoView({block:'nearest',behavior:YS.reduce.matches?'auto':'smooth'});
-  }
   function segments(list,total,style=''){
     return `<div class="st-segments ${style}" aria-hidden="true">${list.map((x,i)=>`<span style="--i:${i};--w:${total?Math.max(0,Number(x)||0)/total*100:0}%"></span>`).join('')}</div>`;
   }
-  return {R,$,e,icon,route,room,api,clone,storage,update,msg,run,dialog,confirm,exportJson,modelLink,sourceFields,sourceData,reviewTools,reviewParams,recommend,segments};
+  return {R,$,e,icon,route,room,api,clone,storage,update,msg,run,dialog,confirm,exportJson,modelLink,sourceFields,sourceData,reviewTools,reviewParams,segments};
 })();

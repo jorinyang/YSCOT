@@ -9,7 +9,8 @@
   const query=new URLSearchParams(location.search);
   const code=String(query.get('room')||query.get('code')||'').toUpperCase();
   const room=!offline&&/^(?:ROOM0|[A-Z0-9]{4})$/.test(code)?code:'';
-  const current=room?'/room?code='+room:'/home';
+  const assigned=document.documentElement.dataset.role||'';
+  const current=room?YSAccess.landing(assigned||'manager',room):'/home';
   $('brand').href=$('return').href=base+current;
   $('film').href=base+'/demo';
   if(room)$('return').lastElementChild.textContent=room+' 场次';
@@ -93,13 +94,16 @@
     $('prev').disabled=cursor===0;
     $('next').innerHTML=cursor===nodes.length-1?icon('refresh')+'从头看':'下一步'+icon('arrow');
     const [label,url]=links[step.action],pick=!room&&url.includes('~');
-    const href=base+(pick?'/home':url.replace('~',room));
+    const hold=YSAccess.step(assigned,step.action,document.documentElement.dataset.admin==='true');
+    const fallback=hold||assigned==='viewer'&&step.action==='room';
+    const href=base+(fallback?current:pick?'/home':url.replace('~',room));
     $('detail').innerHTML=`<div><div class="step-title"><span>${icon(step.icon)} ${role[0]}</span><h2>${e(step.title)}</h2></div>
       <p>${e(step.doThis)}</p></div>
       <div class="io"><dl><dt>输入</dt><dd>${e(step.source)}</dd><dt>产出</dt><dd>${e(step.result)}</dd></dl>
-      <a class="btn primary" id="openStep" href="${e(href)}" target="_blank" rel="noopener">${pick?'选场次 · ':url.includes('~')?room+' · ':''}${label} ${icon('upRight')}</a></div>
-      <div class="tip"><b>操作提醒</b><p>${e(step.tip)}</p></div>`;
+      <a class="btn primary" id="openStep" href="${e(href)}" target="_blank" rel="noopener">${fallback?(assigned==='viewer'?'查看报告':'返回本场'):(pick?'选场次 · ':url.includes('~')?room+' · ':'')+label} ${icon('upRight')}</a></div>
+      <div class="tip"><b>操作提醒</b><p>${hold?e(hold)+'。':''}${e(step.tip)}</p></div>`;
     $('openStep').onclick=pause;
+    window.YSTeamFlow?.step(story,cursor,pause);
     YS.reveal($('detail'),update?0:dir);
   }
   function load(){
@@ -132,7 +136,7 @@
   $('prev').onclick=()=>go(story,cursor-1);
   $('next').onclick=()=>go(story,cursor+1);
   $('share').onclick=async()=>{
-    const link=(offline?base+'/flow':location.origin+location.pathname)+hash(story,cursor);
+    const link=(offline?base+'/flow':location.origin+'/flow')+hash(story,cursor);
     if(await YS.copy(link))YS.notice('已复制本步链接，不含场次码');
     else window.prompt('请复制本步链接',link);
   };
@@ -177,7 +181,7 @@
     nodes[cursor].focus({preventScroll:true});
   };
   addEventListener('keydown',event=>{
-    if(finder.open||event.altKey||event.ctrlKey||event.metaKey)return;
+    if(finder.open||document.querySelector('dialog[open]')||event.target.matches('input,textarea,select')||event.altKey||event.ctrlKey||event.metaKey)return;
     if(event.key==='/'){event.preventDefault();$('browse').click();return}
     if(event.key==='Escape')pause();
     const dir=event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:0;

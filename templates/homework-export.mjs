@@ -33,13 +33,16 @@ function uniqueName(used,folder,base){
   return file;
 }
 
-export function homeworkPack(state,dir,task,student){
+import {readWork,classroomMetrics} from './metrics.mjs';
+
+export function homeworkPack(state,dir,task,student,scope){
+  const {current,work}=readWork(state,scope);
   const entries=[], used=new Set();
   const rows=[['姓名','尾号','任务','文件','字节','提交时间','状态','包内路径']];
   let skipped=0;
   for(const [k,sub] of Object.entries(state.submissions||{})){
     const [sk,tk]=k.split('||');
-    if((task&&tk!==task)||(student&&sk!==student))continue;
+    if((task&&tk!==task)||(student&&sk!==student)||(work.scope!=='all'&&!current.has(tk)))continue;
     const st=state.students[sk]||{};
     const nm=st.name||sk.split('|')[0]||'学员', tail=st.tail||sk.split('|')[1]||'';
     const folder=zipSafe(nm+'-'+tail)+'/'+zipSafe(tk), files=sub.files||[];
@@ -70,23 +73,23 @@ export function homeworkPack(state,dir,task,student){
   return {length,count:entries.length-1,skipped,send:res=>pipeline(makeZip(entries),res)};
 }
 
-export function classCSV(state){
-  const rows=[['姓名','尾号','小组','投票','抢答','作业数','已评份数','待评份数','已评作业合计','本次考试','考试得分','试卷满分']];
-  const grades=new Map();
-  for(const [id,sub] of Object.entries(state.submissions||{})){
-    const k=id.split('||')[0], row=grades.get(k)||{all:0,count:0,sum:0};
-    row.all++;
-    if(sub.score?.total!=null&&Number.isFinite(Number(sub.score.total))){
-      row.count++;
-      row.sum+=Number(sub.score.total);
-    }
-    grades.set(k,row);
-  }
-  for(const [k,st] of Object.entries(state.students)){
-    const g=grades.get(k), a=state.quiz?.answers?.[k];
-    rows.push([st.name,st.tail,st.group||'',st.votes||0,st.buzzes||0,g?.all||0,g?.count||0,
-      g?g.all-g.count:0,g?.count?Math.round(g.sum*10)/10:'',
-      a?(a.pending?'待阅卷':'已评分'):(state.quiz?.paper?'未交卷':'未开考'),a&&!a.pending?a.score??0:'',a?.total??'']);
+export function classCSV(state,scope){
+  const {members,work,records}=classroomMetrics(state,scope);
+  const grades=new Map(records.map(r=>[r.key,r]));
+  const rows=[['姓名','尾号','小组','投票','抢答','作业数','已评份数','待评份数','已评作业合计','本次考试','考试得分','试卷满分',
+    '作业范围','个人积分','小组表现分','小组作业合计','小组积分',...work.byTask.flatMap(t=>{
+      const label=t.id+' '+t.title+' 第'+t.versionNo+'版';
+      return [label+' 得分',label+' 满分',label+' 得分率'];
+    })]];
+  for(const [k,s] of Object.entries(state.students)){
+    const g=members.get(k),a=state.quiz?.answers?.[k];
+    const breakdown=work.byTask.flatMap(t=>{
+      const r=grades.get(k+'||'+t.id);
+      return r?[r.scored?r.total:'待评',r.max??'',r.rate==null?'':r.rate+'%']:['','',''];
+    });
+    rows.push([s.name,s.tail,s.group||'',s.votes||0,s.buzzes||0,g.hwCount,g.hwGraded,g.hwCount-g.hwGraded,g.hwGraded?g.hwScore:'',
+      a?(a.pending?'待阅卷':'已评分'):(state.quiz?.paper?'未交卷':'未开考'),g.quizScore??'',a?.total??'',
+      work.scope==='all'?'全部轮次':'当前任务',g.individualScore,g.groupPerf??'',g.groupHomework??'',g.groupScore??'',...breakdown]);
   }
   return '\ufeff'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
 }

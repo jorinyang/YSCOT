@@ -131,3 +131,6 @@ h1,h2,p,.k{margin:0}
 @media(max-width:358px){.work-title{flex-wrap:wrap;gap:10px}#courseActions{width:100%;justify-content:flex-end}#courseActions a:first-child{margin-right:auto}}
 #mRoom{flex:1;max-width:100%;min-height:44px;text-overflow:ellipsis}
 @media(max-width:720px){#mRoom{flex:1 0 100%;width:100%}}
+
+.room-activity{display:block;overflow-wrap:anywhere;white-space:normal;color:var(--ink2);font-size:12px;line-height:1.65}
+.room-line .room-name{min-width:0}

@@ -1,6 +1,7 @@
 // Isolated, loopback-only fixture. Never loads accounts, uploads or settings from an existing installation.
 import fs from 'node:fs';
 import os from 'node:os';
+import Rules from '../templates/assessment-rules.js';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -57,6 +58,10 @@ async function runPreview(){
     source = source.replace(from, () => to);
   }
   replaceOnce("const DATA_DIR = path.join(__dirname, 'data');", 'const DATA_DIR = '+JSON.stringify(data)+';');
+  // Simulated invited staff only exist in this isolated temporary application.
+  // Use the normal local login and room policy, including live directory changes.
+  replaceOnce("const t={id:'local',name:'本地讲师',role:'admin'};",
+    "const t=b.fixtureStaff?loadTeachers().find(x=>x.id===b.fixtureStaff&&['assistant','viewer'].includes(x.role)):{id:'local',name:'本地讲师',role:'admin'};if(!t)return send(res,400,{ok:false});");
   const listener = source.split(/\r?\n/).filter(line=>line.startsWith("server.listen(PORT,'0.0.0.0',"));
   if (listener.length!==1) throw Error('Review the preview listener for this server version');
   replaceOnce(listener[0], "server.listen(PORT,'127.0.0.1',4096,()=>console.log('YSCOT local preview ready at http://127.0.0.1:'+PORT+'/login?local=1'));");
@@ -95,6 +100,11 @@ async function runPreview(){
       if(i<48) votes[key]=i<20?0:i<34?1:i<43?2:3;
       if(i<45) answers[key]={at:now.toISOString(),score:100-(i%14)*4,total:100,answers:[]};
       if(i<36) submissions[key+'||T'+(i<15?1:i<26?2:i<33?3:4)]={text:'课堂练习示例',at:now.toISOString(),files:[],score:i<27?{total:14-i%6,override:14-i%6}:null};
+    }
+    // One older room still lacks submission snapshots to exercise the manual check.
+    if(size===60)for(const [key,sub] of Object.entries(submissions)){
+      const task=Rules.taskList({hwCount:4}).find(t=>key.endsWith('||'+t.id));
+      sub.taskSnapshot=task;
     }
     const question={id:'demo-q',type:'choice',q:'协作前应该先明确什么？',options:['任务目标','文件颜色'],answer:'A',score:100};
     save(dir,'state.json',{

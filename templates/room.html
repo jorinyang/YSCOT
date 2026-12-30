@@ -3,8 +3,8 @@
 <style>@view-transition{navigation:auto}</style>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>场次入口 · 弈策课堂</title>
-<link rel="stylesheet" href="/ui.css"><link rel="stylesheet" href="/dialog.css"><link rel="stylesheet" href="/room.css">
-<script src="/ui.js"></script>
+<link rel="stylesheet" href="/ui.css"><link rel="stylesheet" href="/dialog.css"><link rel="stylesheet" href="/room.css"><link rel="stylesheet" href="/collaboration.css">
+<script src="/ui.js"></script><script src="/capabilities.js"></script>
 </head><body data-page="room">
 <header class="ys-head">
   <a class="ys-brand" href="/home"><span class="ys-logo">弈</span><strong>YSCOT</strong><span class="where">场次入口</span></a>
@@ -16,6 +16,7 @@
     <div class="session-tools" hidden><button class="btn primary" id="mobileInvite"><i data-icon="qr"></i>入场码</button><a class="btn" id="setupLink"><i data-icon="folder"></i>课程内容</a><a class="btn" id="reportLink"><i data-icon="chart"></i>课堂报告</a></div>
   </section>
   <div id="roomError" class="ys-empty" hidden><b>无法打开这个场次</b><p>请确认场次码及账号权限，或稍后重试。</p><a class="btn" href="/home">返回场次列表</a></div>
+  <section id="roomPulse" aria-label="本场协作与待办" hidden></section>
   <div class="session-body" id="roomBody" hidden>
     <section class="station">
       <h2>课堂入口</h2>
@@ -36,14 +37,14 @@
       <a id="joinurl" target="_blank" rel="noopener"></a>
     </aside>
   </div>
-  <details id="roomSettings" hidden><summary>场次管理</summary><div class="remove-row"><p>删除后，学员、作业、投票和课堂报告都将无法恢复。</p><button class="btn danger" id="delRoom">删除场次</button></div></details>
+  <details id="roomSettings" hidden><summary>场次管理</summary><div class="remove-row"><p>移出前核对本场交接情况。场次和原件在服务端留存，原链接将停用。</p><button class="btn danger" id="delRoom">移出场次</button></div></details>
 </main>
 <dialog id="qrModal" aria-labelledby="inviteTitle">
   <button class="btn" id="qrClose" type="button" aria-label="关闭二维码"><i data-icon="close"></i></button>
   <h2 id="inviteTitle">扫码加入课堂</h2>
   <p id="inviteName"></p><div id="largeCode"></div><p id="inviteFoot"></p>
 </dialog>
-<script src="/qrcode.min.js"></script><script src="/dialog.js"></script>
+<script src="/qrcode.min.js"></script><script src="/dialog.js"></script><script src="/lifecycle.js"></script><script src="/collaboration.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const query=new URLSearchParams(location.search);
@@ -74,11 +75,11 @@ function renderRoom(data){
   ).join('');
   $('quick').innerHTML=[
     ['布置作业','edit','ops','#tasks'],['作业评分','award','grader',''],['题库组卷','grid','ops','#quiz/bank'],
-    ['考试阅卷','check','ops','#quiz/review'],['协作流程','flow','flow','']
+    ['考试阅卷','check','ops','#quiz/review'],['公开流程说明','flow','flow','']
   ].map(([title,icon,page,hash])=>'<a class="ys-link" href="'+entryUrl(page)+hash+'" target="_blank" rel="noopener">'+YS.icon(icon)+title+'</a>').join('');
   const files=(data.files||[]).slice();
   if(data.frameworkUrl)files.push({name:'课程大纲网页',url:data.frameworkUrl});
-  $('roomFiles').textContent=files.length?'':'本场还没有课件，可在课程内容中上传 PPTX 或 HTML 文件。';
+  $('roomFiles').textContent=files.length?'':YSAccess.can(data.role,'manage')?'本场还没有课件，可在课程内容中上传 PPTX 或 HTML 文件。':'本场还没有课件，请联系场次负责人上传。';
   files.forEach(file=>{
     const link=document.createElement('a');
     const url=new URL(file.url,location.origin);
@@ -91,7 +92,7 @@ function renderRoom(data){
   const join=location.origin+entryUrl('join');
   $('joinurl').href=join;$('joinurl').textContent=join;
   $('roomBody').hidden=false;
-  const manage=data.role==='manager';
+  const manage=YSAccess.can(data.role,'manage');
   $('roomSettings').hidden=!manage||code==='ROOM0'||data.hasMetadata===false;
   $('setupLink').hidden=$('contentLink').hidden=!manage;
   $('inviteName').textContent=name;$('inviteFoot').textContent='场次码  '+code;
@@ -116,16 +117,14 @@ $('mobileInvite').onclick=$('enlarge').onclick=()=>{
   $('qrModal').showModal();YS.reveal($('qrModal'));
 };
 $('qrClose').onclick=()=>$('qrModal').close();
-$('delRoom').onclick=()=>GTSC.confirm({title:'删除场次 '+code+'？',message:'确认删除「'+$('title').textContent+'」及本场全部数据？此操作不可恢复。',submitText:'删除场次',danger:true,onConfirm:async()=>{
-  await YS.json('/api/rooms/delete',{code});location.href='/home';
-}});
+$('delRoom').onclick=()=>YSLifecycle.retire(code,()=>{location.href='/home';});
 async function init(){
   try{
     if(!/^(?:[A-Z0-9]{4}|ROOM0)$/.test(code))throw Error('场次码有误');
     const room=(await YS.json('/api/rooms')).rooms.find(r=>r.code===code);
     if(!room||room.readError)throw Error('场次暂不可用');
-    if(room.role==='viewer'){location.replace('/report?room='+key);return}
-    renderRoom(room);
+    if(!YSAccess.can(room.role,'operate')){location.replace(YSAccess.landing(room.role,code));return}
+    renderRoom(room);YSTeamFlow.summary();
   }catch{
     $('roomBody').hidden=true;$('roomError').hidden=false;document.querySelector('.session-header').hidden=true;
   }

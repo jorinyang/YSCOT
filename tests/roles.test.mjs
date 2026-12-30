@@ -28,3 +28,10 @@ test('Read, operate, configure and export have distinct responsibilities',()=>{
   check(mcpAction('remote.control'),staff);
   check(mcpAction('screen.url'),all);
 });
+
+test('Asset library, upload, removal preview and configuration are management duties',()=>{
+  for(const p of ['library','upload','renamefile','deletefile'])check(routeAction('/api/room/'+p),leads);
+  check(routeAction('/api/admin/state','cleanup'),leads);
+  check(routeAction('/api/admin/state','materials'),staff);
+  check(mcpAction('material.put'),leads);
+});

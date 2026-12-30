@@ -28,7 +28,7 @@ def model_fixture():
             data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             assert self.path == '/v1/chat/completions'
             assert self.headers.get('Authorization') == 'Bearer local-test-only'
-            assert data['model'] == 'studio-test'
+            assert data['model'] == self.server.expected_model
             self.server.calls.append(data['model'])
             content = 'OK'
             if '讲课大纲' in data['messages'][-1]['content']:
@@ -47,6 +47,12 @@ def model_fixture():
                 elif kind == 'questions':
                     answer = {t: [dict(x, q=x['q']+' '+str(i+1)) for i in range(request['counts'][t])]
                               for t,x in QUESTIONS.items()}
+                    if request.get('targets'):
+                        topics = [t['label'] for t in request['targets'] for _ in range(t['count'])]
+                        for i, row in enumerate(x for batch in answer.values() for x in batch):
+                            row.update(topic=topics[i],quote=request['source'][:7],citation='模型杜撰出处')
+                            if i==0 and self.server.mode=='misquote':
+                                row.update(topic='范围外',quote='原文中不存在的句子')
                 else:
                     answer = {'items': [{'no': r['no'],'score':round(r['max']*0.5,1),'reason':'证据清楚，补充结果'}
                                         for r in request['criteria']], 'feedback':'请补充复现记录。'}
@@ -60,6 +66,8 @@ def model_fixture():
                     self.server.waiting.set()
                     self.server.resume.wait(timeout=8)
                 content = json.dumps(answer, ensure_ascii=False)
+            if self.server.mode == 'empty':
+                content = '  '
             if self.server.mode == 'bad':
                 content = 'incomplete {'
             if self.server.mode == 'unavailable':
@@ -74,6 +82,7 @@ def model_fixture():
 
     with ThreadingHTTPServer(('127.0.0.1',0), Handler) as model:
         model.mode = 'good'
+        model.expected_model = 'studio-test'
         model.seen = []
         model.calls = []
         model.waiting = threading.Event()

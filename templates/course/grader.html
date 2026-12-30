@@ -17,6 +17,7 @@
   </div>
 </header>
 <main class="ys-wrap">
+  <p class="ys-score-note" role="status" id="gradingEnded" hidden>本场已结束，成绩和原件可继续查阅。<a class="ys-link" id="gradeHandoff">本场协作</a></p>
   <div class="grade-header" data-reveal>
     <div class="rowflex"><h1>作业评分</h1><b id="gradeRoom" class="ys-chip"></b><span class="pill" id="svc" role="status">连接中…</span></div>
     <div class="rowflex">
@@ -30,6 +31,7 @@
       <div><b id="proposedCount">—</b>建议待确认</div>
     </div>
     <div class="st-actions">
+      <select aria-label="作业统计范围" class="ys-scope" data-work-scope><option value="current">当前任务</option><option value="all">全部轮次</option></select>
       <a class="btn ghost" id="configureTasks" target="_top"><i data-icon="edit"></i>布置作业</a>
       <button id="withSuggestions" class="btn ghost" disabled>查看建议</button>
       <button id="aiRescore" class="btn st-glow" disabled><i data-icon="bolt"></i>批量助评</button>
@@ -38,8 +40,7 @@
   </section>
   <section class="card" data-reveal>
     <div class="grade-header">
-      <div class="rowflex"><button class="btn sm" id="hwToggle">作业提交</button>
-        <button class="btn sm" id="reviewToggle">作业评审</button>
+      <div class="rowflex"><a class="btn sm" id="homeworkSettings" target="_top">收件与分派</a>
         <button class="btn sm ghost" id="critBtn" aria-expanded="false">评分标准</button></div>
       <div class="rowflex">
         <button class="btn sm ghost" id="refresh"><i data-icon="refresh"></i>刷新</button>
@@ -47,7 +48,7 @@
     </div>
     <div id="critCard" hidden><div id="critBody"></div></div>
     <div class="grade-header filters">
-      <h2 id="matrixTitle">作业完成度</h2>
+      <h2 id="matrixTitle">作业完成度</h2><p id="gradeFootnote" class="st-hint"></p>
       <div class="rowflex">
         <input type="search" id="gradeQuery" aria-label="搜索学员姓名或尾号" placeholder="搜索姓名或尾号">
         <select id="gradeFilter" aria-label="按作业完成情况筛选"><option value="all">全部学员</option><option value="pending">有作业待评</option><option value="done">全部提交</option><option value="some">部分提交</option><option value="none">尚未提交</option></select>
@@ -72,10 +73,10 @@
     <button class="btn danger" id="resetAll">重置整个场次</button>
   </details>
 </main>
-<script src="/ui.js"></script>
-<script src="/dialog.js"></script>
+<script src="/ui.js"></script><script src="/capabilities.js"></script>
+<script src="/dialog.js"></script><script src="/lifecycle.js"></script>
 <script src="/assessment-rules.js"></script>
-<script src="/studio.js"></script>
+<script src="/studio.js"></script><script src="/review-editor.js"></script>
 <script src="/grading.js"></script>
 <script>
 var API=(window.YSCOT_API||'');
@@ -108,7 +109,7 @@ $('downloadAll').onclick=function(){
     const task=sel.value;
     dlg.close();
     const a=document.createElement('a');
-    a.href=API+roomPath('/api/admin/homework/zip'+(task?'?task='+encodeURIComponent(task):''));
+    a.href=API+roomPath('/api/admin/homework/zip?scope='+YS.scope()+(task?'&task='+encodeURIComponent(task):''));
     a.download='';document.body.append(a);a.click();a.remove();
   };
 };
@@ -140,22 +141,36 @@ async function api(p,opt){
 }
 async function post(p,b){return YS.json(API+roomPath(p),b)}
 var lastBody='',version=0;
+YS.bindScope(refresh);
 async function refresh(){
   var id=++version, next;
-  try{next=await api('/api/admin/state?view=grading')}
+  try{next=await api('/api/admin/state?view=grading&scope='+YS.scope())}
   catch(e){if(id===version){$('svc').textContent='连接中断';$('svc').className='pill offline'}return}
   if(id!==version)return;
       st=next;
-    ['exportBtn','downloadAll','room-reset'].forEach(id=>$(id).hidden=st.role==='assistant');
+    $('gradingEnded').hidden=!st.closed;
+    $('gradeHandoff').href=YSStudio.route('/collaboration')+'#overview/6';
+    $('room-reset').disabled=!!st.closed;
+    ['exportBtn','downloadAll','room-reset'].forEach(id=>$(id).hidden=!YSAccess.can(st.role,id==='room-reset'?'manage':'export'));
   $('svc').textContent='已连接';$('svc').className='pill on';
   TASKS=YSGrading.tasksFor(st);
+  const w=st.homework;
+  $('gradeFootnote').textContent=w.scope==='all'?'全部轮次按任务版本分列，重交只计最后一稿。得分率按原满分计算。':
+    w.older?'往期有 '+w.older+' 份提交，其中 '+w.pastPending+' 份待评。选择「全部轮次」继续处理。':'每项只计最后一稿，未评分不计入合计。';
   hwOpen=!!st.hwOpen;reviewOpen=st.reviewEnabled!==false;
-  $('hwToggle').textContent=hwOpen?'提交已开启':'提交已关闭';
-  $('reviewToggle').textContent=reviewOpen?'评审已开启':'评审已关闭';
-  $('hwToggle').setAttribute('aria-pressed',String(hwOpen));
-  $('reviewToggle').setAttribute('aria-pressed',String(reviewOpen));
+  $('homeworkSettings').textContent=(hwOpen?'收件中':'已停止收件')+' · '+(reviewOpen?'可评审':'评审已关')+' · 管理';
+  $('homeworkSettings').href=YSStudio.route('/ops')+'#hw/intake';
+  $('homeworkSettings').hidden=!!window.frameElement;
+  $('configureTasks').hidden=!!window.frameElement;
   $('aiRescore').hidden=!reviewOpen;
   YSGrading.sync(st);
+  const asked=new URLSearchParams(location.hash.slice(1)).get('review');
+  if(asked){
+    const item=st.submissions.find(x=>x.key===asked);
+    history.replaceState(null,'',location.pathname+location.search);
+    if(item)YSGrading.open(item.studentKey,item.key);
+    else YS.notice('提交已发生变更，请到教学记录核对原件',true);
+  }
   var body=JSON.stringify([st.students,st.submissions,TASKS,reviewOpen]);
   if(body===lastBody)return;
   lastBody=body;
@@ -175,10 +190,10 @@ function filterMatrix(){
 $('gradeQuery').oninput=filterMatrix;
 $('gradeFilter').onchange=filterMatrix;
 function renderMatrix(){
-  var current=TASKS.filter(t=>!t.historical);
+  var current=TASKS;
   var mt=document.getElementById('matrixTitle'); if(mt)mt.textContent='作业完成度 · '+current.length+' 项';
   var students=(st.students||[]).slice().sort(function(a,b){var ga=(a.group||'Z'),gb=(b.group||'Z');return ga===gb?(a.name>b.name?1:-1):(ga>gb?1:-1)});
-  var html='<thead><tr><th>姓名</th><th>组</th>'+TASKS.map(function(t){return '<th class="taskcol" title="'+escH(t.id+' '+t.name)+'">'+escH(t.id)+'<div class="taskname">'+escH(t.name)+'</div></th>'}).join('')+'<th>总分</th><th>操作</th></tr></thead><tbody>';
+  var html='<thead><tr><th>姓名</th><th>组</th>'+TASKS.map(function(t){return '<th class="taskcol" title="'+escH(t.id+' '+t.name)+'">'+escH(t.id)+'<div class="taskname">'+escH(t.name)+' · '+t.pts+' 分</div></th>'}).join('')+'<th>总分</th><th>操作</th></tr></thead><tbody>';
   students.forEach(function(sd){
     var key=sd.name+'|'+sd.tail; var tot=0,graded=0;
     var pending=subsOf(key).some(x=>savedScore(x)==null);
@@ -190,7 +205,7 @@ function renderMatrix(){
       var score=savedScore(s);
       if(score!=null){tot+=score;graded++}
       var cell=!s?'<span class="not-sent" aria-label="未交">—</span>':score==null?
-        '<span class="grade-pending">待评</span>':'<span class="dot '+(score>=(s.score?.max||t.pts)*0.6?'ok':'part')+'"></span> '+score;
+        '<span class="grade-pending">待评</span>':'<span class="dot '+(score>=(s.score?.max||t.pts)*0.6?'ok':'part')+'"></span> '+score+rateLabel(s);
       html+='<td>'+cell+'</td>';
     });
     html+='<td><b>'+(graded?fmt(tot):'—')+'</b></td><td><a href="#" data-open="'+escH(key)+'">详情</a></td></tr>';
@@ -200,6 +215,7 @@ function renderMatrix(){
   filterMatrix();
 }
 
+function rateLabel(s){const percent=YSAssessment.percent(savedScore(s),s.score?.max);return percent==null?'':' · '+percent+'%';}
 function renderSubs(){
   var rows=st.submissions||[];
   $('subCount').textContent=rows.length+' 份';
@@ -210,8 +226,8 @@ function renderSubs(){
   var html='<thead><tr><th>姓名</th><th>任务</th><th>文件</th><th>总分</th><th>操作</th></tr></thead><tbody>';
   rows.forEach(function(x){
     var t=taskOf(x.task)||{pts:20,name:x.task}; var score=savedScore(x);
-    html+='<tr><td>'+escH(x.name)+'</td><td>'+escH(x.task)+' '+escH(t.name)+'</td><td>'+((x.files||[]).length)+' 个</td><td>'+(score==null?'<span class="grade-pending">待评</span>':score+' / '+(x.score?.max||t.pts))+'</td>'+
-      '<td class="rowflex"><a href="#" data-open="'+escH(x.studentKey||x.key.split('||')[0])+'" data-prefer="'+escH(x.key)+'">查看/评分</a> <button class="btn sm danger" data-del="'+escH(x.key)+'">移入历史</button></td></tr>';
+    html+='<tr><td>'+escH(x.name)+'</td><td>'+escH(x.task)+' '+escH(t.name)+'</td><td>'+((x.files||[]).length)+' 个</td><td>'+(score==null?'<span class="grade-pending">待评</span>':score+' / '+(x.score?.max||t.pts)+rateLabel(x))+'</td>'+
+      '<td class="rowflex"><a href="#" data-open="'+escH(x.studentKey||x.key.split('||')[0])+'" data-prefer="'+escH(x.key)+'">查看/评分</a> '+(YSAccess.can(st.role,'manage')&&!st.closed&&score!=null?'<button class="btn sm danger" data-del="'+escH(x.key)+'">移入历史</button>':'')+'</td></tr>';
   });
   $('subs').innerHTML=html+'</tbody>';
 }
@@ -232,29 +248,22 @@ $('critBtn').onclick=function(){
   this.setAttribute('aria-expanded',String(!c.hidden));
   if(!c.hidden)YS.reveal(c);
 };
-function bindSwitch(id,action,open){
-  $(id).onclick=async function(){
-    this.disabled=true;
-    try{await post('/api/admin/'+action,{open:!open()});await refresh()}
-    catch(e){YS.notice(e.message,true)}
-    finally{this.disabled=false}
-  };
-}
-bindSwitch('hwToggle','hw',function(){return hwOpen});
-bindSwitch('reviewToggle','review',function(){return reviewOpen});
-$('resetAll').onclick=function(){
+$('resetAll').onclick=async function(){
+  let impact;
+  try{impact=await YSLifecycle.inspect(ROOM,'reset')}catch(e){YS.notice(e.message,true);return}
   GTSC.dialog({title:'重置整个场次 '+ROOM,danger:true,fields:[
-    {name:'room',label:'输入场次码 '+ROOM+' 确认重置',hint:'将重置学员、分组、投票、答题、作业、评分和课堂设置。操作无法直接撤销。',required:true,full:true}
+    {name:'room',label:'输入场次码 '+ROOM+' 确认重置',hint:impact.summary,required:true,full:true}
   ],submitText:'重置整个场次',onSubmit:async function(values){
     if(values.room.trim().toUpperCase()!==ROOM)throw Error('场次码不匹配');
-    await post('/api/admin/reset',{scope:'all'});
+    if(impact.blockers.length)throw Error(impact.blockers.join('。'));
+    await post('/api/admin/reset',{scope:'all',impactRevision:impact.revision});
     YSStudio.storage('assignment-draft-v1',null);
     await refresh();
     YS.notice('已重置 '+ROOM);
   }});
 };
 $('exportBtn').addEventListener('click',function(){
-  var rows=[['姓名','尾号','小组'].concat(TASKS.map(function(t){return t.id+'_'+t.name})).concat(['总分'])];
+  var rows=[['姓名','尾号','小组'].concat(TASKS.map(function(t){return t.id+'_'+t.name+'（'+t.pts+' 分）'})).concat(TASKS.map(t=>t.id+' 得分率'),['统计范围','总分'])];
   (st.students||[]).forEach(function(sd){
     var key=sd.name+'|'+sd.tail,tot=0,graded=0;
     var line=[sd.name,sd.tail,sd.group||''];
@@ -263,7 +272,8 @@ $('exportBtn').addEventListener('click',function(){
       if(v!=null){tot+=v;graded++}
       line.push(v==null?(s?'待评':''):v);
     });
-    line.push(graded?fmt(tot):''); rows.push(line);
+    TASKS.forEach(t=>{var s=subOf(key,t.id);line.push(s?rateLabel(s).replace(' · ',''):'');});
+    line.push(YS.scope()==='all'?'全部轮次':'当前任务',graded?fmt(tot):'');rows.push(line);
   });
   var csv=rows.map(function(r){return r.map(function(x){return '"'+String(x).replace(/"/g,'""')+'"'}).join(',')}).join('\n');
   var a=document.createElement('a');a.href='data:text/csv;charset=utf-8,'+encodeURIComponent('\ufeff'+csv);a.download='YSCOT-'+ROOM+'-scores.csv';a.click();
@@ -273,8 +283,10 @@ document.addEventListener('click',async function(e){
   if(link){e.preventDefault();YSGrading.open(link.dataset.open||link.dataset.person,link.dataset.prefer);return}
   var del=e.target.closest('[data-del]');
   if(del){e.preventDefault();var key=del.getAttribute('data-del');
-    if(!await YSStudio.confirm('从当前作业中移除？','学员需重新提交。原附件、正文和分数保留在历史记录中。','移入历史',true))return;
-    try{await post('/api/admin/delsub',{key:key,revision:st.submissions.find(s=>s.key===key)?.revision});await refresh();$('detailCard').close()}catch(err){YS.notice(err.message,true)}
+    const current=st.submissions.find(s=>s.key===key);
+    if(!current?.revision)return YS.notice('作业已更新，请重新核对',true);
+    if(!await YSStudio.confirm('将这份作业移入历史？',current.name+' · '+(taskOf(current.task)?.name||current.task)+' · '+savedScore(current)+' 分将不再计入当前成绩。原附件、正文和分数保留在历史记录中。如需重交，请核对提交范围。','移入历史',true))return;
+    try{await post('/api/admin/delsub',{key:key,revision:current.revision});await refresh();$('detailCard').close()}catch(err){YS.notice(err.message,true)}
   }
 });
 refresh().then(()=>{

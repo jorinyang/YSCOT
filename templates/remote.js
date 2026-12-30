@@ -65,15 +65,14 @@
     }
     groups.forEach((g,i)=>{
       const row=box.children[i];
-      row.querySelector('small').textContent=g.count+' 人';
+      row.querySelector('small').textContent=g.count+' 人 · 积分 '+g.groupScore;
       YS.change(row.querySelector('.points'),Number(g.perf)||0);
     });
   }
   function timer(){
-    const tm=state?.timer;
-    if(!tm?.running){$('clock').textContent='--:--';return}
-    const seconds=Math.max(0,Math.ceil((tm.endAt-Date.now())/1000));
-    $('clock').textContent=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+    const current=YSLessonClock.controls(document,state?.timer);
+    $('clock').textContent=current.clock;
+    $('clockLabel').textContent=current.label;
   }
   function showSlides(d,view){
     $('slides').hidden=view!=='course';
@@ -109,9 +108,12 @@
     const count=p.count??Object.keys(p.votes||{}).length,view=['workshop','course'].includes(cfg.screenView)?cfg.screenView:'data';
     const tab=cfg.screenDataTab||'base',scene=view==='data'?tab:view;
     $('offline').hidden=true;$('connect').classList.remove('is-error');$('connect').textContent='已连接';
+    $('remoteEnded').hidden=!d.closed;
+    $('remoteHandoff').href='/collaboration'+query+'#overview/6';
+    $('remoteControls').disabled=!!d.closed;
     $('present').textContent=(d.studentCount??d.students?.length??0)+' 名学员';
     YS.change($('onAir'),views[scene]||'课堂概况');
-    $('detail').textContent=({poll:p.question?(p.active?'进行中，':'已结束，')+count+' 人已投票':'暂无投票',quiz:(quiz.answered||0)+' 人已答题',homework:(d.submissionCount??d.submissions?.length??0)+' 份作业',workshop:d.timer?.running?'正在计时':'等待开始',groups:d.groupsEnabled?(d.groups||[]).length+' 个小组':'个人计分',course:'课件由授课大屏展示'})[scene]||'场次 '+room;
+    $('detail').textContent=({poll:p.question?(p.active?'进行中，':'已结束，')+count+' 人已投票':'暂无投票',quiz:(quiz.answered||0)+' 人已答题',homework:(d.submissionCount??d.submissions?.length??0)+' 份作业',workshop:YSLessonClock.read(d.timer).label,groups:d.groupsEnabled?(d.groups||[]).length+' 个小组':'个人计分',course:'课件由授课大屏展示'})[scene]||'场次 '+room;
     showSlides(d,view);
     const n=Object.keys(views).indexOf(scene);
     Array.from(signal.children).forEach((line,i)=>{
@@ -138,15 +140,15 @@
     $('quizManage').href='/ops'+query+'#quiz/'+(quiz.paper?.active||quiz.pending?'review':'plan');
     $('quizManage').innerHTML=(quiz.paper?.active||quiz.pending?'检查答卷与待评项':'查看题库与组卷设置')+YS.icon('upRight');
     $('quizClose').disabled=!quiz.paper?.active;
+    $('planStamp').hidden=!quiz.plan;
+    if(quiz.plan)$('planStamp').textContent=(quiz.plan.mode==='seq'?'统一卷':'每人随机抽题')+(quiz.plan.config.pool?' · 限 '+quiz.plan.config.pool.length+' 题':' · 全库')+(quiz.plan.config.results==='manual'?' · 统一公布':' · 确认即公布')+' · 版本 '+quiz.plan.id.slice(0,7)+' · '+quiz.plan.by+' 于 '+new Date(quiz.plan.at).toLocaleString('zh-CN',{hour12:false})+' 保存';
     $('quizStart').disabled=!next;
-    $('quizStart').textContent=quiz.paper?.active?'考试进行中':quiz.pending?'请先阅卷':'按题库发卷';
+    $('quizStart').textContent=quiz.paper?.active?'考试进行中':quiz.pending?'请先阅卷':'确认发卷';
     const min=$('wsMin');
     if(!dirtyTime&&document.activeElement!==min)min.value=cfg.wsMinutes||90;
     timer();
-    $('wsStart').textContent=d.timer?.running?'重新计时':'开始计时';
-    $('wsReset').disabled=!(d.timer?.duration||d.timer?.running);
     $('cardWithdraw').disabled=!cfg.workshopOpen;
-    status('wsStat',cfg.workshopOpen?'已推送':'未推送',cfg.workshopOpen);
+    status('wsStat',cfg.activeCard?'已推送':cfg.workshopOpen?'等待推送':'未推送',!!cfg.activeCard);
     setChoices($('presetSel'),d.votePresets||[],item=>item.question,'暂无投票题');
     setChoices($('cardSel'),d.cards||[],item=>item.theme+' · '+item.type,'暂无卡片');
     syncChoices();renderScores(d);
@@ -165,7 +167,7 @@
     }finally{if(request===version)loading=false}
   }
   async function send(button,path,params,feedback){
-    if(!state||writing||button.disabled)return;
+    if(!state||state.closed||writing||button.disabled)return;
     writing=true;version++;loading=false;
     if(path==='slide')$('courseFile').disabled=true;
     button.setAttribute('aria-busy','true');
@@ -173,9 +175,10 @@
       const result=await YS.json('/api/admin/'+path+query,params);
       if(path==='slide'&&result.courseFile!==params.file)throw Error('该服务尚未启用课件选择');
       if(path==='perf'&&Number.isFinite(result.perf))YS.change(button.closest('.grow').querySelector('.points'),result.perf);
+      if(path==='timer'&&result.timer){state.timer=result.timer;timer();}
       if(feedback)YS.notice(feedback);
       await refresh(true);
-    }catch(e){YS.notice(e.message,true);if(path==='slide'||path==='quiz')await refresh(true)}
+    }catch(e){YS.notice(e.message,true);if(['slide','quiz','timer','cards'].includes(path))await refresh(true)}
     finally{writing=false;button.removeAttribute('aria-busy');if(path==='slide')$('courseFile').disabled=!state.courseFiles?.length}
   }
   function confirmIf(button,condition,message,action){
@@ -205,6 +208,7 @@
       }});
     }
     const cfg=state.config||{};
+    if(b.id==='matToggle'&&!cfg.materialOpen)return YSLifecycle.release(room,{open:true},()=>refresh());
     const controls={
       matToggle:['material',{open:!cfg.materialOpen}],hwToggle:['hw',{open:!state.hwOpen}],
       rollStart:['roll',{action:'start'}],rollStop:['roll',{action:'stop'}],
@@ -214,11 +218,13 @@
       cardWithdraw:['cards',{action:'withdraw'},'已撤回卡片']
     };
     if(controls[b.id])return send(b,...controls[b.id]);
-    if(b.id==='wsReset')return confirmIf(b,true,'本轮倒计时将被清空。',()=>send(b,'timer',{action:'reset'}));
+    const revision=state.timer?.revision,statusNow=YSLessonClock.read(state.timer).status;
+    if(b.id==='wsReset')return confirmIf(b,true,'本轮倒计时将被清空。',()=>send(b,'timer',{action:'reset',revision}));
+    if(b.id==='wsPause')return send(b,'timer',{action:statusNow==='paused'?'resume':'pause',revision});
     if(b.id==='wsStart'){
       if(!$('wsMin').reportValidity())return;
-      const minutes=Number($('wsMin').value);
-      return confirmIf(b,state.timer?.running,'当前倒计时将从头开始。',()=>send(b,'timer',{action:'start',minutes}));
+      const minutes=Number($('wsMin').value),action=statusNow==='idle'?'start':'restart';
+      return confirmIf(b,['running','paused'].includes(statusNow),'本轮剩余时间将被替换为 '+minutes+' 分钟。',()=>send(b,'timer',{action,minutes,revision}));
     }
     if(b.id==='presetStart'){
       const item=state.votePresets.find(x=>String(x.id)===$('presetSel').value);
@@ -232,7 +238,7 @@
     if(b.id==='quizStart'){
       const plan=state.quiz?.next;
       if(!plan)return;
-      const detail=room+' · '+(plan.mode==='seq'?'统一试卷':'每人随机抽题')+' · '+plan.count+' 道 · 满分 '+plan.points+' 分。';
+      const detail=room+' · '+(plan.mode==='seq'?'统一试卷':'每人随机抽题')+' · '+plan.count+' 道 · 满分 '+plan.points+' 分。'+(plan.config.pool?'从限定的 '+plan.config.pool.length+' 题中抽取。':'')+(plan.config.results==='manual'?'成绩由讲师统一公布。':'成绩确认即公布。');
       GTSC.confirm({title:'确认向本场学员发卷？',message:detail+(state.quiz.paper?'上一轮将移入历史。':''),submitText:'确认发卷',
         onConfirm:()=>send(b,'quiz',{action:'startPreset',revision:plan.revision},'已发卷')});
     }

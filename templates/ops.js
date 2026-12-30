@@ -45,7 +45,7 @@ window.YSOps=(()=>{
     $('matchCount').textContent=(q?count+' / ':'')+rows.length+' 人';
     $('noMatches').hidden=count>0;
     $('noMatches').textContent=q?'没有匹配的学员':'还没有学员签到';
-    $('clearStudents').disabled=!rows.length;
+    $('clearStudents').disabled=!rows.length||!!$('clearStudents').dataset.restricted;
   }
   function zone(key){
     const tabs=all('[data-zone]'),index=tabs.findIndex(el=>el.dataset.zone===key);
@@ -107,6 +107,7 @@ window.YSOps=(()=>{
     });
   }
   function update(d){
+    if(d.title)title(d.title);
     poll=d.poll||{};
     presets=d.votePresets||[];
     const count=Object.keys(poll.votes||{}).length;

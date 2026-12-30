@@ -53,7 +53,7 @@
     .trial-list li>b{font:21px var(--mono);color:var(--lime)}
     .trial-list p{margin-top:6px}
     #practice details{margin:0;border-top:0;border-bottom:1px solid var(--line);padding:0}
-    #practice summary{margin:0;padding:21px 0;font-weight:600;color:var(--ink);font-size:17px}
+    #practice summary{scroll-margin-block:70px;touch-action:manipulation;margin:0;padding:21px 0;font-weight:600;color:var(--ink);font-size:17px}
     .trial-copy{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:center;background:var(--bg2);border-radius:13px;padding:18px;margin:0 0 15px}
     .trial-copy p{margin-top:8px}
     #practice .note{margin:16px 0 0}
@@ -83,7 +83,7 @@
       <img src="/assets/assessment-poster.jpg" alt=""><span>播放演示 · 76 秒</span>
     </a>
   <section>
-    <p>演示使用模拟课堂与示例模型响应。</p>
+    <p>录像展示早期版本，使用模拟课堂与示例模型响应。新版入口和试课步骤见下方。</p>
     <div class="links">
       <a class="btn" href="/flow#homework/1">布置与评分</a>
       <a class="btn" href="/flow#exam/1">出题与阅卷</a>
@@ -105,17 +105,20 @@
       </div>
       <div aria-hidden="true" id="seatView" hidden><div class="seats"></div><p class="legend">每格 1 人，亮格为到场者</p></div>
     </div>
-    <p class="note">可在空白练习场次中分别导入下面三份 JSON。样题和答案公开，仅供试课。下载不会修改课堂。</p>
+    <p class="note">在空白练习场次依次导入前 3 份文件即可试课，第 4 份用于自定义命题。样题和答案公开，仅供试课。下载不会修改课堂。</p>
     <ol class="trial-list">
       <li><b aria-hidden="true">01</b><div><h3>布置作业 · 20 分</h3>
-        <p>打开「布置作业 → 从模板开始 → 读取我的模板」，选择新增。若已满 6 份，先选一个未使用的练习任务替换。预览四项标准后保存，准备好后开启提交。</p></div>
+        <p>打开「作业工作台 → 布置 → 从模板开始 → 读取我的模板」，选择新增。若已满 6 份，先选一个未使用的练习任务替换。预览四项标准后保存，准备好后开启提交。</p></div>
         <a class="btn" href="/assets/trial-assignment.json" download="01-到场率复盘-作业.json"><i data-icon="download"></i>作业与量表</a></li>
       <li><b aria-hidden="true">02</b><div><h3>导入题库 · 16 道</h3>
-        <p>在「考试与阅卷 → 题库」导入，核对 8 道选择、4 道判断、2 道填空和 2 道简答。可另取 <a href="/assets/yscot-quiz.xlsx" download="弈策-题库导入模板.xlsx">空白 Excel 模板</a>编写自己的题目。</p></div>
+        <p>在「考试与阅卷 → 准备题库」导入，核对 8 道选择、4 道判断、2 道填空和 2 道简答。可另取 <a href="/assets/yscot-quiz.xlsx" download="弈策-题库导入模板.xlsx">空白 Excel 模板</a>编写自己的题目。</p></div>
         <a class="btn" href="/assets/trial-bank.json" download="02-到场率复盘-题库.json"><i data-icon="download"></i>题库与解析</a></li>
       <li><b aria-hidden="true">03</b><div><h3>顺序组卷 · 8 道题，40 分</h3>
-        <p>在「组卷 → 载入模板」核对样卷。只使用上面的题库。客观题满分 28 分，剩余 12 分由讲师复核简答后确认。</p></div>
+        <p>在「组卷发布 → 载入模板」核对样卷，再保存到本场。使用上面的题库，已有其他题时请先选题。客观题满分 28 分，剩余 12 分由讲师复核简答后确认。</p></div>
         <a class="btn" href="/assets/trial-paper.json" download="03-到场率复盘-组卷.json"><i data-icon="download"></i>组卷方案</a></li>
+      <li><b aria-hidden="true">04</b><div><h3>命题要求 · 可选练习</h3>
+        <p>在「准备题库 → 设定要求与出题」导入。检查三个知识点的题量，直接套用分值，或粘贴上方案例生成候选题。生成前需设置课堂模型。</p></div>
+        <a class="btn" href="/assets/trial-brief.json" download="04-到场率复盘-命题要求.json"><i data-icon="download"></i>命题模板</a></li>
     </ol>
     <details id="trialReview"><summary>拿两份作业试评，核对模型给分依据</summary>
       <div class="trial-copy"><div><h3>完整作答 · 参考 20 分</h3>

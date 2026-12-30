@@ -1,0 +1,36 @@
+{
+  "format": "yscot.question-brief.v1",
+  "brief": {
+    "name": "到场率复盘 · 方法应用",
+    "audience": "课堂运营与活动负责人",
+    "level": "应用",
+    "focus": "用两组报名和到场人数计算总到场率，说明为什么不能直接平均两个百分比，再提出验证改进成效的方法。",
+    "citation": "弈策公开试课 · 100 人报名的两渠道案例",
+    "topics": [
+      {
+        "label": "到场率计算",
+        "weight": 50
+      },
+      {
+        "label": "比较与解释",
+        "weight": 25
+      },
+      {
+        "label": "行动与复核",
+        "weight": 25
+      }
+    ],
+    "counts": {
+      "choice": 3,
+      "judge": 2,
+      "blank": 2,
+      "short": 1
+    },
+    "scores": {
+      "choice": 4,
+      "judge": 3,
+      "blank": 5,
+      "short": 12
+    }
+  }
+}

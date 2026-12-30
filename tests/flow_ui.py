@@ -110,7 +110,7 @@ def check_flow(browser):
         for a in page.locator('#quick a').all():
             assert '?room=K7P2' in a.get_attribute('href')
         page.goto('/ops?room=K7P2#tasks')
-        expect(page.locator('[data-zone="tasks"]')).to_have_attribute('aria-pressed','true')
+        expect(page.locator('[data-hw-step="design"]')).to_have_attribute('aria-pressed','true')
         page.click('[data-tab="quiz"]')
         page.click('[data-step="plan"]')
         assert page.url.endswith('#quiz/plan')
@@ -121,7 +121,7 @@ def check_flow(browser):
         ops=teacher.request.get('/api/admin/state?view=ops&room=K7P2').json()
         assert ops['submissions'] and all(list(row)==['task'] for row in ops['submissions'])
         assert page.goto('/hw-setup?room=K7P2').ok
-        expect(page.locator('[data-zone="tasks"]')).to_have_attribute('aria-pressed','true')
+        expect(page.locator('[data-hw-step="design"]')).to_have_attribute('aria-pressed','true')
         teacher.close()
         print('PASS  Login, workspace, room shortcuts, classroom and exam hash navigation')
 
