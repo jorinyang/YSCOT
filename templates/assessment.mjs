@@ -478,20 +478,21 @@ function groupedMarks(prose,parts){
   // different section's points, which cannot invalidate an explicit one.
   function prefer(a,b){
     if(!b)return true;
+    if(a.opaque!==b.opaque)return a.opaque<b.opaque;
     if(a.unused!==b.unused)return a.unused<b.unused;
     if(a.breaks!==b.breaks)return a.breaks<b.breaks;
     if(a.expanded!==b.expanded)return a.expanded>b.expanded;
     return !!a.label&&!b.label;
   }
   function read(i,pool){
-    if(i===marks.length)return {unused:pool.length,breaks:0,expanded:0};
+    if(i===marks.length)return {opaque:0,unused:pool.length,breaks:0,expanded:0};
     const key=i+'/'+pool.join(',');
     if(cache.has(key))return cache.get(key);
     // Limit the search for ambiguous free text. Each step consumes at
     // least one of at most 20 rows. A partial sum never triggers a hint.
     if(cache.size>=1024)return null;
-    const head=marks[i];
-    let single=consume(pool,head),children=pool,best=null,total=0;
+    const head=marks[i],row=consume(pool,head);
+    let single=row,children=pool,best=null,total=0;
     // On ambiguous weights, favour natural breaks between headings, then
     // sections with explicit individual rows over unlabelled subtotals.
     const between=i?rule.slice(marks[i-1].body,head.start).replace(/:$/,''):'';
@@ -500,29 +501,41 @@ function groupedMarks(prose,parts){
     // Punctuation after a heading alone cannot turn it into a sub-mark.
     const prefix=between.split(/[。;:,、!?]/).at(-1);
     const previous=i>1?rule.slice(marks[i-2].body,marks[i-1].start).split(/[。;:,、!?]/).at(-1):'';
-    const joined=!!(i&&marks[i-1].p&&prefix===between)||
-      !head.p&&names.some(({name})=>name.length>=2&&prefix.startsWith(name)&&previous.startsWith(name));
+    const adjacent=i>0&&prefix===between;
+    const repeated=!head.p&&names.some(({name})=>name.length>=2&&prefix.startsWith(name)&&previous.startsWith(name));
+    // Non-additive sections may have more written marks than their cap.
+    // Extra weight can only belong to an explicit alternative/limit. It
+    // cannot trigger a hint, consume a named neighbour or change a score.
+    const special=rule.slice(head.body).search(/(?:任选|或|至多|最多|上限|封顶|酌情|另加|加分|扣分|扣\d|倒扣|合计|共计)/);
     function consider(stop,left,split,full){
+      const excluded=special>=0&&head.body+special<(marks[stop]?.start??rule.length);
+      if(total>head.max&&!excluded)return;
       const tail=read(stop,left);
       if(!tail)return;
-      const breaks=tail.breaks+Number(joined);
+      const breaks=tail.breaks+Number(repeated||adjacent&&(!split||!!marks[i-1].p));
       const expanded=tail.expanded+(split?stop-i-1:0);
-      const detail=rule.slice(head.body,marks[stop]?.start);
-      const excluded=/(?:任选|或|至多|最多|上限|封顶|酌情|另加|加分|扣分|扣\d|倒扣|合计|共计)/.test(detail);
       const label=head.p&&full&&!excluded?text(head.p.name):tail.label;
-      const candidate={unused:tail.unused,breaks,expanded,label};
+      const candidate={opaque:tail.opaque,unused:tail.unused,breaks,expanded,label};
       if(prefer(candidate,best))best=candidate;
     }
-    for(let stop=i+1;stop<=marks.length&&total<=head.max;stop++){
+    for(let stop=i+1;stop<=marks.length;stop++){
       const full=total===head.max&&stop>=i+3;
       if(!head.p&&full&&children)consider(stop,children,true,full);
       if(single)consider(stop,single,false,full);
-      if(stop===marks.length||total===head.max)break;
+      if(stop===marks.length||(total>=head.max&&(!single||special<0)))break;
       const child=marks[stop];
       if(child.p)single=undefined;
       total=sum([total,child.max]);
       if(children)children=consume(children,child);
       if(!single&&(!children||head.p))break;
+    }
+    // If this section is inconsistent, retain the row as a boundary
+    // and resume at the next exact label, without assuming any weights.
+    if(!best&&row){
+      let next=i+1;
+      while(next<marks.length&&!marks[next].p)next++;
+      const tail=read(next,row);
+      if(tail)best={...tail,opaque:tail.opaque+1};
     }
     cache.set(key,best);
     return best;

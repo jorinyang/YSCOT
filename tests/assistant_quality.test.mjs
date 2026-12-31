@@ -421,7 +421,41 @@ test('ask for point-level review when free-form rubric sections collapse into su
   const checks=[{name:'地点',max:4,earned:0},parts[0],{name:'及时补交材料',max:2,earned:0},
     {name:'归档',max:2,earned:0},{name:'何时',max:4,earned:0}];
   assert.match((await grade(repeated,checks)).uncertainty,/缺口识别.*小计/);
-  const reordered='后续处理4分，必须按顺序处理。缺口识别6分，指出缺少源文件2分，指出未确认4分。';
+  // A later non-additive (or earlier unparseable) section must not
+  // suppress an independent warning. Its weights cannot be inferred.
+  const clear='缺口识别（6分）指出缺少源文件（3分）；指出未确认（3分）。';
+  for(const group of [
+    '后续处理（4分）任选一项：说明原因（4分）或提出措施（4分）。',
+    '后续处理（4分）原因3分、措施3分，最多4分。',
+    '后续处理（4分）先补交2分，再核对2分，另有佐证加分1分，封顶4分。',
+    '后续处理（4分）自行说明要点5分，按量表手工判断。'
+  ]){
+    for(const desc of [clear+group,group+clear]){
+      for(const order of [parts,[...parts].reverse()]){
+        const item=await grade(desc,order);
+        assert.match(item.uncertainty,/缺口识别.*小计/,desc);
+        assert.equal(item.score,3);
+        assert.deepEqual(item.parts,order);
+      }
+    }
+    const brief='缺口识别（6分）指出缺少源文件（2分）。';
+    for(const desc of [brief+group,group+brief]){
+      assert.equal((await grade(desc)).needsReview,false,desc);
+    }
+  }
+
+  const alternative='后续处理（4分）任选两项：说明原因2分、提出措施2分、复核2分。';
+  const different=[parts[0],{...parts[1],name:'后续步骤'},
+    {name:'留存凭据',max:2,earned:0},{name:'登记结果',max:2,earned:0}];
+  for(const order of [different,[...different].reverse()]){
+    for(const prefix of ['',alternative]){
+      const suffix=(prefix?'':alternative)+archive;
+      assert.match((await grade(prefix+clear+suffix,order)).uncertainty,/缺口识别.*小计/);
+      assert.equal((await grade(prefix+'缺口识别6分，按实复核。'+suffix,order)).needsReview,false);
+    }
+  }
+  const cap='后续处理（4分）说明原因4分、提出措施4分，封顶4分。';
+  assert.equal((await grade('缺口识别6分，文件2分。'+cap,different.slice(0,2))).needsReview,false);  const reordered='后续处理4分，必须按顺序处理。缺口识别6分，指出缺少源文件2分，指出未确认4分。';
   const renamed=[{...parts[1],name:'补交和验收'},parts[0]];
   assert.match((await grade(reordered,renamed)).uncertainty,/缺口识别.*小计/);
   const decimals=await grade('后续处理（4分）联合判断。缺口识别 ( 6分 ) 检查0.5分；核对文件5.5分。');
