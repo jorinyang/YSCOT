@@ -176,6 +176,50 @@
     const words=s=>s.replace(/[^\p{L}\p{N}]/gu,'').toLowerCase();
     const numbers=s=>s.match(/\d+(?:\.\d+)?/g)||[];
     const seen=(s,a)=>/^\d+(?:\.\d+)?$/.test(a)?numbers(s).includes(a):s.includes(a);
+    // A new course or class name can conceal the same inputs. Compare
+    // four measured counts, not arbitrary dates, IDs or policy percentages.
+    function sampleKey(stem){
+      const sample=[];
+      for(const [,n,u] of stem.matchAll(/([+\-−]?\d+(?:\.\d+)?)(人|名|件|套|箱|台|份|组|张|册|笔|元|单|次|辆|场|条|批|家)/g)){
+        sample.push(n+(u==='名'?'人':u));
+        if(sample.length===4)break;
+      }
+      return sample.length===4&&new Set(sample).size>=3?sample.sort().join('|'):'';
+    }
+    // Index all visible options, including distractors. Never look at a
+    // private answer key or explanation to decide what a learner can see.
+    // Compare whole values rather than substrings (e.g. 78 vs 178).
+    // Separate clock times from ordinary numbers; 10:05 is not 10 or 5.
+    const calendar=/\d{4}(?:年\d{1,2}月\d{1,2}日|[-/.]\d{1,2}[-/.]\d{1,2})/;
+    const quantity=new RegExp(calendar.source+'|'+/\d+:\d+|[+\-−]?(?:\d+(?:\.\d+)?|\.\d+)/.source,'g');
+    const unitOf=s=>s.match(/^(?:%|个百分点|小时|分钟|秒|人|名|件|套|箱|台|份|组|张|册|笔|元|单|次|辆|场|条|批|家|个|天|分|米|千米|公斤|年|月|日|[a-zA-Z]+)/)?.[0]||'';
+    function numberKey(n,u){
+      if(calendar.test(n))return 'date:'+n;
+      if(n.includes(':'))return 'time:'+n.padStart(5,'0');
+      const value=fixedDecimal(n);
+      return value==null?'':value+'|'+(u==='名'?'人':u);
+    }
+    function visibleOptions(q){
+      const options=q.options.slice(0,4).map(s=>compact(s.slice(0,500)));
+      const values=new Set();
+      for(const s of options)for(const m of s.matchAll(quantity)){
+        values.add(numberKey(m[0],unitOf(s.slice(m.index+m[0].length))));
+      }
+      return {options,values};
+    }
+    function blankKey(q,answer,ask){
+      const n=answer.match(quantity)?.[0];
+      if(!n||!answer.startsWith(n))return '';
+      const written=answer.slice(n.length);
+      if(written&&written!==unitOf(written))return '';
+      return numberKey(n,written||compact(q.rule?.unit)||unitOf(ask.split(/_{2,}/)[1]||''));
+    }
+    function disclosed(fill,choice){
+      if(!choice.visible||fill.q.type!=='blank')return false;
+      if(fill.numeric)return choice.visible.values.has(fill.numeric);
+      const word=fill.answer;
+      return word.length>=3&&!/\d/.test(word)&&choice.visible.options.some(s=>s.includes(word));
+    }
     function body(input,i){
       const q=question(input||{});
       const lines=text(q.q).slice(0,1500).split(/\r?\n/);
@@ -190,12 +234,22 @@
       if(group.length>=18)keys.push(group);
       const digits=numbers(given||stem);
       if(digits.length>=3)keys.push(group.slice(0,8)+'|'+digits.slice(0,8).join('/'));
+      const sample=sampleKey(stem);
+      if(sample)keys.push('sample:'+sample);
+      // A pasted spreadsheet cell can put the case and the question
+      // on the same line. A common introduction alone is insufficient.
+      const intro=given?given+compact(lines.slice(0,-1).join('')):stem.slice(0,stem.lastIndexOf('。',stem.length-2)+1);
+      const context=intro.length>=10?intro.replace(/[。?!]$/,''):'';
+      if(context)keys.push('case:'+context);
+      const numeric=q.type==='blank'?blankKey(q,answer,ask):'';
+      const visible=q.type==='choice'?visibleOptions(q):null;
       for(const k of keys){
         if(!groups.has(k))groups.set(k,[]);
         groups.get(k).push(i);
       }
-      const facts=given&&digits.length>=4&&new Set(digits.slice(0,4)).size>=3?digits.slice(0,4).join('|'):'';
-      return {q,given,ask,stem,answer,key,keys,facts};
+      const inputs=Array.from(intro.matchAll(quantity),m=>m[0]).filter(s=>!calendar.test(s)&&!s.includes(':')).slice(0,4);
+      const facts=given&&inputs.length===4&&new Set(inputs).size>=3?inputs.join('|'):'';
+      return {q,given,ask,stem,answer,key,keys,facts,sample,context,numeric,visible};
     }
     // A long correct option copied almost verbatim makes a selection exercise
     // a reading cue. A phrase also repeated in distractors is weak evidence.
@@ -297,16 +351,30 @@
       }
       if(!keys.length||!['blank','choice','short'].includes(q.type))return;
       const peers=new Set();
+      let crowded=false;
       for(const k of keys){
         const group=groups.get(k);
-        if(group.length>100){notes[i].push('本组共用题干较多，请分批核对');return;}
+        // A very common opening must not hide a smaller exact match.
+        if(group.length>100){crowded=true;continue;}
         for(const j of group)if(i!==j)peers.add(j);
       }
-      let exposed=false,repeated=false,shared=false;
+      if(crowded)notes[i].push('本组共用题干较多，请分批核对');
+      let exposed=false,repeated=false,shared=false,optionHint=-1;
       const shown=q.type==='short'?new Set(compact(q.ref).match(/\d+(?:\.\d+)?(?:%|个百分点)/g)):null;
       for(const j of peers){
         const other=entries[j];
-        if(!shared&&row.facts&&row.facts===other.facts&&q.type!==other.q.type&&
+        const sameSample=row.sample&&row.sample===other.sample;
+        const sameCase=sameSample||!row.sample&&!other.sample&&row.context&&row.context===other.context;
+        if(optionHint<0&&sameCase){
+          if(disclosed(row,other)){
+            notes[i].push(name(j)+'的选项中出现本题的填空答案，请核对是否需要更换数据或改写选项');
+            optionHint=j;
+          }else if(disclosed(other,row)){
+            notes[i].push('本题选项中出现'+name(j)+'的填空答案，请核对两题能否同卷使用');
+            optionHint=j;
+          }
+        }
+        if(!shared&&(sameSample||row.facts&&row.facts===other.facts)&&q.type!==other.q.type&&
            [q.type,other.q.type].includes('short')&&!links.has(i)){
           notes[i].push('与'+name(j)+'共用多项原始数据，请核对客观题会不会提示简答题的解法');
           shared=true;
@@ -315,7 +383,7 @@
           notes[i].push(name(j)+'使用相同材料且出现本题答案');
           exposed=true;
         }
-        if(!repeated&&key&&key===other.key&&['blank','choice'].includes(other.q.type)&&
+        if(!repeated&&j!==optionHint&&key&&key===other.key&&['blank','choice'].includes(other.q.type)&&
            (q.type!==other.q.type||key.length>=2)&&other.stem!==stem){
           notes[i].push('与'+name(j)+'的材料和答案相同，请确认两题考查不同能力');
           repeated=true;
@@ -328,7 +396,7 @@
             exposed=true;
           }
         }
-        if(exposed&&repeated)break;
+        if(exposed&&repeated&&optionHint>=0&&shared)break;
       }
     });
     return notes;

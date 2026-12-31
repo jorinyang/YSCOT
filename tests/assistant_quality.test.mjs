@@ -18,6 +18,69 @@ test('staff-only answers: flag reused results in public descriptions, not given 
   assert.equal(R.disclosureRisks({...task,scenario:'',title:'结果为78%'}).length,2);
 });
 
+test('a visible option may disclose a blank even with renamed groups, reordered cases or a different key',()=>{
+  const a='假设某班报名100人、实到82人，另一班报名60人、实到45人。';
+  const b='南班登记 ６０ 名、到场 ４５ 名，北班登记 １００ 名、到场 ８２ 名。';
+  const pick={type:'choice',q:a+'\n以下结论哪项有误？',options:['总计80%，达标','总计７９．３７５０％，未达标'],answer:'A'};
+  const fill={type:'blank',q:b+'\n总计到场率为____%（保留三位小数）。',answer:'79.375'};
+  const short={type:'short',q:'两组无重复报名。'+b+'\n请算出总体到场率并解释。',ref:'为79.375%'};
+  const bank=[pick,fill,short],copy=structuredClone(bank);
+  const issue=R.draftHints(bank);
+  assert.match(issue[0].join(),/选项.*第 2 题.*填空/);
+  assert.match(issue[1].join(),/第 1 题.*选项.*填空/);
+  assert.match(issue[2].join(),/共用多项原始数据/);
+  assert.deepEqual(bank,copy);
+  for(const existing of [pick,{...pick,answer:'B'}]){
+    assert.match(R.draftHints([fill],[existing])[0].join(),/现有题库第 1 题.*选项/);
+    assert.match(R.draftHints([existing],[fill])[0].join(),/选项.*现有题库第 1 题/);
+  }
+  const hints=(q,options=pick.options)=>R.draftHints([{...pick,q,options,explanation:'答案79.375%'},fill]).flat();
+  assert.deepEqual(hints(pick.q.replace('45人','46人')),[]);
+  assert.deepEqual(hints(pick.q,['179.375%','79.3751%','79.375人','-79.375%']),[]);
+  assert.deepEqual(hints(pick.q,['9:00','100%']),[]);
+});
+
+test('a shared case can expose a word in any public option, without matching a generic introduction',()=>{
+  const stem='资料验收时发现没有附源文件，接收人仅在聊天中回复收到。';
+  const pick={type:'choice',q:stem+'\n应怎样处理？',options:['退回并写明缺失内容','直接通过'],answer:'A'};
+  const fill={type:'blank',q:stem+'\n退回时需写明____。',answer:'缺失内容'};
+  assert.match(R.draftHints([fill,pick])[0].join(),/第 2 题.*选项.*填空/);
+  assert.deepEqual(R.draftHints([fill,{...pick,q:stem+'之后补齐了原件。\n下一步是什么？'}]),[[],[]]);
+  assert.deepEqual(R.draftHints([fill,{...pick,options:['退回','通过'],explanation:'写明缺失内容'}]),[[],[]]);
+});
+
+test('large banks still check small matching sets and inline case text',()=>{
+  const begin='教学服务团队本周复查活动数据，以下报名信息已去重。';
+  const data='报名100人、实到82人，另一班报名60人、实到45人。';
+  const pick={type:'choice',q:begin+data+'以下哪个结果符合记录？',options:['79.375%','80%'],answer:'A'};
+  const fill={type:'blank',q:begin+data+'总计为____%。',answer:'79.375'};
+  const others=Array.from({length:150},(_,i)=>({...pick,q:begin+'报名'+(130+i)+'人。练习。'}));
+  assert.match(R.draftHints([fill],[...others,pick])[0].join(),/现有题库第 151 题.*选项/);
+  const story='收件人核查时发现没有可编辑附件，上传者只发了预览。';
+  const a={...pick,q:story+'下一步怎么办？',options:['退回并说明具体缺项','直接确认']};
+  const b={...fill,q:story+'退回时还要说明____。',answer:'具体缺项'};
+  assert.match(R.draftHints([b,a])[0].join(),/第 2 题.*选项/);
+  assert.deepEqual(R.draftHints([a,{...b,q:story.replace('收件人','申请人')+'请说明____。'}]),[[],[]]);
+});
+
+test('keep spreadsheet line breaks and dates separate from the facts being compared',()=>{
+  const intro='根据本周汇总的到课记录作答。\n';
+  const item={type:'choice',q:intro+'春班报名100人，实到82人\n秋班报名60人，实到45人。\n合计是多少？',options:['79.375%','80%'],answer:'A'};
+  const fill={type:'blank',q:intro+'东班登记60名，签到45名\n西班登记100名，签到82名。\n总体为____%。',answer:'79.375'};
+  const detail=R.draftHints([item,fill]);
+  assert.deepEqual(detail.map(x=>x.length),[1,1]);
+  assert.ok(detail.every(x=>/选项.*填空/.test(x[0])));
+  assert.deepEqual(R.draftHints([item,{...fill,q:fill.q.replace('45名','46名')}]),[[],[]]);
+  const date='春季培训安排在2026年6月14日至2026年6月16日开展。限额100人。';
+  const enrol={...item,q:date+'\n何时入场？',options:['2026年6月14日9:05','2026/06/15','2026-06-16']};
+  const other={type:'short',q:date.replace('100人','500人')+'\n如何报名？',ref:'在手机端登记。'};
+  const code={...fill,q:intro+'本场编号为____。',answer:'2026'};
+  const slots={...enrol,q:intro+'何时入场？'};
+  assert.doesNotMatch(R.draftHints([enrol,other]).flat().join(),/共用多项原始数据/);
+  assert.deepEqual(R.draftHints([slots,code]),[[],[]]);
+  assert.match(R.draftHints([{...code,answer:'09:05'},slots])[0].join(),/第 2 题.*选项/);
+});
+
 test('judge contradictions stay editable, but cannot enter the bank or replace it',async()=>{
   const judge={q:'通知和切换均未超过时限。',answer:'对',explanation:'超时。因此“均未超过时限”错误。'};
   const original={quiz:{bank:R.empty()}};
