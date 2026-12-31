@@ -281,7 +281,7 @@ test('ask for point-level review when free-form rubric sections collapse into su
   const key='模拟||HW1',answer='补齐源文件。';
   const parts=[{name:'缺口识别',max:6,earned:3},{name:'后续处理',max:4,earned:0}];
   async function grade(desc,rows=parts){
-    const st={submissions:{[key]:{text:answer,taskSnapshot:{rubric:[{t:'交接',desc,pts:10}]}}}};
+    const st={submissions:{[key]:{text:answer,taskSnapshot:{rubric:[{t:'交接',desc,pts:rows.reduce((n,p)=>n+p.max,0)}]}}}};
     const spec={kind:'homework-grade',key,revision:submissionVersion(st,key)};
     const payload={no:1,score:rows.reduce((n,p)=>n+p.earned,0),parts:rows,reason:'已提出补齐材料。',evidence:answer};
     return (await assist(st,spec,produce(payload))).draft.items[0];
@@ -320,6 +320,189 @@ test('ask for point-level review when free-form rubric sections collapse into su
     const equal='缺口识别（6分）指出缺少源文件（2分）'+sep+'指出未确认（4分）'+paragraph;
     assert.match((await grade(equal,renamed)).uncertainty,/缺口识别.*小计/);
   }
+  // Text after a weight may explain a sub-mark. It does not start a
+  // section. Also check a repeated weight shared with the next heading.
+  for(const sep of ['；','\n','。','，']){
+    for(const follow of ['后续处理','后续步骤']){
+      const rows=[{...parts[1],name:follow},parts[0]];
+      const next=sep+'后续处理（4分）说明补交与验收的先后顺序。';
+      for(const weights of [[3,3],[2,4],[4,2],[2.5,3.5]]){
+        const [a,b]=weights;
+        const detail='缺口识别（6分）指出缺少源文件（'+a+'分）需明确文件名'+sep+
+          '指出未确认（'+b+'分）需明确对象';
+        const item=await grade(detail+next,rows);
+        assert.match(item.uncertainty,/缺口识别.*小计/,detail);
+        assert.equal(item.score,3);
+        assert.deepEqual(item.parts,rows);
+      }
+      for(const text of ['缺口识别（6分）指出缺少源文件（2分）需明确文件名',
+        '缺口识别（6分）指出缺少源文件（2分）需明确文件名，指出未确认（3分）需明确对象',
+        '缺口识别（6分）指出缺少源文件（3分）或指出未确认（3分）任选一项']){
+        assert.equal((await grade(text+next,rows)).needsReview,false,text);
+      }
+    }
+  }
+  const partiallySplit=[parts[0],{name:'按期补交',max:2,earned:0},{name:'按序验收',max:2,earned:0}];
+  for(const ending of ['。后续处理（4分）按期补交2分、按序验收2分。','；后续处理（4分）按期补交：2分、按序验收：2分。','；后续处理（4分）按期补交（2分），按序验收（2分）。']){
+    for(const weight of ['（4分）','：4分','4分']){
+      const next=ending.replace('（4分）',weight);
+      const result=await grade('缺口识别（6分）指出缺少源文件（3分）需明确文件名；指出未确认（3分）需明确对象'+next,partiallySplit);
+      assert.match(result.uncertainty,/缺口识别.*小计/);
+      const partial=await grade('缺口识别（6分）指出缺少源文件（2分）需明确文件名'+next,partiallySplit);
+      assert.equal(partial.needsReview,false,next);
+    }
+  }
+  // A model may reorder or paraphrase the next section's children. That
+  // cannot hide the previous subtotal, even when a child shares its weight.
+  const heading='缺口识别（6分）',split='后续处理（4分）按期补交（2分），按序验收（2分）。';
+  for(const first of ['按期补交','按时补交']){
+    for(const second of ['按序验收','依次验收']){
+      const rows=[parts[0],{name:first,max:2,earned:0},{name:second,max:2,earned:0}];
+      for(const detail of ['指出缺少源文件（3分）；指出未确认（3分）。',
+        '指出缺少源文件（2分）需说明类型；指出未确认（4分）需说明位置。']){
+        for(const [desc,order] of [[heading+detail+split,rows],[split+heading+detail,[...rows].reverse()]]){
+          const item=await grade(desc,order);
+          assert.match(item.uncertainty,/缺口识别.*小计/,desc+' '+first+' '+second);
+          assert.equal(item.score,3);
+          assert.deepEqual(item.parts,order);
+        }
+      }
+      for(const prefix of ['只写明一项（2分）。','只写一项（2分）再补充（3分）。','操作示例2分或补交原因4分。']){
+        assert.equal((await grade(heading+prefix+split,rows)).needsReview,false,prefix);
+      }
+      const exact=[{name:'指出缺少源文件',max:3,earned:3},{name:'指出未确认',max:3,earned:0},...rows.slice(1)];
+      assert.equal((await grade(heading+'指出缺少源文件3分；指出未确认3分。'+split,exact)).needsReview,false);
+    }
+  }
+  const equalChildren=[{name:'缺口识别',max:8,earned:3},{name:'及时补交',max:2,earned:0},{name:'依次验收',max:2,earned:0}];
+  const three='缺口识别（8分）文件（4分）缺页（2分）缺签名（2分）。';
+  for(const desc of [three+split,split+three]){
+    const item=await grade(desc,equalChildren);
+    assert.match(item.uncertainty,/缺口识别.*小计/);
+    assert.equal(item.score,3);
+    assert.deepEqual(item.parts,equalChildren);
+  }
+  const archive='记录归档（4分）保存材料2分，登记结果2分。';
+  const follow='后续处理（6分）按期补交2分，按序验收4分。';
+  const several=[
+    {name:'依次验收',max:4,earned:0},{name:'留存材料',max:2,earned:0},
+    {name:'按期补交',max:2,earned:0},equalChildren[0],{name:'记录结果',max:2,earned:0}
+  ];
+  for(const desc of [three+follow+archive,follow+three+archive,archive+follow+three]){
+    for(const order of [several,[...several].reverse()]){
+      const item=await grade(desc,order);
+      assert.match(item.uncertainty,/缺口识别.*小计/,desc);
+      assert.equal(item.score,3);
+      assert.deepEqual(item.parts,order);
+    }
+  }
+  // The first child's weight equals the sum of its siblings. It is still
+  // one of three separate model rows and must not trigger a review.
+  const atomic=[{name:'文件',max:4,earned:3},{name:'遗漏页',max:2,earned:0},
+    {name:'签字',max:2,earned:0},...several.filter(r=>r!==equalChildren[0])];
+  assert.equal((await grade(three+follow+archive,atomic)).needsReview,false);
+  const partialThree='缺口识别（8分）文件（4分）。';
+  assert.equal((await grade(partialThree+archive+follow,several)).needsReview,false);
+  const simple='缺口识别（6分）缺源文件3分，未确认3分。';
+  for(const rule of ['满分：10分。'+simple+'后续处理4分。',simple+'请结合情境给出后续处理意见。',simple+'后续处理4分。合计10分。']){
+    assert.match((await grade(rule)).uncertainty,/缺口识别.*小计/,rule);
+  }
+  // A question's overall mark is not a model row. Its placement or
+  // notation must not hide a later subtotal or turn a partial into one.
+  for(const total of ['本题（10分）。','满分（10分）。','资料交接 (10 分)\n','【共１０分】','合计：（10.0分）。']){
+    const rest='后续处理（4分）按期补交。';
+    for(const desc of [total+simple+rest,simple+rest+total,simple+total+rest]){
+      assert.match((await grade(desc)).uncertainty,/缺口识别.*小计/,desc);
+    }
+    assert.equal((await grade(total+'缺口识别（6分）文件3分。'+rest)).needsReview,false,total);
+  }
+  const unassigned='后续处理4分，按时补交并确保验收。';
+  const splitSteps=[parts[0],{name:'按时补交',max:2,earned:0},{name:'确保验收',max:2,earned:0}];
+  for(const desc of [unassigned+simple,simple+unassigned]){
+    const item=await grade(desc,splitSteps);
+    assert.match(item.uncertainty,/缺口识别.*小计/,desc);
+    assert.deepEqual(item.parts,splitSteps);
+    assert.equal(item.score,3);
+  }
+  assert.equal((await grade(unassigned+'缺口识别6分，说明缺失3分。',splitSteps)).needsReview,false);
+  const priced='缺口识别6分，缺少文件2分，未签收4分。';
+  const exactSteps=[parts[0],{name:'按期补交',max:2,earned:0},{name:'确保验收',max:2,earned:0}];
+  const general='补交（4分）按期补交并确保验收。';
+  for(const prefix of ['', '本题（10分）。']){
+    for(const order of [exactSteps,[...exactSteps].reverse()]){
+      assert.match((await grade(prefix+priced+general,order)).uncertainty,/缺口识别.*小计/);
+      assert.equal((await grade(prefix+'缺口识别6分，缺少文件2分。'+general,order)).needsReview,false);
+    }
+  }
+  const repeatedHeader='缺口识别（6分）。具体要求：缺口识别（6分）指出缺少源文件3分，指出未确认3分。后续处理（4分）说明先后顺序。';
+  const later='后续处理（6分）按期补交3分、按序验收3分。记录归档（3分）保存材料1分。';
+  const loose=[{name:'缺口识别',max:9,earned:3},{name:'及时补交',max:3,earned:0},
+    {name:'依次验收',max:3,earned:0},{name:'保存材料',max:1,earned:0},{name:'登记情况',max:2,earned:0}];
+  for(const order of [parts,[...parts].reverse()]){
+    assert.match((await grade(repeatedHeader,order)).uncertainty,/缺口识别.*小计/);
+  }
+  for(const order of [loose,[...loose].reverse()]){
+    const whole=await grade('缺口识别（9分）说明缺失问题。'+later,order);
+    assert.equal(whole.needsReview,false);
+    assert.equal(whole.score,3);
+    assert.deepEqual(whole.parts,order);
+    assert.match((await grade('缺口识别（9分）指出缺失6分，解释后果3分。'+later,order)).uncertainty,/缺口识别.*小计/);
+  }
+  const splitRemainder=[...loose.slice(0,-1),{name:'登记情况',max:1,earned:0},{name:'签发记录',max:1,earned:0}];
+  const quote='缺口识别（9分）。后续处理（6分）。具体要求：缺口识别（9分）指出缺失6分，解释后果3分。';
+  assert.match((await grade(quote+later,splitRemainder)).uncertainty,/缺口识别.*小计/);
+  assert.equal((await grade('缺口识别（9分）说明缺失问题。'+later,splitRemainder)).needsReview,false);
+  const deduct='缺口识别（6分）漏写源文件扣3分，漏写确认扣3分。后续处理4分。';
+  assert.equal((await grade(deduct)).needsReview,false);
+  const incomplete='缺口识别（6分）缺少源文件（2分）需说明文件名。';
+  for(const sep of ['。','；','\n','，','']){
+    const title='后续处理（4分）'+sep+'按期补交（2分），按序验收（2分）。';
+    for(const rows of [partiallySplit,[...partiallySplit].reverse()]){
+      assert.equal((await grade(incomplete+title,rows)).needsReview,false,title);
+      assert.match((await grade(simple+title,rows)).uncertainty,/缺口识别.*小计/,title);
+    }
+  }
+  const repeated='缺口识别6分，缺口识别第一项2分，缺口识别第二项4分，补交2分，归档2分，汇报8分，时间4分，地点4分。';
+  const checks=[{name:'地点',max:4,earned:0},parts[0],{name:'及时补交材料',max:2,earned:0},
+    {name:'归档',max:2,earned:0},{name:'何时',max:4,earned:0}];
+  assert.match((await grade(repeated,checks)).uncertainty,/缺口识别.*小计/);
+  // A later non-additive (or earlier unparseable) section must not
+  // suppress an independent warning. Its weights cannot be inferred.
+  const clear='缺口识别（6分）指出缺少源文件（3分）；指出未确认（3分）。';
+  for(const group of [
+    '后续处理（4分）任选一项：说明原因（4分）或提出措施（4分）。',
+    '后续处理（4分）原因3分、措施3分，最多4分。',
+    '后续处理（4分）先补交2分，再核对2分，另有佐证加分1分，封顶4分。',
+    '后续处理（4分）自行说明要点5分，按量表手工判断。'
+  ]){
+    for(const desc of [clear+group,group+clear]){
+      for(const order of [parts,[...parts].reverse()]){
+        const item=await grade(desc,order);
+        assert.match(item.uncertainty,/缺口识别.*小计/,desc);
+        assert.equal(item.score,3);
+        assert.deepEqual(item.parts,order);
+      }
+    }
+    const brief='缺口识别（6分）指出缺少源文件（2分）。';
+    for(const desc of [brief+group,group+brief]){
+      assert.equal((await grade(desc)).needsReview,false,desc);
+    }
+  }
+
+  const alternative='后续处理（4分）任选两项：说明原因2分、提出措施2分、复核2分。';
+  const different=[parts[0],{...parts[1],name:'后续步骤'},
+    {name:'留存凭据',max:2,earned:0},{name:'登记结果',max:2,earned:0}];
+  for(const order of [different,[...different].reverse()]){
+    for(const prefix of ['',alternative]){
+      const suffix=(prefix?'':alternative)+archive;
+      assert.match((await grade(prefix+clear+suffix,order)).uncertainty,/缺口识别.*小计/);
+      assert.equal((await grade(prefix+'缺口识别6分，按实复核。'+suffix,order)).needsReview,false);
+    }
+  }
+  const cap='后续处理（4分）说明原因4分、提出措施4分，封顶4分。';
+  assert.equal((await grade('缺口识别6分，文件2分。'+cap,different.slice(0,2))).needsReview,false);  const reordered='后续处理4分，必须按顺序处理。缺口识别6分，指出缺少源文件2分，指出未确认4分。';
+  const renamed=[{...parts[1],name:'补交和验收'},parts[0]];
+  assert.match((await grade(reordered,renamed)).uncertainty,/缺口识别.*小计/);
   const decimals=await grade('后续处理（4分）联合判断。缺口识别 ( 6分 ) 检查0.5分；核对文件5.5分。');
   assert.match(decimals.uncertainty,/缺口识别.*小计/);
 });
