@@ -407,6 +407,33 @@ test('ask for point-level review when free-form rubric sections collapse into su
   for(const rule of ['满分：10分。'+simple+'后续处理4分。',simple+'请结合情境给出后续处理意见。',simple+'后续处理4分。合计10分。']){
     assert.match((await grade(rule)).uncertainty,/缺口识别.*小计/,rule);
   }
+  // A question's overall mark is not a model row. Its placement or
+  // notation must not hide a later subtotal or turn a partial into one.
+  for(const total of ['本题（10分）。','满分（10分）。','资料交接 (10 分)\n','【共１０分】','合计：（10.0分）。']){
+    const rest='后续处理（4分）按期补交。';
+    for(const desc of [total+simple+rest,simple+rest+total,simple+total+rest]){
+      assert.match((await grade(desc)).uncertainty,/缺口识别.*小计/,desc);
+    }
+    assert.equal((await grade(total+'缺口识别（6分）文件3分。'+rest)).needsReview,false,total);
+  }
+  const unassigned='后续处理4分，按时补交并确保验收。';
+  const splitSteps=[parts[0],{name:'按时补交',max:2,earned:0},{name:'确保验收',max:2,earned:0}];
+  for(const desc of [unassigned+simple,simple+unassigned]){
+    const item=await grade(desc,splitSteps);
+    assert.match(item.uncertainty,/缺口识别.*小计/,desc);
+    assert.deepEqual(item.parts,splitSteps);
+    assert.equal(item.score,3);
+  }
+  assert.equal((await grade(unassigned+'缺口识别6分，说明缺失3分。',splitSteps)).needsReview,false);
+  const priced='缺口识别6分，缺少文件2分，未签收4分。';
+  const exactSteps=[parts[0],{name:'按期补交',max:2,earned:0},{name:'确保验收',max:2,earned:0}];
+  const general='补交（4分）按期补交并确保验收。';
+  for(const prefix of ['', '本题（10分）。']){
+    for(const order of [exactSteps,[...exactSteps].reverse()]){
+      assert.match((await grade(prefix+priced+general,order)).uncertainty,/缺口识别.*小计/);
+      assert.equal((await grade(prefix+'缺口识别6分，缺少文件2分。'+general,order)).needsReview,false);
+    }
+  }
   const deduct='缺口识别（6分）漏写源文件扣3分，漏写确认扣3分。后续处理4分。';
   assert.equal((await grade(deduct)).needsReview,false);
   const incomplete='缺口识别（6分）缺少源文件（2分）需说明文件名。';
