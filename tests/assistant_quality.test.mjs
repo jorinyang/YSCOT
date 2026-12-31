@@ -320,6 +320,38 @@ test('ask for point-level review when free-form rubric sections collapse into su
     const equal='缺口识别（6分）指出缺少源文件（2分）'+sep+'指出未确认（4分）'+paragraph;
     assert.match((await grade(equal,renamed)).uncertainty,/缺口识别.*小计/);
   }
+  // Text after a weight may explain a sub-mark. It does not start a
+  // section. Also check a repeated weight shared with the next heading.
+  for(const sep of ['；','\n','。','，']){
+    for(const follow of ['后续处理','后续步骤']){
+      const rows=[{...parts[1],name:follow},parts[0]];
+      const next=sep+'后续处理（4分）说明补交与验收的先后顺序。';
+      for(const weights of [[3,3],[2,4],[4,2],[2.5,3.5]]){
+        const [a,b]=weights;
+        const detail='缺口识别（6分）指出缺少源文件（'+a+'分）需明确文件名'+sep+
+          '指出未确认（'+b+'分）需明确对象';
+        const item=await grade(detail+next,rows);
+        assert.match(item.uncertainty,/缺口识别.*小计/,detail);
+        assert.equal(item.score,3);
+        assert.deepEqual(item.parts,rows);
+      }
+      for(const text of ['缺口识别（6分）指出缺少源文件（2分）需明确文件名',
+        '缺口识别（6分）指出缺少源文件（2分）需明确文件名，指出未确认（3分）需明确对象',
+        '缺口识别（6分）指出缺少源文件（3分）或指出未确认（3分）任选一项']){
+        assert.equal((await grade(text+next,rows)).needsReview,false,text);
+      }
+    }
+  }
+  const partiallySplit=[parts[0],{name:'按期补交',max:2,earned:0},{name:'按序验收',max:2,earned:0}];
+  for(const ending of ['。后续处理（4分）按期补交2分、按序验收2分。','；后续处理（4分）按期补交：2分、按序验收：2分。','；后续处理（4分）按期补交（2分），按序验收（2分）。']){
+    for(const weight of ['（4分）','：4分','4分']){
+      const next=ending.replace('（4分）',weight);
+      const result=await grade('缺口识别（6分）指出缺少源文件（3分）需明确文件名；指出未确认（3分）需明确对象'+next,partiallySplit);
+      assert.match(result.uncertainty,/缺口识别.*小计/);
+      const partial=await grade('缺口识别（6分）指出缺少源文件（2分）需明确文件名'+next,partiallySplit);
+      assert.equal(partial.needsReview,false,next);
+    }
+  }
   const decimals=await grade('后续处理（4分）联合判断。缺口识别 ( 6分 ) 检查0.5分；核对文件5.5分。');
   assert.match(decimals.uncertainty,/缺口识别.*小计/);
 });
