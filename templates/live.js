@@ -6,8 +6,33 @@ var inClass=false,joining=false,uploading=false,refreshId=0,refreshing=false;
 var preview=new URLSearchParams(location.search).get('preview')==='1';
 var me={name:'',tail:''};
 var stateData=null,pollChoice=-1,lastPollId='',pending=[];
-var hwToastTimer=null;
-function showHwToast(msg,bad){var t=document.getElementById('hwToast');if(!t)return;t.textContent=msg;t.className='show'+(bad?' fail':'');clearTimeout(hwToastTimer);hwToastTimer=setTimeout(function(){t.className=''},4200);}
+var hwToastTimer=null,quizToastId=null;
+function showHwToast(msg,bad,paperId=null){
+  const toast=$('hwToast');
+  if(!toast)return;
+  clearTimeout(hwToastTimer);
+  quizToastId=paperId;
+  toast.textContent=msg;
+  toast.className='show'+(bad?' fail':'');
+  hwToastTimer=setTimeout(()=>{toast.className='';quizToastId=null},4200);
+}
+function quizNotice(q){
+  if(q.withheld)return '已交卷 · 待统一公布';
+  if(q.pending)return '已交卷 · 简答题待讲师复核';
+  return Number.isFinite(q.myScore)?'已交卷 · '+q.myScore+' / '+q.total+' 分':'已交卷';
+}
+function syncQuizNotice(q){
+  if(quizToastId===null)return;
+  const toast=$('hwToast');
+  if(!q.submitted||q.id!==quizToastId){
+    clearTimeout(hwToastTimer);
+    toast.className='';toast.textContent='';quizToastId=null;
+    return;
+  }
+  // Update the active notice in place. Polls must not restart its timer or live announcement.
+  const message=quizNotice(q);
+  if(toast.textContent!==message)toast.textContent=message;
+}
 var QUIZPICK_KEY='',quizPick={};
 function loadDraft(qz){
   var next='camp_live_quiz_'+JSON.stringify([ROOM,me.name,me.tail,qz.id||qz.questions.map(function(q){return [q.id,q.q,q.options]})]);
@@ -330,6 +355,7 @@ $('hwList').addEventListener('click',ev=>{
 });
 $('quizSubmit').addEventListener('click',async function(){
   var qz=stateData&&stateData.quiz; if(!qz||!qz.active||qz.submitted)return;
+  const draftKey=QUIZPICK_KEY;
   var answers={};
   qz.questions.forEach(function(q){answers[q.id]=String(quizPick[q.id]||'').trim()});
   var empty=qz.questions.filter(function(q){return !answers[q.id]}).length;
@@ -339,9 +365,13 @@ $('quizSubmit').addEventListener('click',async function(){
     btn.disabled=true;btn.textContent='正在交卷…';
     try{
       var d=await YS.json(API+'/api/quiz/submit',{name:me.name,tail:me.tail,paperId:qz.id,answers:answers});
-      quizPick={};
-      try{sessionStorage.removeItem(QUIZPICK_KEY)}catch(e){}
-      showHwToast(d.withheld?'已交卷 · 待统一公布':d.pending?'已交卷 · 简答题待讲师复核':'已交卷 · '+d.score+' / '+d.total+' 分');
+      try{sessionStorage.removeItem(draftKey)}catch(e){}
+      if(QUIZPICK_KEY===draftKey)quizPick={};
+      // A newer round (or a released result) may already have arrived through polling.
+      const latest=stateData?.quiz;
+      if(inClass&&latest?.id===qz.id){
+        showHwToast(quizNotice(latest.submitted?latest:{...d,myScore:d.score}),false,qz.id);
+      }
       await refresh();
     }finally{btn.disabled=false;btn.textContent='提交答卷'}
   }});
@@ -454,13 +484,12 @@ function render(){
     if(mshow&&updated($('matList'),stateData.materials)){ $('matCount').textContent=stateData.materials.length+' 份'; $('matList').innerHTML=stateData.materials.map(function(f){var ext=/^https?:/i.test(f.url);var href=f.url;if(!ext){try{var u=new URL(f.url,location.origin);var nm=u.searchParams.get('name'),rm=u.searchParams.get('room')||ROOM;if(nm&&rm)href='/__material_dl/'+encodeURIComponent(rm)+'/'+encodeURIComponent(nm);}catch(e){}}return '<div style="padding:4px 0"><a href="'+escHtml(href)+'" '+(ext?'target="_blank" rel="noopener"':'download="'+escHtml(f.name)+'"')+'>'+escHtml(f.name)+'</a></div>'}).join(''); }
   }
   var qz=stateData.quiz||{active:false};
+  syncQuizNotice(qz);
   var showQuiz=!!(qz.active||qz.submitted);
   $('quizCard').classList.toggle('hidden',!showQuiz);
   if(!qz.active||qz.submitted)$('quizProgress').hidden=true;
   if(showQuiz&&qz.submitted){
     $('quizMeta').textContent=qz.active?'已提交':'考试已结束';
-    if(!qz.pending&&!qz.withheld&&$('hwToast').classList.contains('show')&&$('hwToast').textContent.includes('简答题待讲师复核'))
-      showHwToast('评分已确认 · '+qz.myScore+' / '+qz.total+' 分');
     $('quizSubmit').style.display='none';
     if(updated($('quizList'),[qz.id,qz.pending,qz.active,qz.myScore,qz.withheld,qz.feedback])){
       const mark=qz.withheld?'待公布':qz.pending?'待阅卷':`${qz.myScore}<small> / ${qz.total}</small>`;
@@ -479,7 +508,7 @@ function render(){
       var qh='';
       var escH=function(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')};
       qz.questions.forEach(function(q,i){
-        qh+='<div class="q-item" data-q="'+escH(q.id)+'"><div class="qt"><span class="qn">'+(i+1)+'</span>'+escH(q.q)+'（'+q.score+' 分）</div>';
+        qh+='<div class="q-item" data-q="'+escH(q.id)+'" data-paper="'+escH(qz.id)+'"><div class="qt"><span class="qn">'+(i+1)+'</span>'+escH(q.q)+'（'+q.score+' 分）</div>';
         var pk=quizPick[q.id]||'';
         if(q.type==='choice'){
           (q.options||[]).forEach(function(o,j){
@@ -497,6 +526,8 @@ function render(){
         }
         qh+='</div>';
       });
+      // WebKit may keep edited controls when the next paper has identical markup.
+      $('quizList').replaceChildren();
       $('quizList').innerHTML=qh;
       updateProgress();
     }
@@ -602,6 +633,9 @@ function updateProgress(){
 }
 function rememberPick(e){
   var t=e.target;
+  const quiz=stateData?.quiz;
+  // Removing a focused field may fire change after the new draft is loaded.
+  if(!quiz?.active||quiz.submitted||t.closest('.q-item')?.dataset.paper!==String(quiz.id??''))return;
   var id=t.name&&t.name.indexOf('r-')===0?t.name.slice(2):t.dataset.blank||t.dataset.short;
   if(id){quizPick[id]=t.value;saveQuizPick();updateProgress()}
 }

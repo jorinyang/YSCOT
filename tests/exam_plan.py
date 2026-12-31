@@ -68,5 +68,115 @@ def blank_class(browser, teacher, base):
     p.close()
 
 
+def live_receipt(browser, teacher, base):
+    """A fast release or a new round can land while the submission toast is visible."""
+    r = Room(teacher)
+    r.bank({'judge': [dict(q='课堂练习', answer='对')]})
+    cfg = dict(mode='seq', counts=dict(judge=1), scores=dict(judge=5), results='manual')
+    r.publish(cfg)
+    s = r.learner(browser, base)
+    toast = s.locator('#hwToast.show')
+
+    def submit(answer):
+        s.locator('.q-opt input[value="' + answer + '"]').check()
+        s.click('#quizSubmit')
+        s.click('[data-ok]')
+        expect(s.locator('.exam-receipt')).to_contain_text('待公布')
+        expect(toast).to_contain_text('待统一公布')
+        # Keep the short-lived notice visible through the teacher actions even on slow CI.
+        s.evaluate('clearTimeout(hwToastTimer)')
+        assert r.own()['quiz']['myScore'] is None
+        r.close()
+
+    submit('错')
+    r.admin('quiz', dict(action='release', paperId=r.own()['quiz']['id']))
+    s.evaluate('refresh()')
+    expect(s.locator('.exam-receipt')).to_contain_text('0 / 5')
+    assert '0 / 5' in toast.inner_text()
+    assert '待统一公布' not in toast.inner_text()
+
+    r.publish(cfg)
+    s.evaluate('refresh()')
+    expect(toast).to_have_count(0)
+    submit('对')
+    s.evaluate("showHwToast('投票成功，结果将在大屏公布')")
+    r.admin('quiz', dict(action='release', paperId=r.own()['quiz']['id']))
+    s.evaluate('refresh()')
+    expect(s.locator('.exam-receipt')).to_contain_text('5 / 5')
+    expect(toast).to_have_text('投票成功，结果将在大屏公布')
+    s.context.close()
+
+
+def delayed_receipt(browser, teacher, base):
+    """Deliver a real submission response after the next paper has already opened."""
+    r = Room(teacher)
+    r.bank({'judge': [dict(q='课堂练习', answer='对')]})
+    cfg = dict(mode='seq', counts=dict(judge=1), scores=dict(judge=5))
+    r.publish(cfg)
+    s = r.learner(browser, base)
+    s.locator('.q-opt input[value="对"]').check()
+    s.evaluate("""() => {
+        const send = window.fetch;
+        window.fetch = async (...args) => {
+            const res = await send(...args);
+            if (res.url.includes('/api/quiz/submit')) {
+                await new Promise(resolve => { window.deliverSubmission = resolve });
+            }
+            return res;
+        };
+    }""")
+    s.click('#quizSubmit')
+    s.click('[data-ok]')
+    s.wait_for_function("typeof deliverSubmission === 'function'")
+    assert r.own()['quiz']['myScore'] == 5
+    r.close()
+    r.publish(cfg)
+    s.evaluate('refresh()')
+    expect(s.locator('.q-opt input:checked')).to_have_count(0)
+    # An in-flight confirmation can still be modal. Set the next draft via its input event.
+    s.locator('.q-opt input[value="错"]').evaluate("""el => {
+        el.checked = true;
+        el.dispatchEvent(new Event('change', {bubbles:true}));
+    }""")
+    expect(s.locator('#quizProgress')).to_contain_text('1 / 1')
+    s.evaluate('deliverSubmission()')
+    expect(s.locator('#quizSubmit')).to_be_enabled()
+    expect(s.locator('#hwToast.show')).to_have_count(0)
+    s.reload()
+    expect(s.locator('.q-opt input[value="错"]')).to_be_checked()
+    s.context.close()
+
+
+def fresh_inputs(browser, teacher, base):
+    """The next round may reuse every question even though the draft belongs to the old one."""
+    r = Room(teacher)
+    r.bank()
+    r.publish()
+    s = r.learner(browser, base)
+    old = r.own()['quiz']
+    s.locator('.q-opt input[value="A"]').first.check()
+    s.locator('.q-opt input[value="对"]').first.check()
+    s.locator('[data-blank]').first.fill('上一轮填空')
+    s.locator('[data-short]').first.fill('上一轮简答')
+    expect(s.locator('#quizProgress')).to_contain_text('4 / 8')
+    r.close()
+    r.publish()
+    new = r.own()['quiz']
+    assert new['id'] != old['id'] and new['questions'] == old['questions']
+    s.evaluate('refresh()')
+    expect(s.locator('#quizProgress')).to_contain_text('0 / 8')
+    expect(s.locator('.q-opt input:checked')).to_have_count(0)
+    for field in s.locator('[data-blank],[data-short]').all():
+        expect(field).to_have_value('')
+    s.reload()
+    expect(s.locator('#quizProgress')).to_contain_text('0 / 8')
+    expect(s.locator('.q-opt input:checked')).to_have_count(0)
+    s.click('#quizSubmit')
+    s.click('[data-ok]')
+    expect(s.locator('.exam-receipt')).to_contain_text('0 / 40')
+    assert r.own()['quiz']['myScore'] == 0
+    s.context.close()
+
+
 if __name__=='__main__':
-    check(consistent_plan, blank_class)
+    check(consistent_plan, blank_class, live_receipt, delayed_receipt, fresh_inputs)
