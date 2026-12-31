@@ -449,7 +449,7 @@ function groupedMarks(prose,parts){
   // Match the instructor's allocations, not the punctuation after them.
   // "(3分)需明确文件名" and "（3分）；" can both be individual marks.
   const names=parts.map(p=>({p,name:compact(p.name)})).sort((a,b)=>b.name.length-a.name.length);
-  const marks=[],lastUnnamed=new Map(),matched=new Set();
+  const marks=[],matched=new Set();
   for(const token of rule.matchAll(/(?<![\d.])(?<!\d:)(\d+(?:\.\d)?)分(?!钟|之|米|贝|秒)/g)){
     const max=Number(token[1]),end=token.index+token[0].length;
     const bracket=rule[token.index-1]==='('&&rule[end]===')';
@@ -458,27 +458,53 @@ function groupedMarks(prose,parts){
     const row=names.find(({name,p})=>name&&p.max===max&&rule.endsWith(name,labelEnd));
     const mark={max,p:row?.p,start:row?labelEnd-row.name.length:pos,body:bracket?end+1:end};
     if(row)matched.add(row.p);
-    else lastUnnamed.set(max,mark);
     marks.push(mark);
   }
-  // Use an unmatched allocation as a boundary only, never to assign marks.
-  for(const p of parts){
-    const candidate=lastUnnamed.get(p.max);
-    if(candidate&&!matched.has(p))candidate.boundary=true;
-  }
-  // A following section can be fully itemised, with no model row for
-  // its title. Its distinct, named children must account for the subtotal.
+  // Prefer the start of the rule or the end of a complete named section.
+  // In "A 8 (4,2,2); B 4 (2,2)" the first 4 is a weight, not B.
+  if(marks.length<3)return;
+  const starts=new Set([0]);
   for(const [i,mark] of marks.entries()){
+    if(!mark.p)continue;
+    let total=0;
+    for(let j=i+1;j<marks.length&&!marks[j].p&&total<mark.max;j++){
+      total=sum([total,marks[j].max]);
+      if(total===mark.max&&j>i+1&&j+1<marks.length)starts.add(j+1);
+    }
+  }
+  // A fully itemised section has no model row for its heading. Reserve
+  // exact labels first. A paraphrase may use one otherwise unclaimed row
+  // of the same weight, solely to establish a boundary. Never use such
+  // an association to name a reply, assign credit or move a score.
+  const reserved=new Set();
+  const order=[...starts,...Array.from(marks.keys()).filter(i=>!starts.has(i))];
+  for(const i of order){
+    const mark=marks[i];
     if(mark.p)continue;
     const children=new Set();
     let total=0;
     for(let j=i+1;j<marks.length&&total<mark.max;j++){
-      const child=marks[j].p;
-      if(!child||children.has(child))break;
+      const {p,max}=marks[j];
+      const child=p||parts.find(row=>row.max===max&&!matched.has(row)&&!children.has(row));
+      if(!child||reserved.has(child)||children.has(child))break;
       children.add(child);
-      total=sum([total,child.max]);
+      total=sum([total,max]);
     }
-    if(children.size>=2&&total===mark.max)mark.boundary=true;
+    if(children.size>=2&&total===mark.max){
+      mark.boundary=true;
+      for(const child of children){
+        reserved.add(child);
+        matched.add(child);
+      }
+    }
+  }
+  // A remaining paraphrased row may itself be a section heading.
+  const headings=Array.from(starts,i=>marks[i]);
+  for(const p of parts){
+    if(matched.has(p))continue;
+    const available=m=>!m.p&&!m.boundary&&m.max===p.max;
+    const candidate=headings.find(available)||marks.findLast(available);
+    if(candidate)candidate.boundary=true;
   }
   for(const [i,{p,body}] of marks.entries()){
     if(!p)continue;
