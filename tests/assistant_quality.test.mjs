@@ -434,6 +434,24 @@ test('ask for point-level review when free-form rubric sections collapse into su
       assert.equal((await grade(prefix+'缺口识别6分，缺少文件2分。'+general,order)).needsReview,false);
     }
   }
+  const repeatedHeader='缺口识别（6分）。具体要求：缺口识别（6分）指出缺少源文件3分，指出未确认3分。后续处理（4分）说明先后顺序。';
+  const later='后续处理（6分）按期补交3分、按序验收3分。记录归档（3分）保存材料1分。';
+  const loose=[{name:'缺口识别',max:9,earned:3},{name:'及时补交',max:3,earned:0},
+    {name:'依次验收',max:3,earned:0},{name:'保存材料',max:1,earned:0},{name:'登记情况',max:2,earned:0}];
+  for(const order of [parts,[...parts].reverse()]){
+    assert.match((await grade(repeatedHeader,order)).uncertainty,/缺口识别.*小计/);
+  }
+  for(const order of [loose,[...loose].reverse()]){
+    const whole=await grade('缺口识别（9分）说明缺失问题。'+later,order);
+    assert.equal(whole.needsReview,false);
+    assert.equal(whole.score,3);
+    assert.deepEqual(whole.parts,order);
+    assert.match((await grade('缺口识别（9分）指出缺失6分，解释后果3分。'+later,order)).uncertainty,/缺口识别.*小计/);
+  }
+  const splitRemainder=[...loose.slice(0,-1),{name:'登记情况',max:1,earned:0},{name:'签发记录',max:1,earned:0}];
+  const quote='缺口识别（9分）。后续处理（6分）。具体要求：缺口识别（9分）指出缺失6分，解释后果3分。';
+  assert.match((await grade(quote+later,splitRemainder)).uncertainty,/缺口识别.*小计/);
+  assert.equal((await grade('缺口识别（9分）说明缺失问题。'+later,splitRemainder)).needsReview,false);
   const deduct='缺口识别（6分）漏写源文件扣3分，漏写确认扣3分。后续处理4分。';
   assert.equal((await grade(deduct)).needsReview,false);
   const incomplete='缺口识别（6分）缺少源文件（2分）需说明文件名。';

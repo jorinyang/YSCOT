@@ -461,7 +461,9 @@ function groupedMarks(prose,parts){
     const bracket=rule[token.index-1]==='('&&rule[end]===')';
     const pos=bracket?token.index-1:token.index;
     const labelEnd=rule[pos-1]===':'?pos-1:pos;
-    const row=names.find(({name,p})=>name&&p.max===max&&rule.endsWith(name,labelEnd)&&!matched.has(p));
+    // Repeating the heading in an overview and in the detailed rubric
+    // creates two boundaries. The Set still reserves only one model row.
+    const row=names.find(({name,p})=>name&&p.max===max&&rule.endsWith(name,labelEnd));
     const mark={max,p:row?.p,start:row?labelEnd-row.name.length:pos,body:bracket?end+1:end};
     if(row)matched.add(row.p);
     marks.push(mark);
@@ -502,6 +504,7 @@ function groupedMarks(prose,parts){
     // section at most or resume at the next exact label. A partial sum
     // cannot trigger a hint.
     if(cache.size>=1024)return null;
+    cache.set(key,null);
     const head=marks[i],row=consume(pool,head);
     let single=row,children=pool,best=null,total=0;
     // On ambiguous weights, favour natural breaks between headings, then
@@ -532,6 +535,15 @@ function groupedMarks(prose,parts){
     for(let stop=i+1;stop<=marks.length;stop++){
       const full=total===head.max&&stop>=i+3;
       if(!head.p&&full&&children)consider(stop,children,true,full);
+      if(!head.p&&children&&total>0&&total<head.max){
+        // Part of this budget may be itemised and the rest left open.
+        // Try a single unused row and a remaining balance independently.
+        // Neither can complete a neighbouring section or infer a score.
+        const remainder=sum([head.max,-total]);
+        const left=consume(children,{max:remainder});
+        if(left)consider(stop,left,true,false);
+        if(!reserved&&children.length>=2)consider(stop,children,true,false,remainder);
+      }
       if(single)consider(stop,single,false,full);
       if(stop===marks.length||(total>=head.max&&(!single||special<0)))break;
       const child=marks[stop];
@@ -544,7 +556,7 @@ function groupedMarks(prose,parts){
     // pricing the details. Permit one such boundary only if at least two
     // remaining rows account for that exact budget after all other groups.
     // It never supplies individual weights or triggers its own hint.
-    if(!reserved&&!head.p&&pool.length>=2&&/[^。;:,、!?]{2}/.test(rule.slice(head.body,marks[i+1]?.start))){
+    if(!reserved&&!head.p&&pool.length>=2&&/^:?[^。;:,、!?]{2}/.test(rule.slice(head.body,marks[i+1]?.start))){
       consider(i+1,pool,true,false,head.max);
     }
     // When a section has no usable allocation, recover at the next
