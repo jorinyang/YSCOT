@@ -445,78 +445,90 @@ export function rubricParts(rule,max) {
 // This is a review cue, never a reason to invent weights or change a score.
 function groupedMarks(prose,parts){
   const compact=s=>text(s).normalize('NFKC').replace(/\s/g,'');
-  const rule=compact(text(prose).replace(/[\r\n]+/g,';'));
+  const overall=sum(parts.map(p=>p.max));
+  const rule=compact(text(prose).replace(/[\r\n]+/g,';'))
+    .replace(/(?:合计|共计|总计|满分):?(\d+(?:\.\d)?)分/g,(s,n)=>Number(n)===overall?'':s);
   // Match the instructor's allocations, not the punctuation after them.
   // "(3分)需明确文件名" and "（3分）；" can both be individual marks.
   const names=parts.map(p=>({p,name:compact(p.name)})).sort((a,b)=>b.name.length-a.name.length);
   const marks=[],matched=new Set();
   for(const token of rule.matchAll(/(?<![\d.])(?<!\d:)(\d+(?:\.\d)?)分(?!钟|之|米|贝|秒)/g)){
     const max=Number(token[1]),end=token.index+token[0].length;
+    if(!max)continue;
     const bracket=rule[token.index-1]==='('&&rule[end]===')';
     const pos=bracket?token.index-1:token.index;
     const labelEnd=rule[pos-1]===':'?pos-1:pos;
-    const row=names.find(({name,p})=>name&&p.max===max&&rule.endsWith(name,labelEnd));
+    const row=names.find(({name,p})=>name&&p.max===max&&rule.endsWith(name,labelEnd)&&!matched.has(p));
     const mark={max,p:row?.p,start:row?labelEnd-row.name.length:pos,body:bracket?end+1:end};
     if(row)matched.add(row.p);
     marks.push(mark);
   }
-  // Prefer the start of the rule or the end of a complete named section.
-  // In "A 8 (4,2,2); B 4 (2,2)" the first 4 is a weight, not B.
-  if(marks.length<3)return;
-  const starts=new Set([0]);
-  for(const [i,mark] of marks.entries()){
-    if(!mark.p)continue;
-    let total=0;
-    for(let j=i+1;j<marks.length&&!marks[j].p&&total<mark.max;j++){
-      total=sum([total,marks[j].max]);
-      if(total===mark.max&&j>i+1&&j+1<marks.length)starts.add(j+1);
+  if(!matched.size||marks.length<3)return;
+  // Parse the instructor's sections in source order, regardless of the
+  // order of the model rows. Reserve exact labels. Remaining weights may
+  // only check whether a *whole* layout fits, never identify a score.
+  const rest=parts.filter(p=>!matched.has(p)).map(p=>p.max).sort((a,b)=>a-b);
+  const cache=new Map();
+  const consume=(pool,{p,max})=>{
+    if(p)return pool;
+    const ix=pool.indexOf(max);
+    if(ix>=0)return pool.slice(0,ix).concat(pool.slice(ix+1));
+  };
+  // Prefer accounting for every model row. A loose rubric may omit a
+  // different section's points, which cannot invalidate an explicit one.
+  function prefer(a,b){
+    if(!b)return true;
+    if(a.unused!==b.unused)return a.unused<b.unused;
+    if(a.breaks!==b.breaks)return a.breaks<b.breaks;
+    if(a.expanded!==b.expanded)return a.expanded>b.expanded;
+    return !!a.label&&!b.label;
+  }
+  function read(i,pool){
+    if(i===marks.length)return {unused:pool.length,breaks:0,expanded:0};
+    const key=i+'/'+pool.join(',');
+    if(cache.has(key))return cache.get(key);
+    // Limit the search for ambiguous free text. Each step consumes at
+    // least one of at most 20 rows. A partial sum never triggers a hint.
+    if(cache.size>=1024)return null;
+    const head=marks[i];
+    let single=consume(pool,head),children=pool,best=null,total=0;
+    // On ambiguous weights, favour natural breaks between headings, then
+    // sections with explicit individual rows over unlabelled subtotals.
+    const between=i?rule.slice(marks[i-1].body,head.start).replace(/:$/,''):'';
+    // Splitting immediately after a named heading or between consecutive
+    // details sharing its name is weaker evidence than a complete section.
+    // Punctuation after a heading alone cannot turn it into a sub-mark.
+    const prefix=between.split(/[。;:,、!?]/).at(-1);
+    const previous=i>1?rule.slice(marks[i-2].body,marks[i-1].start).split(/[。;:,、!?]/).at(-1):'';
+    const joined=!!(i&&marks[i-1].p&&prefix===between)||
+      !head.p&&names.some(({name})=>name.length>=2&&prefix.startsWith(name)&&previous.startsWith(name));
+    function consider(stop,left,split,full){
+      const tail=read(stop,left);
+      if(!tail)return;
+      const breaks=tail.breaks+Number(joined);
+      const expanded=tail.expanded+(split?stop-i-1:0);
+      const detail=rule.slice(head.body,marks[stop]?.start);
+      const excluded=/(?:任选|或|至多|最多|上限|封顶|酌情|另加|加分|扣分|扣\d|倒扣|合计|共计)/.test(detail);
+      const label=head.p&&full&&!excluded?text(head.p.name):tail.label;
+      const candidate={unused:tail.unused,breaks,expanded,label};
+      if(prefer(candidate,best))best=candidate;
     }
-  }
-  // A fully itemised section has no model row for its heading. Reserve
-  // exact labels first. A paraphrase may use one otherwise unclaimed row
-  // of the same weight, solely to establish a boundary. Never use such
-  // an association to name a reply, assign credit or move a score.
-  const reserved=new Set();
-  const order=[...starts,...Array.from(marks.keys()).filter(i=>!starts.has(i))];
-  for(const i of order){
-    const mark=marks[i];
-    if(mark.p)continue;
-    const children=new Set();
-    let total=0;
-    for(let j=i+1;j<marks.length&&total<mark.max;j++){
-      const {p,max}=marks[j];
-      const child=p||parts.find(row=>row.max===max&&!matched.has(row)&&!children.has(row));
-      if(!child||reserved.has(child)||children.has(child))break;
-      children.add(child);
-      total=sum([total,max]);
+    for(let stop=i+1;stop<=marks.length&&total<=head.max;stop++){
+      const full=total===head.max&&stop>=i+3;
+      if(!head.p&&full&&children)consider(stop,children,true,full);
+      if(single)consider(stop,single,false,full);
+      if(stop===marks.length||total===head.max)break;
+      const child=marks[stop];
+      if(child.p)single=undefined;
+      total=sum([total,child.max]);
+      if(children)children=consume(children,child);
+      if(!single&&(!children||head.p))break;
     }
-    if(children.size>=2&&total===mark.max){
-      mark.boundary=true;
-      for(const child of children){
-        reserved.add(child);
-        matched.add(child);
-      }
-    }
+    cache.set(key,best);
+    return best;
   }
-  // A remaining paraphrased row may itself be a section heading.
-  const headings=Array.from(starts,i=>marks[i]);
-  for(const p of parts){
-    if(matched.has(p))continue;
-    const available=m=>!m.p&&!m.boundary&&m.max===p.max;
-    const candidate=headings.find(available)||marks.findLast(available);
-    if(candidate)candidate.boundary=true;
-  }
-  for(const [i,{p,body}] of marks.entries()){
-    if(!p)continue;
-    let j=i+1;
-    while(j<marks.length&&!marks[j].p&&!marks[j].boundary)j++;
-    const detail=rule.slice(body,marks[j]?.start).split(/(?:合计|共计|总计|满分)\d+(?:\.\d)?分/,1)[0];
-    if(/(?:任选|或|至多|最多|上限|封顶|酌情|另加|加分|扣分|倒扣|合计|共计)/.test(detail))continue;
-    const weights=marks.slice(i+1,j).filter(m=>m.start<body+detail.length).map(m=>m.max);
-    if(weights.length>=2&&weights.every(n=>n>0)&&sum(weights)===p.max)return text(p.name);
-  }
+  return read(0,rest)?.label;
 }
-
 function matchParts(c,parts,notes){
   const fixed=c.fixedParts;
   if(!parts.length||parts.length>20){
